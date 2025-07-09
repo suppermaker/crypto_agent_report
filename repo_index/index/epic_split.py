@@ -12,7 +12,6 @@ from llama_index.core.utils import get_tokenizer, get_tqdm_iterable
 
 from repo_index.codeblocks.parser.create import create_parser
 from repo_index.codeblocks.codeblocks import CodeBlock, CodeBlockType, PathTree
-from repo_index.codeblocks.parser.python import PythonParser
 from repo_index.index.code_node import CodeNode
 from repo_index.index.settings import CommentStrategy
 

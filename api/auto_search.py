@@ -6,26 +6,15 @@ from copy import deepcopy
 from util.runtime.execute_ipython import execute_ipython
 from util.actions.action_parser import ResponseParser
 from util.actions.action import ActionType
-from MPCAgent.prompts import general_prompt
+from util.prompts import general_prompt
 
-from MPCAgent.prompts.pipelines import (
-    auto_search_prompt as auto_search,
-    simple_localize_pipeline as simple_loc
-)
-
-from util.utils import *
+from util.prompts.pipelines import auto_search_prompt as auto_search, simple_localize_pipeline as simple_loc
 
 import litellm
-from litellm import Message as LiteLLMMessage
 
 from util.runtime.fn_call_converter import (
-    convert_fncall_messages_to_non_fncall_messages,
-    convert_non_fncall_messages_to_fncall_messages,
-    STOP_WORDS as NON_FNCALL_STOP_WORDS
+    convert_fncall_messages_to_non_fncall_messages
 )
-
-# litellm.set_verbose=True
-# os.environ['LITELLM_LOG'] = 'DEBUG
 
 def get_task_instruction(instance: dict, task: str = 'auto_search', include_pr=False, include_hint=False):
     output_format = None
@@ -103,8 +92,6 @@ def auto_search_process(result_queue,
     last_message = None
     finish = False
     while not finish:
-        import time
-        time.sleep(30)
         cur_interation_num += 1
         if cur_interation_num == max_iteration_num:
             messages.append({

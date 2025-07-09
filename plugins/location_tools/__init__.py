@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from plugins.location_tools import locationtools
-from plugins.requirement import PluginRequirement #, Plugin, 
+from plugins.requirement import PluginRequirement #, Plugin,
 
 
 @dataclass

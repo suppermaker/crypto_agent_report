@@ -5,7 +5,6 @@
 import json
 from litellm import (
     ChatCompletionToolParam,
-    ChatCompletionToolParamFunctionChunk,
     ModelResponse,
 )
 from util.actions.action import (

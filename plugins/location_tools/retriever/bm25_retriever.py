@@ -3,7 +3,7 @@ import pickle
 import Stemmer
 import fnmatch
 import mimetypes
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 
 from llama_index.core import SimpleDirectoryReader
 from llama_index.core import Document

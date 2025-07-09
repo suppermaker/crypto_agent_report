@@ -1,7 +1,7 @@
 from rapidfuzz import process, fuzz
 import re
 import pickle
-from typing import Dict, List, Optional
+from typing import Optional
 import networkx as nx
 from dependency_graph.traverse_graph import is_test_file
 from dependency_graph.build_graph import (

@@ -1,4 +1,3 @@
-from IPython import get_ipython
 from plugins.location_tools.repo_ops.repo_ops import (
     search_code_snippets,
     get_entity_contents,

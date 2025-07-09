@@ -1,17 +1,6 @@
 from datasets import load_dataset
-import os
 import fnmatch
-from collections import defaultdict
 import re
-from util.benchmark.setup_repo import setup_repo
-
-
-# SET THIS IF YOU WANT TO USE THE PREPROCESSED FILES
-GRAPH_INDEX_DIR = os.environ.get("GRAPH_INDEX_DIR")
-BM25_INDEX_DIR = os.environ.get("BM25_INDEX_DIR")
-assert GRAPH_INDEX_DIR != ''
-assert BM25_INDEX_DIR != ''
-
 
 def find_matching_files_from_list(file_list, file_pattern):
     """

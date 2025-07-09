@@ -1,6 +1,6 @@
 import re
 from typing import Union, List
-from util.actions.action import Action, IPythonRunCellAction, FinishAction, MessageAction, ActionType
+from util.actions.action import Action, IPythonRunCellAction, FinishAction, MessageAction
 from util.runtime.function_calling import response_to_actions as parse_tool_calls_to_actions
 import logging
 
@@ -79,7 +79,7 @@ class CodeActActionParserIPythonRunCell:
         )
         return python_code is not None
 
-    def parse(self, action_str: str) -> str:
+    def parse(self, action_str: str) -> IPythonRunCellAction:
         """
         Extracts and stores the commands within the <execute_ipython> tags.
         """
@@ -95,32 +95,7 @@ class CodeActActionParserIPythonRunCell:
 
         action = IPythonRunCellAction(raw_content=action_str, code=code_group, thought=thought)
         
-        # for code in code_group.split('\n'):
-        #     func_name, args = self.extract_function(code)
-        #     if func_name:
-        #         action.functions.append(FunctionObject(func_name, args))
-        
         return action
-    # def parse(self, action_str: str) -> list:
-    #     """
-    #     Extracts and stores the commands within all <execute_ipython> tags.
-    #     """
-    #     # Find all occurrences of <execute_ipython>...</execute_ipython>
-    #     python_code_blocks = re.findall(
-    #         r'<execute_ipython>(.*?)</execute_ipython>', action_str, re.DOTALL
-    #     )
-    #     assert (
-    #         len(python_code_blocks) > 0
-    #     ), 'python_code should not be None when parse is called'
-        
-    #     # Store each code block and clean up leading/trailing whitespace
-    #     self.commands = [code_block.strip() for code_block in python_code_blocks]
-
-    #     # Remove the <execute_ipython> blocks from the original string to get the thought
-    #     thought = re.sub(r'<execute_ipython>.*?</execute_ipython>', '', action_str, flags=re.DOTALL).strip()
-        
-    #     action = IPythonRunCellAction(raw_content=action_str, code=self.commands, thought=thought)
-    #     return action
 
     def extract_function(self, code_str):
         """

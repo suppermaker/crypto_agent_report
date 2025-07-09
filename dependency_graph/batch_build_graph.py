@@ -9,7 +9,7 @@ import torch.multiprocessing as mp
 import os.path as osp
 from datasets import load_dataset
 from dependency_graph.build_graph import build_graph, VERSION
-from util.benchmark.setup_repo import setup_repo
+from util.repo.setup_repo import setup_repo
 
 
 def list_folders(path):
@@ -57,7 +57,7 @@ def run(rank, repo_queue, repo_path, out_path,
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dataset", type=str, default="czlll/SWE-bench_Lite")
+    parser.add_argument("--dataset", type=str, default="XiDianNSS/NssMPClib")
     parser.add_argument("--split", type=str, default="test")
     parser.add_argument('--num_processes', type=int, default=30)
     parser.add_argument('--download_repo', action='store_true', 

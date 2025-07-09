@@ -1,6 +1,6 @@
 from inspect import signature
 
-from plugins.location_tools import repo_ops, retriever
+from plugins.location_tools import repo_ops
 from plugins.location_tools.utils.dependency import import_functions
 
 # import_functions(

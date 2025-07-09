@@ -8,6 +8,8 @@ import collections
 from copy import deepcopy
 import uuid
 import networkx as nx
+
+from configs import config
 from dependency_graph import RepoEntitySearcher, RepoDependencySearcher
 from dependency_graph.build_graph import (
     build_graph,
@@ -32,10 +34,8 @@ from plugins.location_tools.utils.util import (
     get_meta_data,
     find_matching_files_from_list,
     merge_intervals,
-    GRAPH_INDEX_DIR,
-    BM25_INDEX_DIR,
 )
-from util.benchmark.setup_repo import setup_repo
+from util.repo.setup_repo import setup_repo
 import subprocess
 import logging
 logger = logging.getLogger(__name__)
@@ -55,6 +55,7 @@ REPO_SAVE_DIR: str | None = None
 def set_current_issue(instance_id: str = None, 
                       instance_data: dict = None,
                       dataset: str = "princeton-nlp/SWE-bench_Lite", split: str = "test", rank=0):
+    GRAPH_INDEX_DIR=config.GRAPH_INDEX_DIR
     global CURRENT_ISSUE_ID, CURRENT_INSTANCE
     global ALL_FILE, ALL_CLASS, ALL_FUNC
     assert instance_id or instance_data
@@ -65,19 +66,18 @@ def set_current_issue(instance_id: str = None,
     else:
         CURRENT_ISSUE_ID = instance_data['instance_id']
         CURRENT_INSTANCE = instance_data
-
-    global REPO_SAVE_DIR
-    # Generate a temperary folder and add uuid to avoid collision
-    REPO_SAVE_DIR = os.path.join('playground', str(uuid.uuid4()))
-    # assert playground doesn't exist
-    assert not os.path.exists(REPO_SAVE_DIR), f"{REPO_SAVE_DIR} already exists"
-    # create playground
-    os.makedirs(REPO_SAVE_DIR)
     
     # setup graph traverser
     global DP_GRAPH_ENTITY_SEARCHER, DP_GRAPH_DEPENDENCY_SEARCHER, DP_GRAPH
     graph_index_file = f"{GRAPH_INDEX_DIR}/{CURRENT_ISSUE_ID}.pkl"
     if not os.path.exists(graph_index_file):
+        global REPO_SAVE_DIR
+    # Generate a temperary folder and add uuid to avoid collision
+        REPO_SAVE_DIR = os.path.join('playground', str(uuid.uuid4()))
+        # assert playground doesn't exist
+        assert not os.path.exists(REPO_SAVE_DIR), f"{REPO_SAVE_DIR} already exists"
+        # create playground
+        os.makedirs(REPO_SAVE_DIR)
         # pull repo
         repo_dir = setup_repo(instance_data=CURRENT_INSTANCE, repo_base_dir=REPO_SAVE_DIR, dataset=None)
         # parse the repository:
@@ -761,7 +761,7 @@ def bm25_content_retrieve(
     Returns:
         str: A formatted string containing the search results, including file paths and the retrieved code snippets (the partial code of a module or the skeleton of the specific module).
     """
-
+    BM25_INDEX_DIR=config.BM25_INDEX_DIR
     instance = get_current_issue_data()
     query = query_info.term
     

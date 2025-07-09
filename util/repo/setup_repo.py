@@ -1,7 +1,7 @@
 import os
 from typing import Optional
 from datasets import load_dataset
-from util.benchmark.git_repo_manager import setup_github_repo
+from util.repo.git_repo_manager import setup_github_repo
 import argparse
 
 
