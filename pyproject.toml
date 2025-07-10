@@ -1,3 +1,6 @@
+[tool.setuptools]
+packages = ["api", "plugins", "configs", "repo_index", "dependency_graph", "util"]
+
 [project]
 name = "code_agent"
 version = "0.1.0"
