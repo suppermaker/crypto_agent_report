@@ -1,5 +1,5 @@
-[tool.setuptools]
-packages = ["api", "plugins", "configs", "repo_index", "dependency_graph", "util"]
+[tool.setuptools.packages.find]
+include = ["*"]
 
 [project]
 name = "code_agent"
