@@ -1,7 +1,6 @@
 from litellm import (
     ChatCompletionToolParam,
     ChatCompletionToolParamFunctionChunk,
-    ModelResponse,
 )
 
 _STRUCTURE_EXPLORER_DESCRIPTION_simple = """

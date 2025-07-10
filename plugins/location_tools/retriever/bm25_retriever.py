@@ -125,7 +125,6 @@ def build_module_retriever_from_graph(graph_path: Optional[str] = None,
                                       search_scope: str = 'all',
                                       # enum = {'function', 'class', 'file', 'all'}
                                       similarity_top_k: int = 10,
-
                                       ):
     assert search_scope in NTYPES or search_scope == 'all'
     assert graph_path or isinstance(entity_searcher, RepoEntitySearcher)

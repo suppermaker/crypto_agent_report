@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-LocAgent 交互式查询示例
+CodeAgent 交互式查询示例
 使用 LLM 代理对私有仓库进行代码检索和定位
 """
 
@@ -10,11 +10,6 @@ from api.coding import interactive_query
 
 def main():
     """主函数 - 使用示例"""
-    # os.environ["VLLM_API_BASE"] = "http://192.168.1.226:8000/v1"
-    # os.environ["VLLM_API_KEY"] = "Agent"
-    # litellm.api_base = os.environ["VLLM_API_BASE"]
-    # litellm.api_key = os.environ["VLLM_API_KEY"]
-    # MODEL = "hosted_vllm/czlll/Qwen2.5-Coder-32B-CL"
 
     REPO_NAME = "NssMPClib"  # 替换为您的仓库路径
     QUERY = """题目
@@ -75,7 +70,7 @@ real_value = ring_tensor.convert_to_real_field()
 
 
     print("=" * 60)
-    print("LocAgent 交互式代码查询")
+    print("CodeAgent 交互式代码查询")
     print("=" * 60)
     print(f"仓库: {REPO_NAME}")
     print(f"查询问题: {QUERY}")

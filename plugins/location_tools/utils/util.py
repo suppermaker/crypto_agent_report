@@ -49,17 +49,3 @@ def merge_intervals(intervals):
 
     return merged_intervals
 
-
-def extract_file_to_code(raw_content: str):
-    # Pattern to extract the file name and code
-    pattern = r'([\w\/\.]+)\n```\n(.*?)\n```'
-
-    # Use re.findall to extract all matches (file name and code)
-    matches = re.findall(pattern, raw_content, re.DOTALL)
-
-    # Create a dictionary from the extracted file names and code
-    file_to_code = {filename: code for filename, code in matches}
-
-    return file_to_code
-
-

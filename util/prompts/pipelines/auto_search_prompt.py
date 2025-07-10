@@ -31,7 +31,7 @@ Follow these steps to localize the code snippets:
     - Think Thoroughly: List multiple potential solutions and consider edge cases that could impact the resolution.
 
 ## Step 4: Provide Code Implementation
-- Based on the localized information and the analyze, provide the code implementation that addresses the task.
+- Based on the localized information and the analyze, provide the code implementation that addresses the task. Then, call `finish` to finish the task.
 
 ## Output Format for Final Results:
 Your final output should be code implementations for the task wrapped with triple backticks ```. 

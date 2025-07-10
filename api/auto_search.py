@@ -12,9 +12,7 @@ from util.prompts.pipelines import auto_search_prompt as auto_search, simple_loc
 
 import litellm
 
-from util.runtime.fn_call_converter import (
-    convert_fncall_messages_to_non_fncall_messages
-)
+from util.utils import convert_to_json
 
 def get_task_instruction(instance: dict, task: str = 'auto_search', include_pr=False, include_hint=False):
     output_format = None
@@ -62,21 +60,7 @@ def auto_search_process(result_queue,
                         tools=None,
                         traj_data=None,
                         temp=1.0,
-                        max_iteration_num=20,
-                        use_function_calling=True):
-    # if tools and ('hosted_vllm' in model_name or 'qwen' in model_name.lower()
-    #         #             #   or model_name=='azure/gpt-4o'
-    #         #             #   or model_name == 'litellm_proxy/o3-mini-2025-01-31'
-    # ):
-    #     use_function_calling = False
-
-    # for LLM which do not support function calling
-    if not use_function_calling:
-        # 转换message
-        messages = convert_fncall_messages_to_non_fncall_messages(messages, tools,
-                                                                  add_in_context_learning_example=False)
-
-    # code_history = []
+                        max_iteration_num=20):
     parser = ResponseParser()
     if not traj_data:
         traj_msgs = messages.copy()
@@ -104,23 +88,12 @@ def auto_search_process(result_queue,
             })
 
         try:
-            # new conversation
-            # if tools and ('hosted_vllm' in model_name or 'qwen' in model_name.lower()):
-            #     messages = convert_fncall_messages_to_non_fncall_messages(messages, tools,
-            #                                                               add_in_context_learning_example=False)
-            #     response = litellm.completion(
-            #         model=model_name,
-            #         temperature=temp, top_p=0.8, repetition_penalty=1.05,
-            #         messages=messages,
-            #         stop=NON_FNCALL_STOP_WORDS
-            #     )
             if tools:
                 response = litellm.completion(
                     model=model_name,
                     tools=tools,
                     messages=messages,
                     temperature=temp,
-                    # stop=['</execute_ipython>'], #</finish>',
                 )
             else:
                 response = litellm.completion(
@@ -130,7 +103,6 @@ def auto_search_process(result_queue,
                     stop=['</execute_ipython>'],  # </finish>',
                 )
         except litellm.BadRequestError as e:
-            # If there's an error, send the error info back to the parent process
             result_queue.put({'error': str(e), 'type': 'BadRequestError'})
             return
 
@@ -146,26 +118,6 @@ def auto_search_process(result_queue,
             continue
 
         raw_response = deepcopy(response)
-        # logging.info('response.choices[0].message')
-        # if tools and ('hosted_vllm' in model_name or 'qwen' in model_name.lower()
-        #               # or 'deepseek' in model_name
-        # ):
-        #     try:
-        #         non_fncall_response_message = response.choices[0].message
-        #         fn_call_messages_with_response = (
-        #             convert_non_fncall_messages_to_fncall_messages(
-        #                 [non_fncall_response_message], tools  # messages +
-        #             )
-        #         )
-        #         fn_call_response_message = fn_call_messages_with_response[-1]
-        #         if not isinstance(fn_call_response_message, LiteLLMMessage):
-        #             fn_call_response_message = LiteLLMMessage(
-        #                 **fn_call_response_message
-        #             )
-        #         response.choices[0].message = fn_call_response_message
-        #     except:
-        #         logging.info('convert none fncall messages failed.')
-        #         continue
 
         last_message = response.choices[0].message.content
         print(response.choices[0].message)
