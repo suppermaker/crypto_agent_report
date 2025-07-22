@@ -1,7 +1,18 @@
 import json
+import logging
 
 from util.prompts.pipelines import auto_search_prompt as auto_search, simple_localize_pipeline as simple_loc
 from util.prompts import general_prompt
+
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.StreamHandler(),
+        logging.handlers.RotatingFileHandler('agent.log', maxBytes=10*1024*1024, backupCount=5)
+    ]
+)
+logger = logging.getLogger(__name__)
 
 def get_task_instruction(instance: dict, task: str = 'auto_search', include_pr=False, include_hint=False):
     """Identical implementation to original"""

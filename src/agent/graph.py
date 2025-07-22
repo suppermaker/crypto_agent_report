@@ -2,9 +2,9 @@ from agent.coding.workflow import coding_agent
 from agent.planning.workflow import planning_agent
 from langgraph.graph import StateGraph, START,END, MessagesState
 
-from agent.schema import ConfigSchema
+from agent.schema import FConfigSchema
 
-builder = StateGraph(MessagesState,ConfigSchema)
+builder = StateGraph(MessagesState,FConfigSchema)
 builder.add_node("planning", planning_agent)
 builder.add_node("coding", coding_agent)
 builder.add_edge(START, "planning")

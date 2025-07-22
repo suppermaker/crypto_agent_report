@@ -3,6 +3,8 @@ from agent.planning.tools import recall
 from langgraph.prebuilt import create_react_agent, InjectedState
 from langchain_community.chat_models import ChatLiteLLM
 
+from agent.schema import ConfigSchema
+
 # os.environ['DEEPSEEK_API_KEY'] = 'sk-1e398ab98e9c431a8645bc197030aa71'  # 替换为您的 DeepSeek API 密钥
 # MODEL = "deepseek/deepseek-chat"
 # @tool
@@ -20,6 +22,7 @@ model = ChatLiteLLM(model="openai/qwen-max-latest",api_base='https://dashscope.a
 planning_agent = create_react_agent(
     model,
     tools=[recall],
+    config_schema=ConfigSchema,
     prompt=f"""### 角色定义
 你作为安全多方计算(MPC)协议专家，通过多轮对话明确用户需求。核心任务分步获取四要素：
 1. 安全模型（必选）
