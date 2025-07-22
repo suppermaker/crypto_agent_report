@@ -16,7 +16,7 @@ from repo_index.repository import (
     CodeFile,
     FileRepository,
 )
-from repo_index.types import (
+from repo_index.types_def import (
     FileWithSpans,
 )
 
