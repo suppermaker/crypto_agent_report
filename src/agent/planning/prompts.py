@@ -1,29 +1,4 @@
-from agent.planning.tools import recall
-
-from langgraph.prebuilt import create_react_agent, InjectedState
-from langchain_community.chat_models import ChatLiteLLM
-
-from agent.schema import ConfigSchema
-
-# os.environ['DEEPSEEK_API_KEY'] = 'sk-1e398ab98e9c431a8645bc197030aa71'  # 替换为您的 DeepSeek API 密钥
-# MODEL = "deepseek/deepseek-chat"
-# @tool
-# def interactive(state:Annotated[dict, InjectedState]):
-#     """
-#     interactive function to get user input and append it to the messages list.
-#     """
-#     query = interrupt(
-#         "Please enter your query: ",
-#     )
-#     state['messages'].append({"role": "user", "content": query})
-#     return state
-
-model = ChatLiteLLM(model="openai/qwen-max-latest",api_base='https://dashscope.aliyuncs.com/compatible-mode/v1',api_key='sk-a628de6cb26f4fc08f173b87702c9009')
-planning_agent = create_react_agent(
-    model,
-    tools=[recall],
-    config_schema=ConfigSchema,
-    prompt=f"""### 角色定义
+prompt_common=f"""### 角色定义
 你作为安全多方计算(MPC)协议专家，通过多轮对话明确用户需求。核心任务分步获取四要素：
 1. 安全模型（必选）
 2. 功能需求（必选）
@@ -74,18 +49,30 @@ planning_agent = create_react_agent(
 
 </acting>
 """
-)
 
+prompt_recall="""
 
+你是一个安全多方计算专家，根据以上文档内容，结合用户需求提炼的实现路径:  
 
-# a = agent.invoke({'messages': {"role": "user", "content": "hi"}}, config={"configurable": {"thread_id": "1"}})
-# print(a)
-# while '__interrupt__' in a:
-#     a = agent.invoke(Command(resume=input("Human input: ")),
-#                      config={"configurable": {"thread_id": "1"}},
-#                      )
-#
-#     print("AI:",a['messages'][-1])
-#
-#
-#
+找出实现需求需要的模块，提炼总结其用法，按以下格式返回，若相关性不高则返回空内容:
+## 用户需求
+[用户需求描述]
+
+## 参考模块
+
+### [模块名称1]
+- 功能描述: [精简描述]
+- 与需求相关性: [说明]
+- 用法示例: [简要用法]（如果需要使用的是某种安全基础算术运算，使用重载的运算符而不是函数表示）
+- 模块路径: [模块文件路径]
+
+### [模块名称2]
+...
+
+## 推荐实现路径
+1. [第一步]
+2. [第二步]
+...
+只需返回以上格式的内容，不要包含其他任何解释。输出完成后，调用`transfer_to_coding_agent`工具来移交控制权。
+
+"""

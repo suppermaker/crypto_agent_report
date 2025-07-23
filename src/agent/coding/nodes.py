@@ -45,7 +45,7 @@ def initialize_agent_state(
                 "content": function_calling.SYSTEM_PROMPT
             },
             {
-                "role": "user",
+                "role": "system",
                 "content": get_task_instruction(custom_instance, include_pr=True, include_hint=True),
             }
         ]
@@ -77,7 +77,7 @@ def model_node(state: AgentState, config: RunnableConfig):
 
     if state["iteration"] == config["configurable"]["max_iterations"]:
         state["messages"].append({
-            'role': 'user',
+            'role': 'system',
             'content': 'The Maximum number of interation has been reached, please generate your final output with required format and use <finish></finish> to exit.'
         })
     try:
@@ -137,7 +137,7 @@ def action_parser_node(state: AgentState, config: RunnableConfig):
             elif action.action_type == ActionType.MESSAGE:
                 logger.debug(f"思考内容:\n{action.content}")
                 tool_message=[{
-                    "role": "user",
+                    "role": "system",
                     "content": auto_search.FAKE_USER_MSG_FOR_LOC
                 }]
             elif action.action_type == ActionType.RUN_IPYTHON:
@@ -169,7 +169,7 @@ def action_parser_node(state: AgentState, config: RunnableConfig):
                 except Exception as e:
                     logger.error(f"代码执行错误: {str(e)}")
                     error_content = f"OBSERVATION:\n代码执行错误: {str(e)}"
-                    state["messages"].append({"role": "user", "content": error_content})
+                    state["messages"].append({"role": "system", "content": error_content})
         return {
             "messages": tool_message,
         }
@@ -177,5 +177,5 @@ def action_parser_node(state: AgentState, config: RunnableConfig):
         error_msg = f"动作解析错误: {str(e)}"
         logger.exception(error_msg)
         state["error"] = error_msg
-        state["messages"].append({"role": "user", "content": error_msg})
+        state["messages"].append({"role": "system", "content": error_msg})
     return state

@@ -3,7 +3,7 @@ from typing import Optional, Dict, Any
 
 import litellm
 
-from agent.coding.workflow import coding_agent
+from agent.coding.graph import coding_agent
 from agent.coding.nodes import initialize_agent_state
 from repo_index.utils.repo import logger
 

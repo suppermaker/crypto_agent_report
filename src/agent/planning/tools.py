@@ -1,16 +1,20 @@
 import os
+from typing import Annotated, Literal
+
 from langchain.tools import tool
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_milvus import Milvus
+from langgraph.prebuilt import InjectedState
+from langgraph.types import Command
 from transformers import AutoModelForCausalLM, AutoTokenizer
 import torch
 
-from agent.planning.prompt import prompt_recall
+from agent.planning.prompts import prompt_recall
 
 # ----------------- 初始化设置 -----------------
 os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com/'
 
-MILVUS_URI = '/home/nss-marker/NssMPCwithAI/CodeAgent/src/agent/planning/RAG/milvus_0.6b.db'
+MILVUS_URI = '/home/marker/dev/CodeAgent/src/agent/planning/RAG/milvus_0.6b.db'
 COLLECTION_NAME = "markdown_collection"
 
 # 预加载模型（全局变量）
@@ -96,3 +100,17 @@ def recall(keywords: str):
 #         print(f"\n结果 {i + 1}:")
 #         print(f"来源文件: {doc.metadata.get('source', '未知')}")
 #         print(f"内容: {doc.page_content[:200]}...")  # 只打印前200字符避免输出过长
+
+
+@tool
+def transfer_to_coding_agent(state: Annotated[dict, InjectedState]) -> Command[Literal["coding_agent"]]:
+    """Transfer to coding_agent."""
+    return Command(
+        # name of the agent (node) to go to
+        goto="coding_agent",
+        # data to send to the agent
+        update={"messages": state["messages"][-1].content},
+        # indicate to LangGraph that we need to navigate to
+        # agent node in a parent graph
+        graph=Command.PARENT,
+    )
