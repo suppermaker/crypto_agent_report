@@ -1697,7 +1697,7 @@ wheels = [
 
 [[package]]
 name = "langgraph-api"
-version = "0.2.99"
+version = "0.2.100"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cloudpickle" },
@@ -1720,9 +1720,9 @@ dependencies = [
     { name = "uvicorn" },
     { name = "watchfiles" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ea/a2/e2dc5f19d848e8554b863addb9a9911805237918d71b94e77ac4f7f5a611/langgraph_api-0.2.99.tar.gz", hash = "sha256:8fb901e0ffe0523289a422c755e8ba18f179a3b42b923f3fdb686f466e82d760", size = 239285, upload-time = "2025-07-22T22:49:11.8Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b9/0c/713e5db1ae8abda342b45ebc5980099e2060a71c32fea619f965b1bcda3c/langgraph_api-0.2.100.tar.gz", hash = "sha256:d7e05c3f4ffd10b55c72835f64fdc16572a6e6dc275db6e1f916b41bd6b77bd8", size = 239293, upload-time = "2025-07-23T04:11:41.311Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/fb/08/be42d99efb1a982f7e244a10d3a6e98cb9b190b3af6424cf0828f3615e1c/langgraph_api-0.2.99-py3-none-any.whl", hash = "sha256:363693b6d4d883b453c799079490849c17a6df20555860967f6f282997441c2a", size = 194951, upload-time = "2025-07-22T22:49:10.181Z" },
+    { url = "https://files.pythonhosted.org/packages/92/41/96c9568c1a6a48c592e5d53661f5a97d1c6cece12c2a35164f0c2ffa0851/langgraph_api-0.2.100-py3-none-any.whl", hash = "sha256:0870df6bcd804c44627695b49a7d9589aa13432c3eee4f9edd6c1aeb99694692", size = 194963, upload-time = "2025-07-23T04:11:38.982Z" },
 ]
 
 [[package]]
@@ -1740,15 +1740,15 @@ wheels = [
 
 [[package]]
 name = "langgraph-cli"
-version = "0.3.5"
+version = "0.3.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
     { name = "langgraph-sdk" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/3e/65/08017703a6a2ee6abb999308f85ebe8efde2da42e3acd6b5d0394c23b8ed/langgraph_cli-0.3.5.tar.gz", hash = "sha256:6120c037bdbdd779a1a80bf6d408ab4643cdc52e594a07caad5221a923fd3b78", size = 728253, upload-time = "2025-07-17T19:24:39.323Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/05/5d/3cbafcc7ea4ff820e5798f1ae47c7a1ca094610c28f62b047d69864a0aea/langgraph_cli-0.3.6.tar.gz", hash = "sha256:23f7dfa8209a2dae586a308087bf7683c35db082fca1f602b65686f9348c335b", size = 730032, upload-time = "2025-07-23T23:52:59.588Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f8/a6/e69f5ffd086026e1e060040f668235d239677033b647a3a35a656bd031df/langgraph_cli-0.3.5-py3-none-any.whl", hash = "sha256:88f93c1d3c59da1935469633023c273e44e921c780525cb45e49aa2db98c7c4e", size = 36583, upload-time = "2025-07-17T19:24:37.718Z" },
+    { url = "https://files.pythonhosted.org/packages/d0/74/3798fc7f7672d04e911fcab22a53a551d474b7ca01eb773a52d5f63e94f2/langgraph_cli-0.3.6-py3-none-any.whl", hash = "sha256:86aebbb81cde5492f80ddecce3c814ccf492debf17212b185b718e6f6cdb7c88", size = 36857, upload-time = "2025-07-23T23:52:58.278Z" },
 ]
 
 [package.optional-dependencies]
