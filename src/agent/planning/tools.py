@@ -14,7 +14,7 @@ from agent.planning.prompts import prompt_recall
 # ----------------- 初始化设置 -----------------
 os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com/'
 
-MILVUS_URI = '/home/marker/dev/CodeAgent/src/agent/planning/RAG/milvus_0.6b.db'
+MILVUS_URI = os.getenv("MILVUS_LITE_URI")
 COLLECTION_NAME = "markdown_collection"
 
 # 预加载模型（全局变量）

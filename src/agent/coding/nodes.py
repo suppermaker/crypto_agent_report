@@ -82,7 +82,7 @@ def model_node(state: AgentState, config: RunnableConfig):
         })
     try:
         params = {
-            "model": config["configurable"]["model_name"],
+            "model": config["configurable"]["coding_model_name"],
             "messages": [convert_to_openai_messages(msg) if isinstance(msg,BaseMessage) else msg for msg in state["messages"]],
             "temperature": config["configurable"]["temperature"],
         }

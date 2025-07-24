@@ -5,7 +5,6 @@ from langgraph.types import Command
 
 from agent.coding.nodes import initialize_agent_state, model_node, action_parser_node
 from agent.coding.states import AgentState
-from agent.schema import ConfigSchema
 from typing import Any, Literal
 
 import litellm
@@ -13,10 +12,10 @@ import litellm
 def create_workflow(
     model_name: str,
     repo_name: str,
-    temperature: float=1.0,
+    temperature: float=0.7,
     max_iterations: int=20
 ) -> CompiledStateGraph[Any, Any, Any]:
-    workflow = StateGraph(AgentState, config_schema=ConfigSchema, input_schema=MessagesState, output_schema=AgentState)
+    workflow = StateGraph(AgentState, input_schema=MessagesState, output_schema=AgentState)
     workflow.add_node("init", initialize_agent_state)
     workflow.add_node("agent", model_node)
     workflow.add_node("tools", action_parser_node)
@@ -45,7 +44,7 @@ def create_workflow(
     )
 
     config=RunnableConfig(configurable={
-        "model_name": model_name,
+        "coding_model_name": model_name,
         "repo_name": repo_name,
         "temperature": temperature,
         "max_iterations": max_iterations,
@@ -61,4 +60,4 @@ litellm.api_key = 'sk-a628de6cb26f4fc08f173b87702c9009'
 
 coding_agent = create_workflow(MODEL_NAME, REPO_NAME)
 def get_coding_agent(state) -> Command[Literal["coding_agent"]]:
-    return coding_agent.invoke(state,stream_mode="messages")
+    return coding_agent.invoke(state)
