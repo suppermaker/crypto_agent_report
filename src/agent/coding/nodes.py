@@ -54,7 +54,8 @@ def initialize_agent_state(
     codeact_enable_search_keyword=True,
     codeact_enable_search_entity=True,
     codeact_enable_tree_structure_traverser=True,
-    simple_desc=False
+    simple_desc=False,
+    codeact_enable_interpreter=True
     )
     state["messages"] = state["messages"][:-1]  # Remove the last message
     return {
@@ -132,7 +133,7 @@ def action_parser_node(state: AgentState, config: RunnableConfig):
                 logger.info(f"\n最终输出:\n{state['final_output']}")
                 return {
                     "messages": tool_message,
-                    "final_output": action.thought,
+                    "content": action.thought,
                 }
             elif action.action_type == ActionType.MESSAGE:
                 logger.debug(f"思考内容:\n{action.content}")

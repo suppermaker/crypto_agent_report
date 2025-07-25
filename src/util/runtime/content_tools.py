@@ -1,7 +1,6 @@
 from litellm import (
     ChatCompletionToolParam,
     ChatCompletionToolParamFunctionChunk,
-    ModelResponse,
 )
 
 

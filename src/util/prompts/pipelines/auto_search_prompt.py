@@ -31,7 +31,12 @@ Follow these steps to localize the code snippets:
     - Think Thoroughly: List multiple potential solutions and consider edge cases that could impact the resolution.
 
 ## Step 4: Provide Code Implementation
-- Based on the localized information and the analyze, provide the code implementation that addresses the task. Then, call `finish` to finish the task.
+- Based on the localized information and the analyze, provide the code implementation that addresses the task.
+
+## Step 5: Execute the Code
+- Execute the code using `run_python_interpreter` tool to check if the code is correct.
+- If the code is correct, call `finish` to finish the task.
+- If the code is incorrect, go back to Step 1 for bug fixing tasks.
 
 ## Output Format for Final Results:
 Your final output should be code implementations for the task wrapped with triple backticks ```. 
@@ -39,6 +44,7 @@ Add all necessary import statements, dependencies, and endpoints required to run
 
 ### Examples:
 ```P0
+import torch
 from NssMPC.secure_model.mpc_party.semi_honest import SemiHonestCS
 from NssMPC import ArithmeticSecretSharing, RingTensor
 from NssMPC.config.runtime import PartyRuntime
@@ -48,22 +54,29 @@ p0 = SemiHonestCS(type='server')
 
 p0.set_multiplication_provider()
 
+p0.online()
+
 x = RingTensor.convert_to_ring(torch.tensor([[1.0, 2.0], [3.0, 4.0]], device=DEVICE))
-
 X = ArithmeticSecretSharing.share(x, 2)
-
 shared_x = X[0]
 
-with PartyRuntime(p0) as server_runtime:
-    server_runtime.send(X[1])
-    shared_y = server_runtime.receive()
+with PartyRuntime(p0):
+    p0.send(X[1])
+
+    shared_y = p0.receive()
+
     shared_result = shared_x * shared_y - shared_x + shared_y
-    result = shared_result.restore()
+    
+    # Normally, the result does not need to be restored. This is only for demonstration purposes to view the result.
+    result = shared_result.restore().convert_to_real_field()
     
 print(result)
+
+p0.close()
 ```
 
 ```P1
+import torch
 from NssMPC.secure_model.mpc_party.semi_honest import SemiHonestCS
 from NssMPC import ArithmeticSecretSharing, RingTensor
 from NssMPC.config.runtime import PartyRuntime
@@ -73,19 +86,24 @@ p1 = SemiHonestCS(type='client')
 
 p1.set_multiplication_provider()
 
+p1.online()
+
 y = RingTensor.convert_to_ring(torch.tensor([[-1.0, 2.0], [4.0, 3.0]], device=DEVICE))
-
 Y = ArithmeticSecretSharing.share(y, 2)
-
 shared_y = Y[0]
 
-with PartyRuntime(p1) as client_runtime:
-    client_runtime.send(Y[1])
-    shared_x = client_runtime.receive()
+with PartyRuntime(p1):
+    p1.send(Y[1])
+    shared_x = p1.receive()
+
     shared_result = shared_x * shared_y - shared_x + shared_y
-    result = shared_result.restore()
-    
+
+    # Normally, the result does not need to be restored. This is only for demonstration purposes to view the result.
+    result = shared_result.restore().convert_to_real_field()
+
 print(result)
+
+p1.close()
 ```
 
 Return just the code implementations, divide into blocks according to the roles of the participants (e.g., P0, P1, etc.).
@@ -97,7 +115,8 @@ FAKE_USER_MSG_FOR_LOC = (
     'Verify if the found locations contain all the necessary information to address the task, and check for any relevant references in other parts of the codebase that may not have appeared in the search results. '
     'If not, continue searching for additional locations related to the task.\n'
     # 'Verify that you have carefully analyzed the impact of the found locations on the repository, especially their dependencies. '
-    'If you think you can solved the task based on the information currently obtained, please send your final answer to user through message and then call `finish` to finish.\n'
+    # 'If you think you can solved the task based on the information currently obtained, please send your final answer to user through message and then call `finish` to finish.\n'
+    'If you think you can solved the task based on the information currently obtained, please invoke `run_python_interpreter` tool to execute the code and check if the code is correct.\n'
     'IMPORTANT: YOU SHOULD NEVER ASK FOR HUMAN HELP.\n'
 )
 
