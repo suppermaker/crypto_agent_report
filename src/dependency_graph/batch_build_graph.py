@@ -9,7 +9,7 @@ import torch.multiprocessing as mp
 import os.path as osp
 from datasets import load_dataset
 from dependency_graph.build_graph import build_graph, VERSION
-from util.repo.setup_repo import setup_repo
+from plugins.location_tools.repo_ops.setup_repo import setup_repo
 
 
 def list_folders(path):

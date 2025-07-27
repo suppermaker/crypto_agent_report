@@ -35,7 +35,7 @@ from plugins.location_tools.utils.util import (
     find_matching_files_from_list,
     merge_intervals,
 )
-from util.repo.setup_repo import setup_repo
+from plugins.location_tools.repo_ops.setup_repo import setup_repo
 import subprocess
 import logging
 logger = logging.getLogger(__name__)

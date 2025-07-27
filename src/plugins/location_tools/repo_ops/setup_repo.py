@@ -1,8 +1,10 @@
 import os
 from typing import Optional
 from datasets import load_dataset
-from util.repo.git_repo_manager import setup_github_repo
+
 import argparse
+
+from repo_index.utils.repo import setup_github_repo
 
 
 def load_instances(
