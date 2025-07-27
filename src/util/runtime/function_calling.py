@@ -55,15 +55,12 @@ def response_to_actions(response: ModelResponse) -> list[Action]:
         # Process each tool call to OpenHands action
         for i, tool_call in enumerate(assistant_msg.tool_calls):
             action: Action
-            try:
-                arguments = json.loads(tool_call.function.arguments)
-            except json.decoder.JSONDecodeError as e:
-                raise RuntimeError(
-                    f'Failed to parse tool call arguments: {tool_call.function.arguments}'
-                ) from e
+            arguments = tool_call.function.arguments
             if tool_call.function.name == 'finish':
                 if list(arguments.values()):
-                    action = FinishAction(thought=list(arguments.values())[0])
+                    action = FinishAction(thought=list(arguments.values())[0],
+                                          function_name=tool_call.function.name,
+                                          tool_call_id=tool_call.id)
                 else:
                     action = FinishAction()
                 

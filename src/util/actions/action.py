@@ -36,6 +36,8 @@ class MessageAction(Action):
 @dataclass
 class FinishAction(Action):
     thought: str = ''
+    function_name: str = ''
+    tool_call_id: str = ''
     action_type: str = ActionType.FINISH
     
 

@@ -2,14 +2,19 @@ import os
 from typing import Annotated, Literal
 
 from langchain.tools import tool
+from langchain_core.messages import RemoveMessage
+from langchain_core.runnables import RunnableConfig
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_milvus import Milvus
+from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from langgraph.prebuilt import InjectedState
 from langgraph.types import Command
 from transformers import AutoModelForCausalLM, AutoTokenizer
 import torch
 
+from agent.coding.utils.utils import logger, get_task_instruction
 from agent.planning.prompts import prompt_recall
+from plugins.location_tools.repo_ops.repo_ops import set_current_issue
 
 # ----------------- 初始化设置 -----------------
 os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com/'
@@ -103,14 +108,33 @@ def recall(keywords: str):
 
 
 @tool
-def transfer_to_coding_agent(state: Annotated[dict, InjectedState]) -> Command[Literal["coding_agent"]]:
+def transfer_to_coding_agent(state: Annotated[dict, InjectedState], config: RunnableConfig) -> Command[Literal["coding_agent"]]:
     """Transfer to coding_agent."""
+    INDEX_PATH = os.environ.get("INDEX_PATH")
+    repo_name = config.get("configurable", {}).get("repo_name", "NssMPClib")
+    os.environ['GRAPH_INDEX_DIR'] = f'{INDEX_PATH}/{repo_name}/graph_index_v2.3'
+    os.environ['BM25_INDEX_DIR'] = f'{INDEX_PATH}/{repo_name}/BM25_index'
+
+    custom_instance = {
+        'instance_id': repo_name,
+        'repo': repo_name,
+        'base_commit': 'main',
+        'problem_statement': state["messages"][-1].content,
+        'patch': ''
+    }
+
+    logger.info(f"正在初始化仓库上下文: {repo_name}")
+    set_current_issue(instance_data=custom_instance)
+
+    messages = [
+        {
+            "role": "system",
+            "content": get_task_instruction(custom_instance, include_pr=True, include_hint=True),
+        }
+    ]
+
     return Command(
-        # name of the agent (node) to go to
         goto="coding_agent",
-        # data to send to the agent
-        update={"messages": state["messages"][-1].content},
-        # indicate to LangGraph that we need to navigate to
-        # agent node in a parent graph
+        update={"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *messages]},
         graph=Command.PARENT,
     )

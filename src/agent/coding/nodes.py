@@ -1,3 +1,4 @@
+import json
 import os
 from typing import List
 
@@ -6,9 +7,10 @@ from langchain_core.messages import convert_to_openai_messages, BaseMessage
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import MessagesState
+from litellm.utils import convert_to_dict
 
 from agent.coding.states import AgentState
-from agent.coding.utils.utils import get_task_instruction, convert_to_json
+from agent.coding.utils.utils import get_task_instruction
 from agent.coding.utils.utils import logger
 from plugins.location_tools.repo_ops.repo_ops import set_current_issue
 from util.actions.action import ActionType
@@ -92,7 +94,12 @@ def model_node(state: AgentState, config: RunnableConfig):
             params["tools"] = state["tools"]
 
         response = litellm.completion(**params)
-        assistant_message = convert_to_json(response.choices[0].message)
+
+        if response.choices[0].message.tool_calls:
+            for tool_call in response.choices[0].message.tool_calls:
+                if isinstance(tool_call.function.arguments,str):
+                    tool_call.function.arguments=json.loads(tool_call.function.arguments.replace("'", '"'), strict=False)
+        assistant_message = convert_to_dict(response.choices[0].message)
 
         print(assistant_message)
         return {
@@ -126,7 +133,9 @@ def action_parser_node(state: AgentState, config: RunnableConfig):
             logger.debug(f"检测到动作类型: {action.action_type}")
             if action.action_type == ActionType.FINISH:
                 tool_message = [{
-                    "role": "assistant",
+                    "role": "tool",
+                    "tool_call_id": action.tool_call_id,
+                    "name": action.function_name,
                     "content": action.thought
                 }]
                 logger.info('=' * 15)

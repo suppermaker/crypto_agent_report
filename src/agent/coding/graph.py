@@ -53,11 +53,11 @@ def create_workflow(
     graph = workflow.compile()
     return graph.with_config(config)
 
-MODEL_NAME = "openai/qwen3-coder-480b-a35b-instruct"
+MODEL_NAME = "openai/qwen3-coder-plus"
 REPO_NAME = "NssMPClib"
 litellm.api_base = 'https://dashscope.aliyuncs.com/compatible-mode/v1'
 litellm.api_key = 'sk-a628de6cb26f4fc08f173b87702c9009'
 
 coding_agent = create_workflow(MODEL_NAME, REPO_NAME)
 def get_coding_agent(state) -> Command[Literal["coding_agent"]]:
-    return coding_agent.invoke(state)
+    return coding_agent.invoke(state,stream_mode="updates")

@@ -67,3 +67,4 @@ def convert_to_json(obj):
         except:
             print(f'{type(obj)} cannot be converted to json directly.')
             return None
+

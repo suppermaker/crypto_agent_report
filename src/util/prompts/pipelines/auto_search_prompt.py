@@ -20,7 +20,7 @@ Follow these steps to localize the code snippets:
 - Output Format for collected relevant modules:
     - Use the format: 'file_path:QualifiedName'
     - E.g., for a function `calculate_sum` in the `MathUtils` class located in `src/helpers/math_helpers.py`, represent it as: 'src/helpers/math_helpers.py:MathUtils.calculate_sum'.
-
+- In order to ensure the user experience, try to limit the number of searches to less than 15 times, and only search for directly related partsIn order to ensure the user experience, try to limit the number of searches to less than 15 times, and only search for directly related parts.
 ## Step 3: Analyze and Reproducing the Task
 - For new feature implementation: Reconstruct the execution flow
     - Consider what operators we need to use to accomplish the task.
@@ -108,7 +108,7 @@ p1.close()
 
 Return just the code implementations, divide into blocks according to the roles of the participants (e.g., P0, P1, etc.).
 
-Note: Your thinking should be thorough and so it's fine if it's very long.
+Note: Your thinking should be thorough and so it's fine if it's very long. Call `finish` to finish the task after you output the full code.
 """
 
 FAKE_USER_MSG_FOR_LOC = (
