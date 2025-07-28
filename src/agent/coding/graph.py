@@ -7,7 +7,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.prebuilt import create_react_agent, ToolNode
 from langgraph.types import Command
 
-from agent.coding.tools import explore_tree_structure,search_code_snippets,get_entity_contents,skip_tool,finish
+from agent.coding.tools import explore_tree_structure, search_code_snippets, get_entity_contents, skip_tool, finish, \
+    sync_run_python_interpreter
 
 checkpointer = InMemorySaver()
 coding_agent = create_react_agent(
@@ -20,7 +21,7 @@ coding_agent = create_react_agent(
             top_p=0.8,
             top_k=20
         ),
-        tools=ToolNode([explore_tree_structure,search_code_snippets,get_entity_contents, skip_tool, finish]),
+        tools=ToolNode([explore_tree_structure,search_code_snippets,get_entity_contents, skip_tool, finish, sync_run_python_interpreter]),
         checkpointer=checkpointer,
         prompt="""You are a helpful assistant that can interact with a computer to solve tasks.
 <IMPORTANT>

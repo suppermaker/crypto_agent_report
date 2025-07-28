@@ -1,9 +1,14 @@
+import asyncio
 import json
+import re
 from collections import defaultdict
 from copy import deepcopy
-from typing import List
+from typing import List, Any, Annotated
 
+import aiohttp
+import nest_asyncio
 from langchain_core.tools import tool
+from langgraph.prebuilt import InjectedState
 
 from dependency_graph.traverse_graph import is_test_file, traverse_json_structure, traverse_tree_structure
 from plugins.location_tools.repo_ops.repo_ops import get_graph_entity_searcher, rank_and_aggr_query_results, \
@@ -23,7 +28,7 @@ def finish():
 def skip_tool():
     """
     This is a placeholder tool that does nothing.
-    It should be used if no action is needed.
+    It MUST be used if no tool is needed before finish.
     """
     return (
     'Verify if the found locations contain all the necessary information to address the task, and check for any relevant references in other parts of the codebase that may not have appeared in the search results. '
@@ -332,7 +337,7 @@ def explore_tree_structure(
           dependency_type_filter=['contains']
         )
         ```
-        This retrieves the tree repository structure from the root directory (/), traversing up to two levels deep and focusing only on 'contains' relationship.
+        This retrieves the tree repository structure from the root directory ('/'), traversing up to two levels deep and focusing only on 'contains' relationship.
     4. Generate Class Diagrams:
         ```
         explore_tree_structure(
@@ -381,3 +386,83 @@ def explore_tree_structure(
     if hints.strip():
         rtn_str += "\n\n" + hints
     return rtn_str.strip()
+
+
+async def run_python_interpreter(code_snippets: List[str], ports: List[int] = [5010, 5011, 5012]) -> tuple:
+    response = await _sync_post_requests(code_snippets, ports)
+    print("[解释器] 代码执行结果:", response)
+    return code_snippets, response
+
+
+# def has_errors(response: list) -> bool:
+#     return any(r['error'] is not None for r in response)
+
+
+# def response_to_str(response: list) -> str:
+#     output_lines = ['\n## [解释器] 代码执行报告\n']
+#     for idx, item in enumerate(response):
+#         stack_trace = item.get('stack_trace')
+#         error = item.get('error')
+#         output = item.get('output', '')
+#         if error:
+#             output_lines.append(f"## ❌ Error {idx}\n```diff\n- {error}\n{stack_trace}\n```")
+#         if output:
+#             output_lines.append(f"## ✅ Output {idx}\n```\n{output}\n```")
+
+#     markdown_content = '\n\n'.join(output_lines)
+#     return markdown_content
+
+
+async def _sync_post_requests(code_snippets: List[str], ports: List[int]) -> List[Any]:
+    async with aiohttp.ClientSession() as session:
+        tasks = []
+        for i, code in enumerate(code_snippets):
+            # url = f'http://localhost:{ports[i]}/exec'
+            url = f'http://10.147.20.102:{ports[i]}/exec'
+            tasks.append(session.post(url, data=code))
+
+        responses = await asyncio.gather(*tasks)
+        return [await r.json() for r in responses]
+
+@tool("run_python_interpreter", parse_docstring=True)
+def sync_run_python_interpreter(state: Annotated[dict, InjectedState], ports: List[int] = [5010, 5011, 5012]):
+    """
+    Executes complete Python file codes in a sandboxed environment and returns the results or error information.
+    This tool can run complete Python programs and provide output, including successful execution results or detailed error traces.
+    要使用这个工具，确保你当前输出的回答中**已经**包含多个用```python ```包裹的代码块，且不要包含不需要执行的多余代码块。对于多个代码块，此工具只需调用一次。
+
+
+    **Output Format:**
+    Each Python program execution returns a JSON response with the following structure:
+    ```json
+    {
+        "output": "Standard output content from the program",
+        "error": "Error message if execution failed, empty string if successful",
+        "stack_trace": "Complete stack trace if error occurred, empty string if successful"
+    }
+    ```
+
+    Args:
+        ports (List[int]): List of ports for the interpreter servers, default is [5010, 5011, 5012].
+    """
+    def code_block_extraction(answer: str) -> List[str]:
+        return re.findall(r"```python\n(.*?)\n```", answer, re.DOTALL)
+    codes=code_block_extraction(state["messages"][-1].content)
+
+    # 使用 nest_asyncio 允许在已有事件循环中运行异步代码
+    nest_asyncio.apply()
+
+    # 获取或创建事件循环
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+
+    return loop.run_until_complete(run_python_interpreter(codes, ports))
+
+# code_snippets (list): "A list of complete Python file codes to execute. Each element in the list represents
+# a complete Python program/file that will be executed independently.
+# Each code snippet should be a full, self-contained Python program with all necessary
+# imports, class definitions, function definitions, and execution logic.
+# Multi-line code should be properly formatted with newline characters.

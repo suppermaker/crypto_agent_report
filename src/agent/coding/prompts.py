@@ -39,20 +39,15 @@ Follow these steps to localize the code snippets:
     - Locate specific files, functions, or lines of code requiring changes or containing critical information for finish the task.
     - Think Thoroughly: List multiple potential solutions and consider edge cases that could impact the resolution.
 
-## Step 4: Provide Code Implementation
+## Step 4: Provide Code Implementation And Execute the Code
 - Based on the localized information and the analyze, provide the code implementation that addresses the task.
-
-## Step 5: Execute the Code
-- Execute the code using `run_python_interpreter` tool to check if the code is correct.
-- If the code is correct, call `finish` to finish the task.
-- If the code is incorrect, go back to Step 1 for bug fixing tasks.
-
-## Output Format for Final Results:
-Your final output should be code implementations for the task wrapped with triple backticks ```. 
+## Output Format
+Your output should be code implementations for the task wrapped with triple backticks ```. 
 Add all necessary import statements, dependencies, and endpoints required to run the code.
 
 ### Examples:
-```P0
+```python
+#P0
 import torch
 from NssMPC.secure_model.mpc_party.semi_honest import SemiHonestCS
 from NssMPC import ArithmeticSecretSharing, RingTensor
@@ -84,7 +79,8 @@ print(result)
 p0.close()
 ```
 
-```P1
+```python
+#P1
 import torch
 from NssMPC.secure_model.mpc_party.semi_honest import SemiHonestCS
 from NssMPC import ArithmeticSecretSharing, RingTensor
@@ -114,8 +110,14 @@ print(result)
 
 p1.close()
 ```
-
 Return just the code implementations, divide into blocks according to the roles of the participants (e.g., P0, P1, etc.).
+
+At the same time, do:
+- Execute the code using `run_python_interpreter` tool to check if the code is correct.
+
+## Step 4: Check The Execute Result
+- If the code is correct, call `finish` to finish the task.
+- If the code is incorrect, go back to Step 1 for bug fixing tasks.
 
 Note: Your thinking should be thorough and so it's fine if it's very long. Call `finish` to finish the task after you output the full code.
 """
