@@ -1,8 +1,4 @@
 import os
-from typing import Literal
-
-from langgraph.types import Command
-
 from agent.planning.prompts import prompt_common
 from agent.planning.tools import recall, transfer_to_coding_agent
 
@@ -19,6 +15,3 @@ planning_agent = create_react_agent(
         tools=[recall, transfer_to_coding_agent],
         prompt=prompt_common
     )
-
-def get_planning_agent(state) -> Command[Literal["planning_agent","coding_agent"]]:
-    return planning_agent.invoke(state)

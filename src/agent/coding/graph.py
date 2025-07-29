@@ -1,11 +1,9 @@
 import os
-from typing import Literal
 
 from langchain_litellm import ChatLiteLLM
 
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.prebuilt import create_react_agent, ToolNode
-from langgraph.types import Command
 
 from agent.coding.tools import explore_tree_structure, search_code_snippets, get_entity_contents, skip_tool, finish, \
     sync_run_python_interpreter
@@ -16,7 +14,7 @@ coding_agent = create_react_agent(
             model="openai/qwen3-coder-plus",
             api_base='https://dashscope.aliyuncs.com/compatible-mode/v1',
             api_key=os.getenv("QWEN_API_KEY"),
-            streaming=False,
+            streaming=True,
             temperature=0.7,
             top_p=0.8,
             top_k=20
@@ -29,9 +27,6 @@ coding_agent = create_react_agent(
 </IMPORTANT>
 """
     )
-
-def get_coding_agent(state) -> Command[Literal["coding_agent"]]:
-    return coding_agent.invoke(state)
 
 # def init(
 #         state: MessagesState,
