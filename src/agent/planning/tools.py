@@ -89,11 +89,11 @@ def recall(keywords: str):
         scored_docs.sort(key=lambda x: x[0], reverse=True)
 
 
-        return str([doc for (score, doc) in scored_docs[:10]]) + prompt_recall
+        return str([doc for (score, doc) in scored_docs[:15]]) + prompt_recall
 
     except Exception as e:
         print(f"检索过程中出错: {str(e)}")
-        return retrieved_docs[:10] if retrieved_docs else []
+        return retrieved_docs[:15] if retrieved_docs else []
 
 # # ----------------- 示例查询 -----------------
 # if __name__ == "__main__":
