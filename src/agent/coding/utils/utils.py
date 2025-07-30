@@ -1,16 +1,6 @@
 import json
-import logging
 
 from agent.coding.prompts import TASK_INSTRUECTION,SEARCH_LOC_TASK_INSTRUCTION,OUTPUT_FORMAT_LOC,PR_TEMPLATE
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-    handlers=[
-        logging.StreamHandler(),
-        logging.handlers.RotatingFileHandler('agent.log', maxBytes=10*1024*1024, backupCount=5)
-    ]
-)
-logger = logging.getLogger(__name__)
 
 def get_task_instruction(instance: dict, task: str = 'auto_search', include_pr=False, include_hint=False):
     """Identical implementation to original"""

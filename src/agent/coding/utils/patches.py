@@ -9,8 +9,6 @@ from langgraph.prebuilt import ToolNode
 from litellm.types.utils import Delta
 from sqlalchemy import false
 
-from agent.coding.utils.utils import logger
-
 
 class AdaptedToolNode(ToolNode):
     def _run_one(self,
@@ -35,7 +33,7 @@ class AdaptedToolNode(ToolNode):
             try:
                 call.args = json.loads(call.args, strict_mode=false)
             except Exception as e:
-                logger.error(f"Error processing args: {e}")
+                print(e)
         return call
 
 

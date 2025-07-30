@@ -12,7 +12,7 @@ from langgraph.types import Command
 from transformers import AutoModelForCausalLM, AutoTokenizer
 import torch
 
-from agent.coding.utils.utils import logger, get_task_instruction
+from agent.coding.utils.utils import get_task_instruction
 from agent.planning.prompts import prompt_recall
 from plugins.location_tools.repo_ops.repo_ops import set_current_issue
 
@@ -123,7 +123,7 @@ def transfer_to_coding_agent(state: Annotated[dict, InjectedState], config: Runn
         'patch': ''
     }
 
-    logger.info(f"正在初始化仓库上下文: {repo_name}")
+    print(f"正在初始化仓库上下文: {repo_name}")
     set_current_issue(instance_data=custom_instance)
 
     messages = [
