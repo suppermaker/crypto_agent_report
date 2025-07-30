@@ -10,6 +10,9 @@ planning_agent = create_react_agent(
             model="openai/qwen3-coder-plus",
             api_base='https://dashscope.aliyuncs.com/compatible-mode/v1',
             api_key=os.getenv("QWEN_API_KEY"),
+            # api_base='https://open.bigmodel.cn/api/paas/v4',
+            # api_key=os.getenv("GLM_API_KEY"),
+            # model="openai/glm-4.5",
             streaming=True
         ),
         tools=[recall, transfer_to_coding_agent],

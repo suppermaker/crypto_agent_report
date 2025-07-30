@@ -116,10 +116,10 @@ At the same time, do:
 - Execute the code using `run_python_interpreter` tool to check if the code is correct.
 
 ## Step 5: Check The Execute Result
-- If the code is correct, call `finish` to finish the task.
+- If the code and the execute result is correct, call `finish` to finish the task.
 - If the code is incorrect, go back to Step 1 for bug fixing tasks.
 
-Note: Your thinking should be thorough and so it's fine if it's very long. Call `finish` to finish the task after you output the full code.
+Note: Your thinking should be thorough and so it's fine if it's very long. Call `finish` to finish the task after you output the correct code.
 """
 
 FAKE_USER_MSG_FOR_LOC = (

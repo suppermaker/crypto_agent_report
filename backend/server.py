@@ -17,12 +17,15 @@ async def stream(inputs:State):
     async def event_stream():
         # try:
         print(f"\nReceived inputs: {inputs}\n")
-        async for event in graph.astream(input=inputs, stream_mode="messages", subgraphs=True, config={"recursion_limit": 40}):
+        async for event in graph.astream(input=inputs, stream_mode="messages", subgraphs=True, config={"recursion_limit": 60}):
             # print(f"\nReceived event: {event}\n")
             # get first element of tuple
             message = message_chunk_to_message(event[1][0])
             if isinstance(message, ToolMessage):
-                yield '\n🛠️工具调用成功\n'
+                if convert_to_openai_messages(message)['content']=='Task completed. No further action required.':
+                    yield '</thinking>'
+                else:
+                    yield '\n🛠️工具调用成功\n'
                 continue
             # print(f"\nConverted event: {message}\n")
 
