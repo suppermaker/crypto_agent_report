@@ -43,7 +43,9 @@ Follow these steps to localize the code snippets:
 - Based on the localized information and the analyze, provide the code implementation that addresses the task.
 ## Output Format
 Your output should be code implementations for the task wrapped with triple backticks ```. 
-Add all necessary import statements, dependencies, and endpoints required to run the code.
+Add all necessary import statements, dependencies, and endpoints required to run the code. 
+NEVER use if __name__=='__main__': in your implementations.
+After providing the full code implementation, immediately execute the code using the run_python_interpreter tool within the same response to verify correctness.
 
 ### Examples:
 ```python
@@ -112,14 +114,11 @@ p1.close()
 ```
 Return just the code implementations, divide into blocks according to the roles of the participants (e.g., P0, P1, etc.).
 
-At the same time, do:
-- Execute the code using `run_python_interpreter` tool to check if the code is correct.
-
 ## Step 5: Check The Execute Result
 - If the code and the execute result is correct, call `finish` to finish the task.
 - If the code is incorrect, go back to Step 1 for bug fixing tasks.
 
-Note: Your thinking should be thorough and so it's fine if it's very long. Call `finish` to finish the task after you output the correct code.
+Note: Your thinking should be thorough and so it's fine if it's very long.
 """
 
 FAKE_USER_MSG_FOR_LOC = (
