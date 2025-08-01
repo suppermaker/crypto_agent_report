@@ -128,7 +128,7 @@ def transfer_to_coding_agent(state: Annotated[dict, InjectedState], config: Runn
 
     messages = [
         {
-            "role": "system",
+            "role": "user",
             "content": get_task_instruction(custom_instance, include_pr=True, include_hint=True),
         }
     ]
