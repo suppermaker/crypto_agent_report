@@ -11,7 +11,7 @@ TASK_INSTRUECTION = """
 You are pair programming with a USER to solve their coding task. 
 Given the following task description, your objective is to localize the specific files, classes or functions, and lines of code that need to know or contain key information to finish the programing task. Then, provide a clear, complete, and executable code implementation.
 
-Follow these steps to localize the code snippets:
+Follow these reasoning-acting steps to finish your task:
 ## Step 1: Categorize and Extract Key Task Information
  - Classify the task statement into the following categories:
     - For new feature implementation: Task description, code file to read, and additional context.
@@ -115,7 +115,7 @@ p1.close()
 Return just the code implementations, divide into blocks according to the roles of the participants (e.g., P0, P1, etc.).
 
 ## Step 5: Check The Execute Result
-- If the code and the execute result is correct, call `finish` to finish the task.
+- If the code and the execute result is correct, immediately call `finish` to finish the task. Then, output the final implementation again.
 - If the code is incorrect, go back to Step 1 for bug fixing tasks.
 
 Note: Your thinking should be thorough and so it's fine if it's very long.
