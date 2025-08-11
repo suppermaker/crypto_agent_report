@@ -19,34 +19,35 @@ from plugins.location_tools.repo_ops.repo_ops import set_current_issue
 # ----------------- 初始化设置 -----------------
 os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com/'
 
-MILVUS_URI = os.getenv("MILVUS_LITE_URI")
-COLLECTION_NAME = "markdown_collection"
+EMBEDDING_MODEL_PATH = os.getenv("EMBEDDING_MODEL_PATH", "Qwen/Qwen3-Embedding-0.6B")
+RERANKER_MODEL_PATH = os.getenv("RERANKER_MODEL_PATH", "Qwen/Qwen3-Reranker-0.6B")
 
-# 预加载模型（全局变量）
 embedding_model = HuggingFaceEmbeddings(
-    model_name="Qwen/Qwen3-Embedding-0.6B",
-    model_kwargs={"device": "cuda", "local_files_only": True},
+    model_name=EMBEDDING_MODEL_PATH,
+    model_kwargs={"device": "cuda"},
     encode_kwargs={"normalize_embeddings": False}
 )
 
-vector_db = Milvus(
-    embedding_function=embedding_model,
-    collection_name=COLLECTION_NAME,
-    connection_args={"uri": MILVUS_URI},
-)
-
 rerank_model = AutoModelForCausalLM.from_pretrained(
-    "Qwen/Qwen3-Reranker-0.6B",
+    RERANKER_MODEL_PATH,
     device_map="cuda",
-    local_files_only=True,
+    local_files_only=True,  # 确保只从本地加载
     torch_dtype=torch.float16
 ).eval()
 
 rerank_tokenizer = AutoTokenizer.from_pretrained(
-    "Qwen/Qwen3-Reranker-0.6B",
+    RERANKER_MODEL_PATH,  # 直接使用本地路径
     padding_side="right",
     local_files_only=True,
     pad_token="<|endoftext|>"
+)
+
+MILVUS_URI = os.getenv("MILVUS_LITE_URI")
+COLLECTION_NAME = "markdown_collection"
+vector_db = Milvus(
+    embedding_function=embedding_model,
+    collection_name=COLLECTION_NAME,
+    connection_args={"uri": MILVUS_URI},
 )
 # ----------------- 查询函数 -----------------
 @tool
