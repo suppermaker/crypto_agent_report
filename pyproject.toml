@@ -67,8 +67,8 @@ dependencies = [
     "tqdm>=4.67.0",
     "traitlets>=5.14.3",
     "transformers>=4.53.3",
-    "tree-sitter>=0.25.1",
-#    "tree-sitter-languages>=1.10.2",
+    "tree-sitter==0.21.3",
+    "tree-sitter-languages>=1.10.2",
     "wheel>=0.44.0",
 ]
 
