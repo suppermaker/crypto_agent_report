@@ -87,13 +87,13 @@ Sources: [tutorials/Tutorial_2_Arithmetic_Secret_Sharing.ipynb L22-L28](https://
 **Data Sharing and Distribution**
 The tutorial demonstrates sharing data between parties using `ArithmeticSecretSharing.share()`:
 
-| Step | Server Actions | Client Actions |
-| --- | --- | --- |
+| Step | Server Actions                                              | Client Actions                                                            |
+| --- |-------------------------------------------------------------|---------------------------------------------------------------------------|
 | 1. Data Creation | `x = RingTensor.convert_to_ring(torch.tensor([[1.0, 2.0], [3.0, 4.0]]))` | `y = RingTensor.convert_to_ring(torch.tensor([[-1.0, 2.0], [4.0, 3.0]]))` |
-| 2. Share Generation | `X = ArithmeticSecretSharing.share(x, 2)` | `Y = ArithmeticSecretSharing.share(y, 2)` |
-| 3. Share Exchange | `server.send(X[1])` to client | `client.send(Y[0])` to server |
-| 4. Share Reception | `y0 = server.receive()` | `x1 = client.receive()` |
-| 5. ASS Creation | `ArithmeticSecretSharing(X[0].ring_tensor)` | `ArithmeticSecretSharing(x1.ring_tensor)` |
+| 2. Share Generation | `X = ArithmeticSecretSharing.share(x, 2)`                   | `Y = ArithmeticSecretSharing.share(y, 2)`                                 |
+| 3. Share Exchange | `server.send(X[1])` to client                               | `client.send(Y[0])` to server                                             |
+| 4. Share Reception | `y0 = server.receive()`                                     | `x1 = client.receive()`                                                   |
+| 5. ASS Creation | `x0 = X[0]`                                                 | `y1 = Y[1])`                                                              |
 
 Sources: [tutorials/Tutorial_2_Arithmetic_Secret_Sharing.ipynb L135-L180](https://github.com/XidianNSS/NssMPClib/blob/b934f1d3/tutorials/Tutorial_2_Arithmetic_Secret_Sharing.ipynb#L135-L180)
 
