@@ -116,7 +116,7 @@ Return just the code implementations, divide into blocks according to the roles 
 
 ## Step 5: Check The Execute Result
 - If the code and the execute result is correct, immediately call `finish` to finish the task. Then, output the final implementation again.
-- If the code is incorrect, go back to Step 1 for bug fixing tasks.
+- If the code is incorrect, go back to Step 1 for bug fixing tasks. You are encouraged to use the restore method and print intermediate results during debugging.
 
 Note: Your thinking should be thorough and so it's fine if it's very long.
 """
