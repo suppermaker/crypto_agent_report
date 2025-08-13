@@ -122,7 +122,8 @@ Note: Your thinking should be thorough and so it's fine if it's very long.
 """
 
 TIPS_AFTER_INTERPRETATION= (
-    "Tips: You are encouraged to use the restore method and print intermediate results during debugging. Iff both the code syntax and semantics are correct (i.e., the execution produces the expected result), call `finish` to complete the task. Then, output the final implementation again."
+    "Tips: When issues occur, use the `restore` method and print intermediate results to quickly pinpoint the problem source."
+    "Iff both the code syntax and semantics are correct (i.e., the execution produces the expected result), call `finish` to complete the task. Then, output the final implementation again."
 )
 
 FAKE_USER_MSG_FOR_LOC = (
