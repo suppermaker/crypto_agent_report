@@ -45,8 +45,6 @@ Follow these reasoning-acting steps to finish your task:
 Your output should be code implementations for the task wrapped with triple backticks ```. 
 Add all necessary import statements, dependencies, and endpoints required to run the code. 
 NEVER use if __name__=='__main__': in your implementations.
-After providing the full code implementation, immediately execute the code using the run_python_interpreter tool within the same response to verify correctness.
-MPC implementations require operand position symmetry: when shared_x from variable x is used, all parties must place it on the same operator side (left/right) to maintain computation consistency.
 ### Examples:
 ```python
 #P0
@@ -113,13 +111,14 @@ print(result)
 p1.close()
 ```
 Return just the code implementations, divide into blocks according to the roles of the participants (e.g., P0, P1, etc.).
-
+After providing the full code implementation, immediately execute the code using the run_python_interpreter tool within the same response to verify correctness.
+Tips: MPC implementations require operand position symmetry: when shared_x from variable x is used, all parties must place it on the same operator side (left/right) to maintain computation consistency.
 ## Step 5: Check The Execute Result
 - Iff both the code syntax and semantics are correct (i.e., the execution produces the expected result), immediately call `finish` to finish the task. Then, output the final implementation again.
 - If the code is incorrect, go back to Step 1 for bug fixing tasks.
 Tips: 
 When issues occur, first pinpoint the exact problem location by print restored (plaintext) intermediate results.
-Never fix blindly, always diagnose before you debug.
+Never fix issues blindly, always diagnose before you debug.
 
 Note: Your thinking should be thorough and so it's fine if it's very long.
 """
