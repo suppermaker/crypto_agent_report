@@ -3,7 +3,7 @@ import json
 import re
 from collections import defaultdict
 from copy import deepcopy
-from typing import List, Any, Annotated
+from typing import List, Any, Annotated, Coroutine
 
 import aiohttp
 import nest_asyncio
@@ -389,10 +389,10 @@ def explore_tree_structure(
     return rtn_str.strip()
 
 
-async def run_python_interpreter(code_snippets: List[str], ports: List[int] = [5010, 5011, 5012]) -> tuple:
+async def run_python_interpreter(code_snippets: List[str], ports: List[int] = [5010, 5011, 5012]) -> list[Any]:
     response = await _sync_post_requests(code_snippets, ports)
     print("[解释器] 代码执行结果:", response)
-    return response, TIPS_AFTER_INTERPRETATION
+    return response
 
 
 # def has_errors(response: list) -> bool:
@@ -418,8 +418,8 @@ async def _sync_post_requests(code_snippets: List[str], ports: List[int]) -> Lis
     async with aiohttp.ClientSession() as session:
         tasks = []
         for i, code in enumerate(code_snippets):
-            # url = f'http://localhost:{ports[i]}/exec'
-            url = f'http://10.147.20.102:{ports[i]}/exec'
+            url = f'http://localhost:{ports[i]}/exec'
+            # url = f'http://10.147.20.102:{ports[i]}/exec'
             tasks.append(session.post(url, data=code))
 
         responses = await asyncio.gather(*tasks)
@@ -459,6 +459,11 @@ def sync_run_python_interpreter(state: Annotated[dict, InjectedState], ports: Li
     except RuntimeError:
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
+
+    state["messages"]+={
+        "role": "user",
+        "content": TIPS_AFTER_INTERPRETATION
+    }
 
     return loop.run_until_complete(run_python_interpreter(codes, ports))
 
