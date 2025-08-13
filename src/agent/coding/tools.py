@@ -392,7 +392,7 @@ async def run_python_interpreter(code_snippets: List[str], ports: List[int] = [5
     response = await _sync_post_requests(code_snippets, ports)
     print("[解释器] 代码执行结果:", response)
     if len(response)==0:
-        return ["There is no code implementation in the recent context."]
+        return ["There is no code implementation in the recent context. Please call the interpreter after providing the code."]
     if len(response)==1:
         return ["Please provide the implementation code Multi-Party"]
     return response
