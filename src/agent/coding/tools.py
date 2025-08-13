@@ -391,8 +391,11 @@ def explore_tree_structure(
 async def run_python_interpreter(code_snippets: List[str], ports: List[int] = [5010, 5011, 5012]) -> list[Any]:
     response = await _sync_post_requests(code_snippets, ports)
     print("[解释器] 代码执行结果:", response)
+    if len(response)==0:
+        return ["There is no code implementation in the recent context."]
+    if len(response)==1:
+        return ["Please provide the implementation code Multi-Party"]
     return response
-
 
 # def has_errors(response: list) -> bool:
 #     return any(r['error'] is not None for r in response)
