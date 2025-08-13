@@ -121,10 +121,13 @@ Return just the code implementations, divide into blocks according to the roles 
 Note: Your thinking should be thorough and so it's fine if it's very long.
 """
 
-TIPS_AFTER_INTERPRETATION= (
-    "Tips: When issues occur, use the `restore` method and print intermediate results to quickly pinpoint the problem source."
-    "Iff both the code syntax and semantics are correct (i.e., the execution produces the expected result), call `finish` to complete the task. Then, output the final implementation again."
-)
+TIPS_AFTER_INTERPRETATION="""
+Debugging Tips: 
+When issues occur, first pinpoint the exact problem location using the "restore" method and print intermediate results.
+Remember: Never fix blindly—always diagnose before you debug.
+
+Iff both the code syntax and semantics are correct (i.e., the execution produces the expected result), call `finish` to complete the task. Then, output the final implementation again.
+"""
 
 FAKE_USER_MSG_FOR_LOC = (
     'Verify if the found locations contain all the necessary information to address the task, and check for any relevant references in other parts of the codebase that may not have appeared in the search results. '
