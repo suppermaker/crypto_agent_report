@@ -116,10 +116,14 @@ Return just the code implementations, divide into blocks according to the roles 
 
 ## Step 5: Check The Execute Result
 - If the code and the execute result is correct, immediately call `finish` to finish the task. Then, output the final implementation again.
-- If the code is incorrect, go back to Step 1 for bug fixing tasks. You are encouraged to use the restore method and print intermediate results during debugging.
+- If the code is incorrect, go back to Step 1 for bug fixing tasks.
 
 Note: Your thinking should be thorough and so it's fine if it's very long.
 """
+
+TIPS_AFTER_INTERPRETATION= (
+    "Tips: You are encouraged to use the restore method and print intermediate results during debugging. Iff both the code syntax and semantics are correct (i.e., the execution produces the expected result), call `finish` to complete the task. Then, output the final implementation again."
+)
 
 FAKE_USER_MSG_FOR_LOC = (
     'Verify if the found locations contain all the necessary information to address the task, and check for any relevant references in other parts of the codebase that may not have appeared in the search results. '

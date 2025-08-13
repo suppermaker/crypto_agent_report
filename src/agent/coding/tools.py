@@ -10,6 +10,7 @@ import nest_asyncio
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
+from agent.coding.prompts import TIPS_AFTER_INTERPRETATION
 from dependency_graph.traverse_graph import is_test_file, traverse_json_structure, traverse_tree_structure
 from plugins.location_tools.repo_ops.repo_ops import get_graph_entity_searcher, rank_and_aggr_query_results, \
     merge_query_results, get_code_block_by_line_nums, bm25_content_retrieve, search_entity, get_current_repo_modules, \
@@ -391,7 +392,7 @@ def explore_tree_structure(
 async def run_python_interpreter(code_snippets: List[str], ports: List[int] = [5010, 5011, 5012]) -> tuple:
     response = await _sync_post_requests(code_snippets, ports)
     print("[解释器] 代码执行结果:", response)
-    return code_snippets, response
+    return response, TIPS_AFTER_INTERPRETATION
 
 
 # def has_errors(response: list) -> bool:
