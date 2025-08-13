@@ -8,26 +8,23 @@ from langgraph.prebuilt import create_react_agent, ToolNode
 from agent.coding.tools import explore_tree_structure, search_code_snippets, get_entity_contents, skip_tool, finish, \
     sync_run_python_interpreter
 
-# os.environ["ANTHROPIC_API_KEY"] = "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"
 # os.environ["HTTPS_PROXY"] = "http://127.0.0.1:7897"
 # os.environ["HTTP_PROXY"] = "http://127.0.0.1:7897"
-# MODEL = "anthropic/claude-sonnet-4-20250514"  # 或其他支持的模型
-
 
 checkpointer = InMemorySaver()
 coding_agent = create_react_agent(
         model=ChatLiteLLM(
             # model = "anthropic/claude-sonnet-4-20250514",
             # anthropic_api_key=os.environ["ANTHROPIC_API_KEY"],
-            model="openai/qwen3-coder-plus",
-            api_base='https://dashscope.aliyuncs.com/compatible-mode/v1',
-            api_key=os.getenv("QWEN_API_KEY"),
-            temperature=0.7,
-            top_p=0.8,
-            top_k=20,
-            # api_base='https://api.moonshot.cn/v1',
-            # api_key=os.getenv("MOONSHOT_API_KEY"),
-            # model="openai/kimi-k2-0711-preview",
+            # model="openai/qwen3-coder-plus",
+            # api_base='https://dashscope.aliyuncs.com/compatible-mode/v1',
+            # api_key=os.getenv("QWEN_API_KEY"),
+            # temperature=0.7,
+            # top_p=0.8,
+            # top_k=20,
+            api_base='https://api.moonshot.cn/v1',
+            api_key=os.getenv("MOONSHOT_API_KEY"),
+            model="openai/kimi-k2-0711-preview",
             # api_base='https://open.bigmodel.cn/api/paas/v4',
             # api_key=os.getenv("GLM_API_KEY"),
             # model="openai/glm-4.5",
