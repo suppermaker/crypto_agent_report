@@ -114,8 +114,8 @@ async def _sync_post_requests(code_snippets: List[str], ports: List[int]) -> Lis
     async with aiohttp.ClientSession() as session:
         tasks = []
         for i, code in enumerate(code_snippets):
-            # url = f'http://localhost:{ports[i]}/exec'
-            url = f'http://10.147.20.102:{ports[i]}/exec'
+            url = f'http://localhost:{ports[i]}/exec'
+            # url = f'http://10.147.20.102:{ports[i]}/exec'
             tasks.append(session.post(url, data=code))
 
         responses = await asyncio.gather(*tasks)
