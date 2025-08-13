@@ -115,18 +115,13 @@ p1.close()
 Return just the code implementations, divide into blocks according to the roles of the participants (e.g., P0, P1, etc.).
 
 ## Step 5: Check The Execute Result
-- If the code and the execute result is correct, immediately call `finish` to finish the task. Then, output the final implementation again.
+- Iff both the code syntax and semantics are correct (i.e., the execution produces the expected result), immediately call `finish` to finish the task. Then, output the final implementation again.
 - If the code is incorrect, go back to Step 1 for bug fixing tasks.
-
-Note: Your thinking should be thorough and so it's fine if it's very long.
-"""
-
-TIPS_AFTER_INTERPRETATION="""
 Debugging Tips: 
 When issues occur, first pinpoint the exact problem location using the "restore" method and print intermediate results.
 Remember: Never fix blindly—always diagnose before you debug.
 
-Iff both the code syntax and semantics are correct (i.e., the execution produces the expected result), call `finish` to complete the task. Then, output the final implementation again.
+Note: Your thinking should be thorough and so it's fine if it's very long.
 """
 
 FAKE_USER_MSG_FOR_LOC = (

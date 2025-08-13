@@ -10,7 +10,6 @@ import nest_asyncio
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
-from agent.coding.prompts import TIPS_AFTER_INTERPRETATION
 from dependency_graph.traverse_graph import is_test_file, traverse_json_structure, traverse_tree_structure
 from plugins.location_tools.repo_ops.repo_ops import get_graph_entity_searcher, rank_and_aggr_query_results, \
     merge_query_results, get_code_block_by_line_nums, bm25_content_retrieve, search_entity, get_current_repo_modules, \
@@ -459,11 +458,6 @@ def sync_run_python_interpreter(state: Annotated[dict, InjectedState], ports: Li
     except RuntimeError:
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
-
-    state["messages"]+={
-        "role": "user",
-        "content": TIPS_AFTER_INTERPRETATION
-    }
 
     return loop.run_until_complete(run_python_interpreter(codes, ports))
 
