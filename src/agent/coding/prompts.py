@@ -37,6 +37,23 @@ Correct Approach:
 - All shares and computations must align with a single secret sharing context.
 
 Note: Your should think step by step to finish the task.
+请严格分析MPC代码实现，特别注意：
+1. **对称性验证**：双方的所有计算步骤（包括函数参数如dim/axis/op等）必须完全一致
+2. **维度一致性**：张量操作（sum/reshape/transpose等）的维度参数必须双方匹配
+3. **协议对齐**：确保双方遵循相同的协议步骤（例如同为P0视角或P1视角）
+4. **中间验证**：对每个秘密共享的中间结果标注预期形状和恢复值
+
+请按以下步骤反馈：
+1. 逐行对比双方代码的对称性
+2. 明确标出所有参数不一致的位置（用❌标记）
+3. 评估不一致会导致的错误类型（数学错误/隐私泄露）
+4. 提供修正建议（用✅标注）
+
+**特别注意**：必须检查以下高危参数：
+- 张量操作的dim/axis参数
+- 广播操作的unsqueeze位置
+- 聚合函数（sum/max等）的维度
+- 比较操作的输入顺序
 """
 
 TASK_INSTRUECTION = """
