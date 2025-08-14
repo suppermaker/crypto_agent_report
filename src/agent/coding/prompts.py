@@ -12,6 +12,33 @@ Title: {title}
 #     - Locate specific files, functions, or lines of code requiring changes or containing critical information for finish the task.
 #     - Think Thoroughly: List multiple potential solutions and consider edge cases that could impact the resolution.
 
+MPC_RULE = """
+**IMPORTANT TIPS**: 
+When restoring a secret value in an arithmetic secret sharing scheme, if the result appears to be a random number or yields unexpected results, verify the following:
+
+1. Share Homogeneity (Same Origin):
+   - Ensure all shares [x]_1, [x]_2, ..., [x]_n are generated from the same original value x under the same sharing protocol (e.g., Shamir's or additive sharing).
+   - Mixing shares from different values (e.g., [x]_i and [y]_j) breaks mathematical consistency and yields garbage.
+     - Cross-protocol operations or inconsistent modifications (e.g., scaling only a subset of shares) corrupt the reconstruction.
+
+2. Operational Symmetry (Computational Consistency):
+   - In MPC protocols, all parties must perform identical sequences of operations on their shares, including not just the function types (e.g., sum, eq) but also all parameters (e.g., dim, axis).
+   - Example violation: Party A uses sum(dim=0) while Party B uses sum(dim=1) will corrupt the restored value.
+
+Debugging Steps:
+- When debugging, identify the exact point of failure. After computing each secret-shared intermediate value, use .restore().convert_to_real_field() to print and verify the results.
+- Trace the provenance of all shares to confirm they stem from the same secret.
+- Audit computational steps to guarantee uniform operations across all shares.
+
+Failure Case Example:
+- Aggregating shares from independently generated secrets x and y (e.g., [x]_i + [y]_i) produces a meaningless output.
+
+Correct Approach:
+- All shares and computations must align with a single secret sharing context.
+
+Note: Your should think step by step to finish the task.
+"""
+
 TASK_INSTRUECTION = """
 You are pair programming with a USER to solve their coding task. 
 Given the following task description, your objective is to localize the specific files, classes or functions, and lines of code that need to know or contain key information to finish the programing task. Then, provide a clear, complete, and executable code implementation.
@@ -117,29 +144,6 @@ After providing the full code implementation, immediately execute the code using
 ## Step 5: Check The Execute Result And Correct Your Implementation
 - Iff both the code syntax and semantics are correct (i.e., the execution produces the expected result), immediately call `finish` to finish the task. Then, output the final implementation again.
 - If the code is incorrect, NEVER try to fix it blindly, always diagnose and debug before you output your corrected implementation.
-**IMPORTANT TIPS**: 
-When restoring a secret value in an arithmetic secret sharing scheme, if the result appears to be a random number or yields unexpected results, verify the following:
-
-1. Share Homogeneity (Same Origin):
-   - Ensure all shares [x]_1, [x]_2, ..., [x]_n are generated from the same original value x under the same sharing protocol (e.g., Shamir's or additive sharing).
-   - Mixing shares from different values (e.g., [x]_i and [y]_j) breaks mathematical consistency and yields garbage.
-
-2. Computational Consistency:
-   - If shares are derived from computations (e.g., [a+b]_i = [a]_i + [b]_i), ensure all inputs ([a]_i, [b]_i) originate from the same sharing instance.
-   - Cross-protocol operations or inconsistent modifications (e.g., scaling only a subset of shares) corrupt the reconstruction.
-
-Debugging Steps:
-- When debugging, identify the exact point of failure. After computing each secret-shared intermediate value, use .restore().convert_to_real_field() to print and verify the results.
-- Trace the provenance of all shares to confirm they stem from the same secret.
-- Audit computational steps to guarantee uniform operations across all shares.
-
-Failure Case Example:
-- Aggregating shares from independently generated secrets x and y (e.g., [x]_i + [y]_i) produces a meaningless output.
-
-Correct Approach:
-- All shares and computations must align with a single secret sharing context.
-
-Note: Your should think step by step to finish the task.
 """
 
 FAKE_USER_MSG_FOR_LOC = (

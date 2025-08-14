@@ -10,6 +10,7 @@ import nest_asyncio
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
+from agent.coding.prompts import MPC_RULE
 from dependency_graph.traverse_graph import is_test_file, traverse_json_structure, traverse_tree_structure
 from plugins.location_tools.repo_ops.repo_ops import get_graph_entity_searcher, rank_and_aggr_query_results, \
     merge_query_results, get_code_block_by_line_nums, bm25_content_retrieve, search_entity, get_current_repo_modules, \
@@ -395,7 +396,7 @@ async def run_python_interpreter(code_snippets: List[str], ports: List[int] = [5
         return ["There is no code implementation in the recent context. Please call the interpreter after providing the code."]
     if len(response)==1:
         return ["Please provide the implementation code Multi-Party"]
-    return response
+    return [response, MPC_RULE]
 
 # def has_errors(response: list) -> bool:
 #     return any(r['error'] is not None for r in response)
