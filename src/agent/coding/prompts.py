@@ -7,6 +7,11 @@ Title: {title}
 
 """
 
+# - For bug fixing tasks: Task description, error trace, code to reproduce the bug, and additional context.
+# - For bug fixing tasks: Locate Areas for Modification
+#     - Locate specific files, functions, or lines of code requiring changes or containing critical information for finish the task.
+#     - Think Thoroughly: List multiple potential solutions and consider edge cases that could impact the resolution.
+
 TASK_INSTRUECTION = """
 You are pair programming with a USER to solve their coding task. 
 Given the following task description, your objective is to localize the specific files, classes or functions, and lines of code that need to know or contain key information to finish the programing task. Then, provide a clear, complete, and executable code implementation.
@@ -15,7 +20,6 @@ Follow these reasoning-acting steps to finish your task:
 ## Step 1: Categorize and Extract Key Task Information
  - Classify the task statement into the following categories:
     - For new feature implementation: Task description, code file to read, and additional context.
-    - For bug fixing tasks: Task description, error trace, code to reproduce the bug, and additional context.
  - Identify modules in the '{package_name}' package mentioned in each category.
  - Use extracted keywords and line numbers to search for relevant code references for additional context.
 
@@ -35,9 +39,6 @@ Follow these reasoning-acting steps to finish your task:
     - Consider what operators we need to use to accomplish the task.
     - Use these operators and actions to organize the execution flow to accomplish the task.
     Important: Keep the execution flow focused on the task, avoiding irrelevant details.
-- For bug fixing tasks: Locate Areas for Modification
-    - Locate specific files, functions, or lines of code requiring changes or containing critical information for finish the task.
-    - Think Thoroughly: List multiple potential solutions and consider edge cases that could impact the resolution.
 
 ## Step 4: Provide Code Implementation And Execute the Code
 - Based on the localized information and the analyze, provide the code implementation that addresses the task.
@@ -111,15 +112,14 @@ print(result)
 p1.close()
 ```
 Return just the code implementations, divide into blocks according to the roles of the participants (e.g., P0, P1, etc.).
-After providing the full code implementation, immediately execute the code using the run_python_interpreter tool within the same response to verify correctness.
-Tips: MPC implementations require operand position symmetry: when shared_x from variable x is used, all parties must place it on the same operator side (left/right) to maintain computation consistency.
-## Step 5: Check The Execute Result
-- Iff both the code syntax and semantics are correct (i.e., the execution produces the expected result), immediately call `finish` to finish the task. Then, output the final implementation again.
-- If the code is incorrect, go back to Step 1 for bug fixing tasks.
-Tips: 
-When issues occur, first pinpoint the exact problem location by print restored (plaintext) intermediate results.
-Never fix issues blindly, always diagnose before you debug.
+After providing the full code implementation, immediately execute the code using the run_python_interpreter tool within the same response to verify correctness, goto step 5.
 
+## Step 5: Check The Execute Result And Correct Your Implementation
+- Iff both the code syntax and semantics are correct (i.e., the execution produces the expected result), immediately call `finish` to finish the task. Then, output the final implementation again.
+- If the code is incorrect, NEVER try to fix issues blindly, always diagnose and debug before you output your corrected implementation.
+IMPORTANT TIPS: 
+- When debugging, identify the exact point of failure. After computing each secret-shared intermediate value, use .restore().convert_to_real_field() to print and verify the results.
+- MPC implementations require operand position symmetry: when shared_x from variable x is used, all parties must place it on the same operator side (left/right) to maintain computation consistency.
 Note: Your thinking should be thorough and so it's fine if it's very long.
 """
 
