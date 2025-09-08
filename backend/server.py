@@ -5,7 +5,7 @@ from langchain_core.messages import (
     message_chunk_to_message, ToolMessage
 )
 
-from agent.graph_chat import graph, State
+from agents.mpc_agent import graph, State
 
 app = FastAPI(
     title="API for openwebui-pipelines",
