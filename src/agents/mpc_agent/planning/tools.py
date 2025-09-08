@@ -42,7 +42,7 @@ rerank_tokenizer = AutoTokenizer.from_pretrained(
     pad_token="<|endoftext|>"
 )
 
-MILVUS_URI = os.getenv("MILVUS_LITE_URI")
+MILVUS_URI = './src/agents/mpc_agent/planning/RAG/milvus_0.6b.db'
 COLLECTION_NAME = "markdown_collection"
 vector_db = Milvus(
     embedding_function=embedding_model,

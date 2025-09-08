@@ -12,7 +12,7 @@ embeddings = HuggingFaceEmbeddings(
     encode_kwargs={"normalize_embeddings": False}
 )
 
-md_folder_path = "/subgraphs/MPCAgent_async/subgraphs/RAG/doc/deepwiki"
+md_folder_path = "src/agents/mpc_agent/planning/RAG/doc/deepwiki"
 
 # 定义如何分割Markdown文档
 headers_to_split_on = [
