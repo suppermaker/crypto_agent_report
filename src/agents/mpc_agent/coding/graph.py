@@ -5,8 +5,9 @@ from langchain_litellm import ChatLiteLLM
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.prebuilt import create_react_agent, ToolNode
 
-from agents.mpc_agent.coding.tools import explore_tree_structure, search_code_snippets, get_entity_contents, skip_tool, finish, \
+from agents.mpc_agent.coding.tools import skip_tool, finish, \
     sync_run_python_interpreter
+from toolkits.code_search import explore_tree_structure, search_code_snippets, get_entity_contents
 
 # os.environ["HTTPS_PROXY"] = "http://127.0.0.1:7897"
 # os.environ["HTTP_PROXY"] = "http://127.0.0.1:7897"
