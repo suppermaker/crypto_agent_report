@@ -50,6 +50,7 @@ dependencies = [
     "llama-parse>=0.5.13",
     "matplotlib>=3.9.2",
     "matplotlib-inline>=0.1.7",
+    "modelscope>=1.29.2",
     "numpy>=1.26.4",
     "openai>=1.54.3",
     "pickleshare>=0.7.5",
