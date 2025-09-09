@@ -1,7 +1,7 @@
 {
   "dependencies": ["."],
   "graphs": {
-    "agent": "./src/graph_dev.py:graph"
+    "agent": "./src/graph.py:graph"
   },
   "env": ".env",
   "image_distro": "wolfi"

@@ -1,16 +1,22 @@
+from typing import TypedDict, Annotated
+
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 from langchain_core.messages import (
     convert_to_openai_messages,
     message_chunk_to_message, ToolMessage
 )
+from langgraph.graph import MessagesState, add_messages
 
-from agents.mpc_agent.graph import graph, State
+from graph import graph
 
 app = FastAPI(
     title="API for openwebui-pipelines",
     description="API for openwebui-pipelines",
 )
+
+class State(TypedDict):
+    messages: Annotated[list, add_messages]
 
 @app.post("/openwebui-pipelines/api/stream")
 async def stream(inputs:State):
