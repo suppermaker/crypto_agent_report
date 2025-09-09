@@ -7,7 +7,7 @@ MODELS = {
     "embedding": "qwen/Qwen3-Embedding-0.6B",  # ModelScope的模型ID
     "reranker": "qwen/Qwen3-Reranker-0.6B"
 }
-CACHE_DIR = "../model_cache"
+CACHE_DIR = "./workspace/model_cache"
 os.makedirs(CACHE_DIR, exist_ok=True)
 
 
