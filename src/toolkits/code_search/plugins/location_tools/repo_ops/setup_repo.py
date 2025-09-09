@@ -1,8 +1,8 @@
+import argparse
 import os
 from typing import Optional
-from datasets import load_dataset
 
-import argparse
+from datasets import load_dataset
 
 from toolkits.code_search.repo_index.utils.repo import setup_github_repo
 

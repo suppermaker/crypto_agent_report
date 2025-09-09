@@ -1,26 +1,25 @@
-import os
-import pickle
-import Stemmer
 import fnmatch
 import mimetypes
+import os
+import pickle
+import warnings
 from typing import Dict, Optional
 
-from llama_index.core import SimpleDirectoryReader
+import Stemmer
 from llama_index.core import Document
+from llama_index.core import SimpleDirectoryReader
 from llama_index.core.node_parser import SimpleFileNodeParser
 from llama_index.retrievers.bm25 import BM25Retriever
-from toolkits.code_search.repo_index.index.epic_split import EpicSplitter
 
 from toolkits.code_search.dependency_graph import RepoEntitySearcher
-from toolkits.code_search.dependency_graph.traverse_graph import is_test_file
 from toolkits.code_search.dependency_graph.build_graph import (
     NODE_TYPE_DIRECTORY,
     NODE_TYPE_FILE,
     NODE_TYPE_CLASS,
     NODE_TYPE_FUNCTION,
 )
-
-import warnings
+from toolkits.code_search.dependency_graph.traverse_graph import is_test_file
+from toolkits.code_search.repo_index.index.epic_split import EpicSplitter
 
 warnings.simplefilter('ignore', FutureWarning)
 

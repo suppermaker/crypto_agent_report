@@ -1,8 +1,9 @@
 import os
+
+import torch
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_milvus import Milvus
 from transformers import AutoModelForCausalLM, AutoTokenizer
-import torch
 
 # ----------------- 初始化设置 -----------------
 os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com/'

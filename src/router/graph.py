@@ -1,9 +1,10 @@
 import os
 
-from langgraph.prebuilt import create_react_agent
 from langchain_litellm import ChatLiteLLM
+from langgraph.prebuilt import create_react_agent
 
 from router.tools import route
+
 agent_router = create_react_agent(
         model=ChatLiteLLM(
             model="openai/qwen3-coder-plus",

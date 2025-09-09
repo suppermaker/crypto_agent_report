@@ -1,8 +1,11 @@
 from typing import Literal
-from langgraph.types import Command
-from agents import subagent_registry
+
 from langgraph.graph import StateGraph, MessagesState
+from langgraph.types import Command
+
+from agents import subagent_registry
 from router.graph import agent_router
+
 
 def get_router(state) -> Command[Literal[*subagent_registry.keys()]]:
     return agent_router.invoke(state)

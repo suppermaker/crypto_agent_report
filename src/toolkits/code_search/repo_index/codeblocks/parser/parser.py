@@ -1,5 +1,6 @@
 import logging
 import re
+import warnings
 from dataclasses import dataclass, field
 from importlib import resources
 from typing import Callable, List, Optional, Tuple
@@ -21,7 +22,7 @@ from toolkits.code_search.repo_index.codeblocks.codeblocks import (
 )
 from toolkits.code_search.repo_index.codeblocks.module import Module
 from toolkits.code_search.repo_index.codeblocks.parser.comment import get_comment_symbol
-import warnings
+
 warnings.simplefilter('ignore', FutureWarning)
 
 commented_out_keywords = ['rest of the code', 'existing code', 'other code']

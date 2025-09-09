@@ -1,13 +1,15 @@
 import argparse
 import json
 import os
+import os.path as osp
 import pickle
+import subprocess
 import time
 from pathlib import Path
-import subprocess
+
 import torch.multiprocessing as mp
-import os.path as osp
 from datasets import load_dataset
+
 from toolkits.code_search.dependency_graph.build_graph import build_graph, VERSION
 from toolkits.code_search.plugins.location_tools.repo_ops.setup_repo import setup_repo
 

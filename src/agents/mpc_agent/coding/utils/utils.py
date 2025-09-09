@@ -1,6 +1,8 @@
 import json
 
-from agents.mpc_agent.coding.prompts import TASK_INSTRUECTION,SEARCH_LOC_TASK_INSTRUCTION,OUTPUT_FORMAT_LOC,PR_TEMPLATE
+from agents.mpc_agent.coding.prompts import TASK_INSTRUECTION, SEARCH_LOC_TASK_INSTRUCTION, OUTPUT_FORMAT_LOC, \
+    PR_TEMPLATE
+
 
 def get_task_instruction(instance: dict, task: str = 'auto_search', include_pr=False, include_hint=False):
     """Identical implementation to original"""

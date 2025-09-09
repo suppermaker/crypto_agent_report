@@ -5,10 +5,11 @@ from typing import Optional, List
 import networkx as nx
 
 from toolkits.code_search.dependency_graph.build_graph import (
-    VALID_EDGE_TYPES, VALID_NODE_TYPES, 
+    VALID_EDGE_TYPES, VALID_NODE_TYPES,
     NODE_TYPE_FILE, NODE_TYPE_CLASS, NODE_TYPE_FUNCTION,
     EDGE_TYPE_CONTAINS
 )
+
 
 def is_test_file(nid):
     # input node id (e.g., 'tests/_core.py:test') and output whether it belongs to a test file

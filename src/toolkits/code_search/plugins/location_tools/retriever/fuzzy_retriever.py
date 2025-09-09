@@ -1,15 +1,17 @@
-from rapidfuzz import process, fuzz
-import re
 import pickle
+import re
 from typing import Optional
+
 import networkx as nx
-from toolkits.code_search.dependency_graph.traverse_graph import is_test_file
+from rapidfuzz import process, fuzz
+
 from toolkits.code_search.dependency_graph.build_graph import (
     VALID_NODE_TYPES,
     NODE_TYPE_FILE,
     NODE_TYPE_CLASS,
     NODE_TYPE_FUNCTION,
 )
+from toolkits.code_search.dependency_graph.traverse_graph import is_test_file
 
 
 def fuzzy_retrieve_from_graph_nodes(

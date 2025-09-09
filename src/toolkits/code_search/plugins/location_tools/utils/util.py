@@ -1,6 +1,7 @@
-from datasets import load_dataset
 import fnmatch
-import re
+
+from datasets import load_dataset
+
 
 def find_matching_files_from_list(file_list, file_pattern):
     """

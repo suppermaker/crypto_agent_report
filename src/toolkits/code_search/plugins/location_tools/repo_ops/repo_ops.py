@@ -1,12 +1,15 @@
-import pickle
-import json
-import os
-import re
-from collections import defaultdict
-from typing import List, Optional
 import collections
-from copy import deepcopy
+import json
+import logging
+import os
+import pickle
+import re
+import subprocess
 import uuid
+from collections import defaultdict
+from copy import deepcopy
+from typing import List, Optional
+
 import networkx as nx
 
 from toolkits.code_search.configs import config
@@ -14,13 +17,14 @@ from toolkits.code_search.dependency_graph import RepoEntitySearcher, RepoDepend
 from toolkits.code_search.dependency_graph.build_graph import (
     build_graph,
     NODE_TYPE_DIRECTORY, NODE_TYPE_FILE, NODE_TYPE_CLASS, NODE_TYPE_FUNCTION,
-    EDGE_TYPE_CONTAINS, # EDGE_TYPE_INHERITS, EDGE_TYPE_INVOKES, EDGE_TYPE_IMPORTS, 
+    EDGE_TYPE_CONTAINS,  # EDGE_TYPE_INHERITS, EDGE_TYPE_INVOKES, EDGE_TYPE_IMPORTS,
     VALID_NODE_TYPES, VALID_EDGE_TYPES
 )
 from toolkits.code_search.dependency_graph.traverse_graph import (
     is_test_file, traverse_tree_structure,
     traverse_graph_structure, traverse_json_structure,
 )
+from toolkits.code_search.plugins.location_tools.repo_ops.setup_repo import setup_repo
 from toolkits.code_search.plugins.location_tools.retriever.bm25_retriever import (
     build_code_retriever_from_repo as build_code_retriever,
     build_module_retriever_from_graph as build_module_retriever,
@@ -35,9 +39,7 @@ from toolkits.code_search.plugins.location_tools.utils.util import (
     find_matching_files_from_list,
     merge_intervals,
 )
-from toolkits.code_search.plugins.location_tools.repo_ops.setup_repo import setup_repo
-import subprocess
-import logging
+
 logger = logging.getLogger(__name__)
 
 CURRENT_ISSUE_ID: str | None = None

@@ -1,8 +1,10 @@
 from typing import TypedDict, Annotated
 
+from langgraph.graph import StateGraph, add_messages
+
 from agents.mpc_agent.coding.graph import coding_agent
 from agents.mpc_agent.planning.graph import planning_agent
-from langgraph.graph import StateGraph, add_messages
+
 
 class State(TypedDict):
     messages: Annotated[list, add_messages]

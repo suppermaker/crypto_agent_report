@@ -1,6 +1,7 @@
 import os
 from typing import Annotated, Literal
 
+import torch
 from langchain.tools import tool
 from langchain_core.messages import RemoveMessage
 from langchain_core.runnables import RunnableConfig
@@ -10,7 +11,6 @@ from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from langgraph.prebuilt import InjectedState
 from langgraph.types import Command
 from transformers import AutoModelForCausalLM, AutoTokenizer
-import torch
 
 from agents.mpc_agent.coding.utils.utils import get_task_instruction
 from agents.mpc_agent.planning.prompts import prompt_recall

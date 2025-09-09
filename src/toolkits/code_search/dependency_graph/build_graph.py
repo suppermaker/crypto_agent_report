@@ -5,8 +5,8 @@ import re
 from collections import Counter, defaultdict
 from typing import List
 
-import networkx as nx
 import matplotlib.pyplot as plt
+import networkx as nx
 from matplotlib.lines import Line2D
 
 VERSION = 'v2.3'

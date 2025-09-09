@@ -9,6 +9,7 @@ from langgraph.prebuilt import InjectedState
 
 from agents.mpc_agent.coding.prompts import MPC_RULE
 
+
 @tool
 def finish():
     """

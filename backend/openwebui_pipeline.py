@@ -1,5 +1,6 @@
-import requests
 from typing import List, Union, Generator, Iterator
+
+import requests
 from pydantic import BaseModel, Field
 
 
