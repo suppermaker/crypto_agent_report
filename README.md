@@ -30,3 +30,15 @@ langgraph dev
 python backend/server.py 
 ```
 然后部署并上传OpenWebUI Pipeline，设置好后端url即可使用。
+
+# SubAgent开发集成说明
+## 代码提交方式
+请Fork本项目进行开发，完成开发与集成测试后以PR方式提交回本仓库。
+## 开发与集成
+新增细分领域agent需在src/agents目录下单开一个包（文件夹）。
+
+包内需要包含一个名为graph.py的文件，在其中实例化你的新subgraph，并将类实例变量命名为agent。
+
+subgraph实例化时需传入name参数，名称应能准确描述你agent的功能。具体示例可参照src/agents/mpc_agent包。
+
+本项目提供的注册机制将自动处理集成你的subgraph，并创建路由分支。
