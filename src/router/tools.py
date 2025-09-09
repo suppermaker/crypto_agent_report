@@ -11,7 +11,7 @@ from agents import subagent_registry
      Args:
         expert_names (str): Expert model to transfer to. Optional values:{subagent_registry.keys()}
     """)
-def route(goto:str) -> Command[Literal["planning_agent","QA_expert"]]:
+def route(goto:str) -> Command[Literal[*subagent_registry.keys()]]:
     return Command(
         goto=goto,
         graph=Command.PARENT,

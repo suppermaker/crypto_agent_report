@@ -7,17 +7,22 @@ uv pip install -e .
 ```
 # 运行前准备阶段
 
-参照.env.example的内容设置 .env
+参照`.env.example`的内容设置 `.env`
 
-并将需要索引的代码仓库clone到项目的/workspace/repo目录下
+在终端执行脚本：
+```
+bash scripts/repo_clone.sh 
+```
+需要索引的代码仓库会clone到项目的`/workspace/repo`目录
 
-在终端运行脚本：
 ```
 python scripts/models_download.py
 ```
+下载需要使用的模型，模型文件会下载到项目的`/workspace/model_cache`目录
 ```
 bash scripts/build_index.sh 
 ```
+对仓库进行索引，索引文件会保存到项目的`/workspace/model_cache`目录
 # 选择前端并运行项目
 ## 使用langgraph studio前端
 终端运行：
@@ -35,10 +40,11 @@ python backend/server.py
 ## 代码提交方式
 请Fork本项目进行开发，完成开发与集成测试后以PR方式提交回本仓库。
 ## 开发与集成
-新增细分领域agent需在src/agents目录下单开一个包（文件夹）。
+新增细分领域agent需在`src/agents`目录下单开一个包（文件夹），并满足以下约定：
 
-包内需要包含一个名为graph.py的文件，在其中实例化你的新subgraph，并将类实例变量命名为agent。
+1. 包内需要包含一个名为`graph.py`的文件，在其中实例化你的新subgraph，并将类实例变量命名为`agent`。
+2. subgraph实例化时需传入`name`参数，名称应能准确描述你agent的功能。
 
-subgraph实例化时需传入name参数，名称应能准确描述你agent的功能。具体示例可参照src/agents/mpc_agent包。
+具体示例可参照`src/agents/mpc_agent`包。本项目提供的注册机制将自动处理集成你的subgraph，并创建路由分支。
 
-本项目提供的注册机制将自动处理集成你的subgraph，并创建路由分支。
+最后，你需要手动更新`scripts/repo_clone.sh`脚本，在其中添加对你需要索引的代码仓库的clone操作。
