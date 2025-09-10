@@ -113,8 +113,8 @@ def transfer_to_coding_agent(state: Annotated[dict, InjectedState], config: Runn
     """Transfer to coding_agent."""
     INDEX_PATH = os.environ.get("INDEX_PATH")
     repo_name = config.get("configurable", {}).get("repo_name", "NssMPClib")
-    os.environ['GRAPH_INDEX_DIR'] = f'{INDEX_PATH}/{repo_name}/graph_index_v2.3'
-    os.environ['BM25_INDEX_DIR'] = f'{INDEX_PATH}/{repo_name}/BM25_index'
+    os.environ['GRAPH_INDEX_DIR'] = f'{INDEX_PATH}/index/graph_index_v2.3'
+    os.environ['BM25_INDEX_DIR'] = f'{INDEX_PATH}/index/BM25_index'
 
     custom_instance = {
         'instance_id': repo_name,
