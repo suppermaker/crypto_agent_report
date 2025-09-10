@@ -123,7 +123,7 @@ class CodeParser:
 
     def _build_queries(self, query_file: str):
         with resources.open_text(
-            'repo_index.codeblocks.parser.queries', query_file
+            'toolkits.code_search.repo_index.codeblocks.parser.queries', query_file
         ) as file:
             query_list = file.read().strip().split('\n\n')
             parsed_queries = []

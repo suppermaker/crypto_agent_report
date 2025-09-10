@@ -1,1 +1,1 @@
-git clone https://github.com/XidianNSS/NssMPClib.git "./workspace/repo/"
+git clone https://github.com/XidianNSS/NssMPClib.git ./workspace/repo/NssMPClib

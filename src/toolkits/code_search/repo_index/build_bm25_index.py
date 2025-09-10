@@ -63,14 +63,14 @@ def run(rank, repo_queue, repo_path, out_path,
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dataset", type=str, default="XiDianNSS/NssMPClib")
+    parser.add_argument("--dataset", type=str, default="repo/index")
     parser.add_argument("--split", type=str, default="test")
     parser.add_argument('--num_processes', type=int, default=30)
     parser.add_argument('--download_repo', action='store_true', 
                         help='Whether to download the codebase to `repo_path` before indexing.')
-    parser.add_argument('--repo_path', type=str, default='playground/build_graph', 
+    parser.add_argument('--repo_path', type=str, default='../../../../workspace/repo',
                         help='The directory where you plan to pull or have already pulled the codebase.')
-    parser.add_argument('--index_dir', type=str, default='index_data', 
+    parser.add_argument('--index_dir', type=str, default='../../../../workspace/index_instance',
                         help='The base directory where the generated graph index will be saved.')
     parser.add_argument('--instance_id_path', type=str, default='', 
                         help='Path to a file containing a list of selected instance IDs.')
