@@ -37,14 +37,20 @@ python backend/server.py
 然后部署并上传OpenWebUI Pipeline，设置好后端url即可使用。
 
 # SubAgent开发集成说明
-## 代码提交方式
-请Fork本项目进行开发，完成开发与集成测试后以PR方式提交回本仓库。
 ## 开发与集成
 新增细分领域agent需在`src/agents`目录下单开一个包（文件夹），并满足以下约定：
 
 1. 包内需要包含一个名为`graph.py`的文件，在其中实例化你的新subgraph，并将类实例变量命名为`agent`。
 2. subgraph实例化时需传入`name`参数，名称应能准确描述你agent的功能。
 
-具体示例可参照`src/agents/mpc_agent`包。本项目提供的注册机制将自动处理集成你的subgraph，并创建路由分支。
+具体示例可参照`src/agents/mpc_agent`包。本项目提供的注册机制将自动处理集成你的subgraph，并创建路由分支。除此之外的子包内容可自行组织不受限制。
 
 最后，你需要手动更新`scripts/repo_clone.sh`脚本，在其中添加对你需要索引的代码仓库的clone操作。
+## 代码提交方式
+请Fork本项目进行开发，完成开发与集成测试后以PR方式提交回本仓库。
+## 需要讨论的事项
+如果开发集成过程中遇到以下几种情况，请先与主仓维护者沟通讨论：
+
+1. 需要添加/更新项目依赖。
+2. 需要贡献通用工具组件到`toolkits`包。
+3. 需要增加/修改你的子包和`scripts/repo_clone.sh`脚本以外的组件功能以支持某些特性。
