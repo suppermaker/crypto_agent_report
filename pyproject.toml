@@ -11,7 +11,7 @@ include = ["*"]
 name = "CryptoAgent"
 version = "0.1.0"
 description = "Add your description here"
-requires-python = ">=3.12"
+requires-python = ">=3.12,<3.13"
 dependencies = [
     "accelerate>=1.9.0",
     "datasets>=3.1.0",

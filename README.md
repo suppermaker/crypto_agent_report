@@ -1,10 +1,15 @@
 # 使用uv进行环境管理
-在终端执行环境配置：
+在项目根目录终端执行环境配置：
 ```
 pip install uv
 uv sync 
 uv pip install -e .
 ```
+激活uv环境:
+```
+source ./venv/bin/activate
+```
+
 # 运行前准备阶段
 
 参照`.env.example`的内容设置 `.env`
@@ -34,7 +39,9 @@ langgraph dev
 ```
 python backend/server.py 
 ```
-然后部署并上传OpenWebUI Pipeline，设置好后端url即可使用。
+然后部署OpenWebUI Pipeline并在Pipeline配置页面上传`backend/openwebui_pipeline.py`，设置好`backend/server.py`对应的后端url即可使用。
+
+具体部署方式可参考OpenWebUI官方文档。
 
 # SubAgent开发集成说明
 ## 开发与集成
