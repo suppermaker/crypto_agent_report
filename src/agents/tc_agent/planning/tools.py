@@ -5,50 +5,29 @@ import torch
 from langchain.tools import tool
 from langchain_core.messages import RemoveMessage
 from langchain_core.runnables import RunnableConfig
-from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_milvus import Milvus
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from langgraph.prebuilt import InjectedState
 from langgraph.types import Command
-from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from agents.tc_agent.coding.utils.utils import get_task_instruction
 from agents.tc_agent.planning.prompts import prompt_recall
+from models.embedding import qwen3_embedding_0___6b
+from models.rerank import qwen3_reranker_0___6b
 from toolkits.code_search.plugins.location_tools.repo_ops.repo_ops import set_current_issue
 
 # ----------------- 初始化设置 -----------------
 os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com/'
 
-EMBEDDING_MODEL_PATH = os.getenv("EMBEDDING_MODEL_PATH", "Qwen/Qwen3-Embedding-0.6B")
-RERANKER_MODEL_PATH = os.getenv("RERANKER_MODEL_PATH", "Qwen/Qwen3-Reranker-0.6B")
-
-embedding_model = HuggingFaceEmbeddings(
-    model_name=EMBEDDING_MODEL_PATH,
-    model_kwargs={"device": "cuda"},
-    encode_kwargs={"normalize_embeddings": False}
-)
-
-rerank_model = AutoModelForCausalLM.from_pretrained(
-    RERANKER_MODEL_PATH,
-    device_map="cuda",
-    local_files_only=True,  # 确保只从本地加载
-    torch_dtype=torch.float16
-).eval()
-
-rerank_tokenizer = AutoTokenizer.from_pretrained(
-    RERANKER_MODEL_PATH,  # 直接使用本地路径
-    padding_side="right",
-    local_files_only=True,
-    pad_token="<|endoftext|>"
-)
-
 MILVUS_URI = './src/agents/tc_agent/planning/RAG/milvus_0.6b.db'
 COLLECTION_NAME = "markdown_collection"
 vector_db = Milvus(
-    embedding_function=embedding_model,
+    embedding_function=qwen3_embedding_0___6b.model,
     collection_name=COLLECTION_NAME,
     connection_args={"uri": MILVUS_URI},
 )
+
+
 # ----------------- 查询函数 -----------------
 @tool
 def recall(keywords: str):
@@ -71,17 +50,17 @@ def recall(keywords: str):
             if not doc.page_content.strip():
                 continue
 
-            inputs = rerank_tokenizer(
+            inputs = qwen3_reranker_0___6b.tokenizer(
                 keywords,
                 doc.page_content,
                 truncation='only_second',
                 max_length=4096,
                 padding='max_length',
                 return_tensors="pt"
-            ).to(rerank_model.device)
+            ).to(qwen3_reranker_0___6b.model.device)
 
             with torch.no_grad():
-                outputs = rerank_model(**inputs)
+                outputs = qwen3_reranker_0___6b.model(**inputs)
                 score = outputs.logits[0, -1, 0].item()
 
             scored_docs.append((score, doc))
@@ -89,12 +68,12 @@ def recall(keywords: str):
         # 按分数排序并返回前k个结果
         scored_docs.sort(key=lambda x: x[0], reverse=True)
 
-
         return str([doc for (score, doc) in scored_docs[:15]]) + prompt_recall
 
     except Exception as e:
         print(f"检索过程中出错: {str(e)}")
         return retrieved_docs[:15] if retrieved_docs else []
+
 
 # # ----------------- 示例查询 -----------------
 # if __name__ == "__main__":
@@ -109,7 +88,8 @@ def recall(keywords: str):
 
 
 @tool
-def transfer_to_coding_agent(state: Annotated[dict, InjectedState], config: RunnableConfig) -> Command[Literal["coding_agent"]]:
+def transfer_to_coding_agent(state: Annotated[dict, InjectedState], config: RunnableConfig) -> Command[
+    Literal["coding_agent"]]:
     """Transfer to coding_agent."""
     INDEX_PATH = os.environ.get("INDEX_PATH")
     repo_name = config.get("configurable", {}).get("repo_name", "tpm2-pytss")
