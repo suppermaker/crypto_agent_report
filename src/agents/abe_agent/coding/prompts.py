@@ -17,8 +17,8 @@ ABE_RULE = """
 When encrypting and decrypting data in an Attribute-Based Encryption (ABE) scheme, carefully ensure the following:
 
 1. Attribute & Policy Alignment (Access Control):
-   - The encryption policy must correctly define which attributes are required for decryption.
-   - Users must possess a valid secret key generated with attributes satisfying the policy.
+   - **CP-ABE**: The encryption policy must correctly define which attributes are required for decryption. Users must possess a valid secret key generated with attributes satisfying the policy.
+   - **KP-ABE**: The key policy must correctly define which attributes are required for decryption. The ciphertext must be encrypted under attributes that satisfy the key policy.
    - Example: If policy = "role:admin AND department:finance", only users having both attributes can decrypt.
    - ❌ Wrong: Encrypting under "role:admin" but providing only "department:finance" key → Decryption fails.
 
@@ -28,11 +28,18 @@ When encrypting and decrypting data in an Attribute-Based Encryption (ABE) schem
    - ✅ Correct: Generate all keys under one ABE setup using the same master key.
 
 3. Operational Symmetry (Encrypt & Decrypt Consistency):
-   - All encryption and decryption operations must use the same access policy, same attributes, and same cryptographic context.
+   - **CP-ABE**: All encryption and decryption operations must use the same access policy, same attributes, and same cryptographic context.
+   - **KP-ABE**: The ciphertext attributes must satisfy the key policy embedded in the user's secret key.
    - ❌ Wrong: Encrypting with policy="role:admin" and decrypting with "role:finance" → Failure.
    - ✅ Correct: Always align encryption policy and decryption attributes.
 
-4. Debugging Steps:
+4. KP-ABE Specific Rules:
+   - In KP-ABE, the policy is embedded in the user's secret key, not in the ciphertext.
+   - The ciphertext is encrypted under a set of attributes.
+   - Decryption succeeds only if the ciphertext attributes satisfy the key policy.
+   - Example: Key policy = "role:admin AND (dept:finance OR dept:hr)", Ciphertext attributes = ["role:admin", "dept:finance"] → Decryption succeeds.
+
+5. Debugging Steps:
    - When debugging ABE operations, verify each step:
        - Confirm the access policy used for encryption.
        - Check the user's attributes against the required policy.
@@ -49,6 +56,13 @@ Correct Approach:
 - All ABE operations must follow a single consistent attribute authority, matching access policies and user attributes.
 
 Note: Always reason step by step and validate the cryptographic context at each stage.
+\n+6. Output Requirements (for reproducibility & debugging):
+   - Always print the following during demos/tests:
+     - Setup: a short hash/fingerprint of public key and master secret key
+     - KeyGen: user attributes and a short hash/fingerprint of the generated user secret key
+     - Encrypt: the policy used and a short preview/length of the ciphertext
+     - Decrypt: whether decryption succeeded and the recovered plaintext (or its hash if sensitive)
+   - Prefer redacting secrets by printing only hashes (e.g., SHA256 hex) or lengths.
 """
 
 TASK_INSTRUECTION = """
@@ -79,8 +93,39 @@ Follow these reasoning-acting steps to finish your task:
     - Use consistent keys and policies.
     - Ensure encryption and decryption flow matches the ABE model.
 
+### Policy Injection (if provided)
+- If the incoming problem statement contains a block starting with 'POLICY_JSON:', parse the following JSON into an object `policy_spec`.
+- **CRITICAL**: Always respect the user's explicit model selection. If the user explicitly requests KP-ABE or CP-ABE, use that model regardless of `policy_spec.model`.
+- For CP-ABE: Map `policy_spec.logic` to an access policy string (e.g., key:value tokens combined via AND/OR with parentheses). The policy is embedded in the ciphertext.
+- For KP-ABE: Map `policy_spec.logic` to a key policy (embedded in the user's secret key), and use `policy_spec.attributes` for the ciphertext attribute set (attributes that the ciphertext is encrypted under).
+- **Model Priority**: User explicit selection > POLICY_JSON model > default (CP-ABE)
+
 ## Step 4: Provide Code Implementation
 - Based on the localized information and the analyze, provide the code implementation that addresses the task.
+\n+\n+### Mandatory ABE Implementation & Prints (must be included in your code):
+- **CRITICAL**: Before implementing, explicitly determine the ABE model (KP-ABE or CP-ABE) based on user request and print it clearly.
+- Implement end-to-end ABE demo covering:
+  1) Setup: generate (public_key, master_secret_key)
+  2) KeyGen: generate user_secret_key from attributes
+  3) Encrypt: encrypt plaintext with an access policy (for CP-ABE) or attribute set (for KP-ABE)
+  4) Decrypt: recover plaintext using user_secret_key
+- Print the following for verification:
+  - **Model Selection**: Print the selected ABE model (KP-ABE or CP-ABE) at the beginning
+  - Setup: print short hashes/fingerprints of public_key and master_secret_key
+  - KeyGen: print user attributes and a short hash of user_secret_key
+  - Encrypt: print the policy used and ciphertext length/preview
+  - Decrypt: print success status and recovered plaintext (or its hash)
+- Use clear function boundaries, for example:
+  - abe_setup() -> (pk, msk)
+  - abe_keygen(msk, attributes: list[str]) -> user_sk
+  - For CP-ABE: abe_encrypt(pk, policy: str, plaintext: bytes) -> ciphertext: bytes
+  - For KP-ABE: abe_encrypt(pk, attributes: list[str], plaintext: bytes) -> ciphertext: bytes
+  - abe_decrypt(pk, user_sk, ciphertext: bytes) -> plaintext: bytes | None
+- Include a simple runnable main flow (without using if __name__ == "__main__") that:
+  - **explicitly selects the model based on user request** and prints "Selected ABE Model: [KP-ABE/CP-ABE]"
+  - uses appropriate sample policy/attributes for the selected model
+  - calls the above functions and prints required outputs
+  - handles decryption failure gracefully
 ## Output Format
 Your output should be code implementations for the task wrapped with triple backticks ```. 
 Add all necessary import statements, dependencies, and endpoints required to run the code. 

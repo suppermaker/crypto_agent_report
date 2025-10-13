@@ -1,4 +1,6 @@
 import os
+import json
+import re
 from typing import Annotated, Literal
 
 from langchain.tools import tool
@@ -13,7 +15,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 import torch
 
 from agents.abe_agent.coding.utils.utils import get_task_instruction
-from agents.abe_agent.planning.prompts import prompt_recall
+from agents.abe_agent.planning.prompts import prompt_recall, prompt_parse
 from models.embedding import qwen3_embedding_0___6b
 from models.rerank import qwen3_reranker_0___6b
 from toolkits.code_search.plugins.location_tools.repo_ops.repo_ops import set_current_issue
@@ -98,6 +100,41 @@ def transfer_to_coding_agent(state: Annotated[dict, InjectedState], config: Runn
     os.environ['GRAPH_INDEX_DIR'] = f'{INDEX_PATH}/index/graph_index_v2.3'
     os.environ['BM25_INDEX_DIR'] = f'{INDEX_PATH}/index/BM25_index'
 
+    # Try to include a structured policy JSON if present in the latest message
+    latest_content = state["messages"][-1].content if state and state.get("messages") else ""
+    policy_json = None
+    
+    # Check if user wants to generate ABE directly
+    if "生成KP-ABE" in latest_content or "KP-ABE" in latest_content:
+        # Auto-generate KP-ABE policy JSON
+        policy_json = json.dumps({
+            "model": "KP-ABE",
+            "logic": "role:admin AND (dept:finance OR dept:hr)",
+            "attributes": ["role:admin", "dept:finance", "dept:hr"],
+            "functional_requirements": "实现KP-ABE数据加密和解密功能",
+            "input_format": "JSON格式，包含密文属性集合和明文数据",
+            "output_format": "JSON格式，包含密文数据和密文属性集合"
+        }, ensure_ascii=False)
+    elif "生成CP-ABE" in latest_content or "CP-ABE" in latest_content:
+        # Auto-generate CP-ABE policy JSON
+        policy_json = json.dumps({
+            "model": "CP-ABE",
+            "logic": "role:admin AND (dept:finance OR dept:hr)",
+            "attributes": ["role:admin", "dept:finance", "dept:hr"],
+            "functional_requirements": "实现CP-ABE数据加密和解密功能",
+            "input_format": "JSON格式，包含属性和明文数据",
+            "output_format": "JSON格式，包含密文数据和访问策略"
+        }, ensure_ascii=False)
+    else:
+        try:
+            json_candidates = re.findall(r"\{[\s\S]*\}", latest_content)
+            if json_candidates:
+                candidate = json_candidates[-1]
+                json.loads(candidate)
+                policy_json = candidate
+        except Exception:
+            policy_json = None
+
     custom_instance = {
         'instance_id': repo_name,
         'repo': repo_name,
@@ -115,6 +152,11 @@ def transfer_to_coding_agent(state: Annotated[dict, InjectedState], config: Runn
             "content": get_task_instruction(custom_instance, include_pr=True, include_hint=True),
         }
     ]
+    if policy_json:
+        messages.append({
+            "role": "user",
+            "content": "POLICY_JSON:\n" + policy_json,
+        })
 
     return Command(
         goto="coding_agent",
