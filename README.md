@@ -47,12 +47,14 @@ python backend/server.py
 ## 开发与集成
 新增细分领域agent需在`src/agents`目录下单开一个包（文件夹），并满足以下约定：
 
-1. 包内需要包含一个名为`graph.py`的文件，在其中实例化你的新subgraph，并将类实例变量命名为`agent`。
-2. subgraph实例化时需传入`name`参数，名称应能准确描述你agent的功能。
+1. 子包内必须包含名为 `graph.py` 的文件，并在其中导出命名为 `agent` 的实例；如有额外的简介或能力集合，可分别通过 `description`（字符串）与 `capabilities`（由 `{"coding"}`, `{"research"}` 等组成的集合）在同一模块中导出。
+2. 子包目录名会作为注册器中的 agent 名称，请确保目录名准确描述能力或领域，必要时同步更新使用文档。
 
-具体示例可参照`src/agents/mpc_agent`包。本项目提供的注册机制将自动处理集成你的subgraph，并创建路由分支。除此之外的子包内容可自行组织不受限制。
+具体示例可参照 `src/agents/mpc_agent` 包。本项目提供的注册机制会基于目录与导出自动完成注册并建立路由分支，其余子包内容可按需组织。
 
 最后，你需要手动更新`scripts/repo_clone.sh`脚本，在其中添加对你需要索引的代码仓库的clone操作。
+
+完成以上步骤后，可运行 `python scripts/agent_metadata.py <agent_name>` 查看并校验新代理导出的名称、描述与能力集合，确保元数据符合预期。
 ## 代码提交方式
 请Fork本项目进行开发，完成开发与集成测试后以PR方式提交回本仓库。
 ## 需要讨论的事项

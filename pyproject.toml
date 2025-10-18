@@ -26,6 +26,7 @@ dependencies = [
     "langchain-huggingface>=0.1.2",
     "langchain-litellm>=0.2.2",
     "langchain-milvus>=0.2.1",
+    "langchain-openai>=0.3.35",
     "langgraph>=0.5.3",
     "langgraph-cli[inmem]>=0.3.5",
     "libcst>=1.5.0",
@@ -71,6 +72,11 @@ dependencies = [
     "tree-sitter==0.21.3",
     "tree-sitter-languages>=1.10.2",
     "wheel>=0.44.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4.2",
 ]
 
 [tool.uv.sources]
