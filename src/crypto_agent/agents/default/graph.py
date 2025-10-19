@@ -1,34 +1,22 @@
-from typing import Annotated, TypedDict
-
 import os
 
-from langchain_core.messages import AnyMessage
 from langchain_litellm import ChatLiteLLM
-from langgraph.graph import StateGraph, add_messages
+from langgraph.prebuilt import create_react_agent
 
-
-class AgentState(TypedDict):
-    messages: Annotated[list[AnyMessage], add_messages]
-
-
-default_llm = ChatLiteLLM(
-    model="openai/qwen2.5-7b-instruct",
-    api_key=os.getenv("QWEN_API_KEY"),
-    api_base=os.getenv("QWEN_BASE_URL"),
-    temperature=0.6,
-    streaming=True,
+agent = create_react_agent(
+    model=ChatLiteLLM(
+        model="openai/qwen3-coder-plus",
+        api_base='https://dashscope.aliyuncs.com/compatible-mode/v1',
+        api_key=os.getenv("QWEN_API_KEY"),
+        temperature=0.7,
+        top_p=0.8,
+        top_k=20,
+        streaming=True
+    ),
+    tools=[],
+    prompt="我是由西安电子科技大学NSS实验室研发的玄知密码大模型，擅长处理密码学相关问题。有什么需要我帮忙的吗？",
+    name="Default Crypto Agent",
 )
 
-
-async def call_llm(state: AgentState) -> dict[str, list[AnyMessage]]:
-    response = await default_llm.ainvoke(state["messages"])
-    return {"messages": [response]}
-
-
-builder = StateGraph(AgentState)
-builder.add_node("llm", call_llm)
-builder.set_entry_point("llm")
-
-agent = builder.compile(name="Default Crypto Agent")
 description = "Default assistant for lightweight cryptography Q&A."
 capabilities = {"research", "coding"}

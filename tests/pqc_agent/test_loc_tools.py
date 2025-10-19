@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from agents.pqc_agent.loc import tools as loc_tools
+from crypto_agent.agents.pqc_agent.loc import tools as loc_tools
 
 
 @pytest.fixture(autouse=True)

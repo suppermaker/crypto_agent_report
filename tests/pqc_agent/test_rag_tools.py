@@ -3,8 +3,7 @@ import types
 import pytest
 from langchain_core.documents import Document
 
-from agents.pqc_agent.rag import retrieval as rag_retrieval
-from agents.pqc_agent.rag import tools as rag_tools
+from crypto_agent.agents.pqc_agent.rag import tools as rag_tools, retrieval as rag_retrieval
 
 
 @pytest.fixture(autouse=True)

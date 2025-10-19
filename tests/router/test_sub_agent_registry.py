@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from router.sub_agent_registry import SubAgentRegistry
+from crypto_agent.router.sub_agent_registry import SubAgentRegistry
 
 
 def _write_package(
