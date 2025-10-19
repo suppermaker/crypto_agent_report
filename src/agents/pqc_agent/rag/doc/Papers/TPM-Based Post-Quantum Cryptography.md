@@ -1,0 +1,340 @@
+# TPM-Based Post-Quantum Cryptography
+
+A Case Study on Quantum-Resistant and Mutually Authenticated TLS for IoT Environments
+
+Sebastian Paul  
+Robert Bosch GmbH  
+Renningen, Germany  
+sebastian.paul2@de.bosch.com
+
+Felix Schick  
+HFT Stuttgart  
+Stuttgart, Germany  
+felix.schick@posteo.de
+
+Jan Seedorf  
+HFT Stuttgart  
+Stuttgart, Germany  
+jan.seedorf@hft-stuttgart.de
+
+# ABSTRACT
+
+The prospect of large-scale quantum computers necessitates the design, development, and standardization of post-quantum cryptography (PQC). Industrial control systems (ICS) and critical infrastructures are expected to be among the first industrial environments to adopt PQC. As their components have a long life span ( $\geq 10$  years) and are increasingly interconnected to form an Industrial Internet of Things (IIoT), they require strong and long-lasting security guarantees. Because of these high-security requirements, IIoT products are also increasingly equipped with additional hardware security elements – often Trusted Platform Modules (TPMs).
+
+In this work, we study how the current TPM 2.0 specification can supplement the migration towards PQC. Therefore, we integrate the post-quantum (PQ) key exchange CRYSTALS-Kyber, the post-quantum signature scheme  $SPHINCS^{+}$ , and TPM functionality into the open-source TLS library Mbed TLS. For our performance evaluations we propose three post-quantum TLS cipher suites alongside two different TPM utilization strategies. We report the standalone performance of the aforementioned post-quantum schemes under our proposed TPM utilizations and compare it to current elliptic curve cryptography (ECC). Finally, we report the handshake duration of post-quantum and mutually authenticated TLS (mTLS) connections for our proposed cipher suites with regards to the different TPM utilization scenarios.
+
+Our results show that the integration of PQC into mTLS is generally feasible, thus ensuring additional post-quantum client authentication. Regarding our TPM utilizations, we observe a significant decrease in performance when offloading computations of hash functions. However, offloading the generation of random numbers to TPMs in our integrated post-quantum schemes proves to be efficient, ultimately enhancing overall system security.
+
+# CCS CONCEPTS
+
+- Networks  $\rightarrow$  Security protocols; - Security and privacy  $\rightarrow$  Embedded systems security; - Theory of computation  $\rightarrow$  Cryptographic protocols; Cryptographic primitives.
+
+Permission to make digital or hard copies of all or part of this work for personal or classroom use is granted without fee provided that copies are not made or distributed for profit or commercial advantage and that copies bear this notice and the full citation on the first page. Copyrights for components of this work owned by others than the author(s) must be honored. Abstracting with credit is permitted. To copy otherwise, or republish, to post on servers or to redistribute to lists, requires prior specific permission and/or a fee. Request permissions from permissions@acm.org.
+
+ARES 2021, August 17-20, 2021, Vienna, Austria  
+© 2021 Copyright held by the owner/author(s). Publication rights licensed to ACM.  
+ACM ISBN 978-1-4503-9051-4/21/08...$15.00  
+https://doi.org/10.1145/3465481.3465747
+
+# KEYWORDS
+
+Post-Quantum Cryptography, Trusted Platform Module, Transport Layer Security, Mutual Authentication, Mbed TLS
+
+# ACM Reference Format:
+
+Sebastian Paul, Felix Schick, and Jan Seedorf. 2021. TPM-Based Post-Quantum Cryptography: A Case Study on Quantum-Resistant and Mutually Authenticated TLS for IoT Environments. In The 16th International Conference on Availability, Reliability and Security (ARES 2021), August 17–20, 2021, Vienna, Austria. ACM, New York, NY, USA, 10 pages. https://doi.org/10.1145/3465481.3465747
+
+# 1 INTRODUCTION
+
+While large-scale quantum computers do not exist yet, industry and academia are determined to overcome the remaining technical challenges. This is highlighted by Google's landmark result of demonstrating quantum supremacy [3], alongside other more recent achievements and announcements [20, 53]. The computational speed-up expected from quantum computers is highly anticipated, especially in areas relying on simulation and optimization problems. However, their capability of solving certain mathematical problems that are intractable on classical computing systems threatens state-of-the-art asymmetric cryptography, such as RSA. With estimates projecting a  $1/2$  chance of quantum computers capable of running Shor's algorithm<sup>1</sup> to emerge in the next decade, the pursuit to find and standardize alternative cryptographic schemes has established the field of post-quantum cryptography (PQC) [7, 34].
+
+As a consequence, standardization bodies around the world are in the midst of standardizing novel post-quantum (PQ) primitives [18, 21, 35], with the standardization effort conducted by the National Institute of Standards and Technology (NIST) arguably taking center stage. NIST started its standardization project in 2016 and announced the set of candidates advancing to the third and most recent round in July 2020 [32]. Seven of the remaining key encapsulation mechanisms (KEMs) and digital signature algorithms (DSAs) are eventually considered for standardization after this round, i.e., finalists. Yet, eight alternative candidates may be considered for standardization at a later point in time. In fact, these alternative candidates either come with high security guarantees but have worse performance characteristics compared to finalists, e.g.,  $\mathrm{SPHINCS}^+$ , or show promising performance, but NIST has some doubts regarding their security guarantees, e.g., BIKE.
+
+Even though quantum computers capable of running Shor's algorithm are only expected to emerge at the earliest in the next decade, there are reasons to migrate to PQC as soon as possible [33]. First,
+
+encrypted data can already be stolen today and then be decrypted at a later point in time, when large-scale quantum computers will be available. Second, the widespread transition to PQC is set to be a time-consuming, non-trivial task.
+
+One of the first domains expected to migrate to PQC are ICS, because its components typically have a long life span requiring strong and long-lasting security guarantees. This demand for security is even intensified with the increased inter-connectedness of ICS components which eventually form an IIoT. More generally, IoT offers extensive opportunities for automation and experiences an exponential growth with an estimate of over 35 billion connected devices installed by 2025 [30].
+
+As IIoT devices often gather and process security- and privacy-critical data, they pose as attractive targets for malicious adversaries. In the "best case" successful attacks only lead to data-theft, but in the worst case human lives are even at risk [40]. As of now, security takes a backstep in the euphoria surrounding IIoT, mainly because of the lack of security standards and limited resources of smart devices [19]. As most conventional measures to react to attacks are not applicable in ICS, the focus must lie on architectures and mechanisms preventing them, thereby ensuring its main security requirement - availability.
+
+This strict focus on the prevention of attacks eventually results in different approaches to secure these systems. On the one hand, devices can exploit more secure architectures established through hardware separation and trusted hard- and software. In particular, TPMs provide a so called root of trust and a wide range of other cryptographic functions. Therefore, tech giants such as Microsoft already demand a TPM in every newly produced system [31]. On the other hand, security features of TLS uncommon on the Internet, e.g., client authentication, can help to facilitate trust within the entire system [40, 52]. As both are relevant aspects that elevate overall system security, we investigate both in light of the quantum threat in this work.
+
+# 1.1 Objectives and Contributions
+
+Our goal in this work is to investigate how TPMs can facilitate post-quantum cryptography. As TPMs are essentially highly trustworthy pieces of hardware, such a combination could potentially speed up post-quantum algorithms (by using a dedicated cryptoprocessor in form of a TPM) but also render the execution of post-quantum algorithms more secure, independent of performance considerations (by offloading critical computations onto more trustworthy hardware). Our main contributions can be summarized as follows:
+
+- We assess all round 3 candidates of the NIST PQC standardization project regarding their compatibility with the TPM 2.0 specification and select the most suitable ones for our detailed investigation.  
+- We integrate functionality of a TPM according to its 2.0 specification, the post-quantum KEM CRYSTALS-Kyber, and the post-quantum DSA SPHINCS+ into the cryptographic library Mbed TLS.  
+- We propose different strategies to utilize the TPM in context of the selected post-quantum primitives by modifying Mbed TLS such that it allows incrementally offloading cryptographic operations to the TPM.
+
+- Based on our prototype implementation of Mbed TLS, we investigate the performance impact of TPMs on the selected PQC schemes. Furthermore, we perform mutually authenticated TLS 1.2 handshakes using post-quantum cipher suites and post-quantum certificates under different TPM utilization scenarios.
+
+- Finally, we show it is feasible to add the TPM's True Random Number Generator (TRNG) as additional entropy source to the RNG module of Mbed TLS. Because of the higher prediction resistance of TRNGs, this effectively elevates the security of the TLS handshake and POC schemes.
+
+# 1.2 Outline
+
+Section 2 highlights related work and discusses how our work advances the state of the art. In Section 3, we introduce the reader to TPMs and PQC. Our assessment of post-quantum schemes and design choices of our integrations are presented in Section 4. Section 5 describes the integration of PQC and TPM functionality into Mbed TLS as well as our prototype implementation. In Section 6, we present our measurement setup and the results of our experiments. In Section 7, we discuss the results and potential consequences for future TPM designs. Section 8 concludes our work.
+
+# 2 RELATED WORK
+
+To the best of our knowledge, we are the first to evaluate the impact of PQC-based mutual authentication in TLS. In addition to that, we evaluate how TPMs can augment the implementation of two carefully selected post-quantum schemes: the lattice-based KEM CRYSTALS-Kyber (short: Kyber) and the hash-based DSA  $\mathrm{SPHINCS}^+$ . While previous works have already considered the integration of PQC into general-purpose protocols [16, 22, 25] as well as more industry specific protocols [37], we are the first to exploit functionalities offered by TPMs (random number generation and hashing) for PQC by integrating both into the TLS library Mbed TLS.
+
+Integrating PQC into TLS. There have been many research efforts integrating PQC into current versions of TLS [16, 36, 45]. In one of the first public experiments, Google combined the lattice-based KEM NewHope with ECDH based on the X25519 curve into TLS 1.2 in a so-called hybrid fashion [10]. A follow-up experiment is currently conducted by Google in collaboration with Cloudflare investigating the impact of hybrid key exchange in TLS 1.3; preliminary results are presented in [28]. In general, hybrid modes combine PQC with conventional algorithms, ultimately, paving the way for a reliable but more costly migration strategy. In addition to that, two active Internet-Drafts exist that propose the integration of hybrid key exchange into TLS 1.2 [13] and TLS 1.3 [46].
+
+Nevertheless, hybrid key exchange only provides confidentiality against powerful quantum computers. Hence, a complete migration strategy towards PQC also requires post-quantum means of authentication. Research focusing on the integration of post-quantum authentication into TLS is more limited and so far only considers server authentication. An extensive performance evaluation of post-quantum authentication in TLS 1.3 is given in [44]. However, as it only considers post-quantum authentication, it does not provide a complete picture of a fully post-quantum TLS handshakes.
+
+The authors of [12] provide integrations of post-quantum key exchange and authentication into a previous version of Mbed TLS. Consequently, their performance evaluation gives the full impact of PQC in context of embedded systems. However, their choice of certificate chain length is not adequate for real-world scenarios and they do not consider network time in their experiments. Besides that, their integrations are based on reference implementations of the first round of NIST's standardization project. As authentication in TLS is typically based on certificates, a surrounding public key infrastructure (PKI) is required. The integration of PQC into related standards, e.g., X.509, has been studied in [9, 25].
+
+In contrast to previous works, we integrate round three reference implementations into a recent version of Mbed TLS (v. 2.23.0). Our proposed cipher suites target different post-quantum security goals: confidentiality, authentication, and both, i.e., complete post-quantum security. For investigating authentication we make use of more realistic certificate chain lengths as proposed in [44]. Furthermore, we are the first to evaluate PQC-based client-authentication in TLS, which is required in various IIoT applications [17, 52].
+
+Combining PQC and TPM. PQC has been combined with TPMs in [1] in order to construct a post-quantum TPM. In essence, they eliminated RSA-based signatures and introduced XMSS, a stateful hash-based DSA that is already standardized by the IETF [21]. This way the most common use cases of TPMs can be secured against attacks from quantum computers.
+
+But since many IoT components are increasingly equipped with TPMs to provide a hardware-based trust anchor [23], we evaluate how other security functionalities offered by the TPM 2.0 specification can be utilized by post-quantum primitives. Due to inherent performance limitations [1] and in line with existing evaluations of TPM performance [51] our focus is not necessarily on speedups. Instead, we aim to demonstrate how the trusted and tamper-resistant design of TPMs helps to elevate implementation security of our selected PQC schemes without detrimentally affecting performance.
+
+# 3 BACKGROUND
+
+# 3.1 Trusted Platform Module
+
+The Trusted Platform Module is a secure hardware element specified by the Trusted Computing Group (TCG). First and foremost, a TPM provides a so-called root of trust for a system. Besides that, it acts as a dedicated cryptoprocessor by offering various security functionalities. The first specification was released in 2003 as TPM 1.2 and was, eventually, standardized in 2009.
+
+As the root of trust, a TPM attests that the state of a system is as expected by performing a core root of trust measurement, which gets stored in the Platform Configuration Register (PCR) of the TPM. Since a TPM does not know which measurements can be trusted, it does not pass judgment of the measurement itself, but instead it provides a cryptographic proof of the system state. On the contrary, in case a remote party requests the system state of a non-TPM system, which is only measured by software, the measurement can easily be altered, whereas a TPM provides a signed - and thus verifiable - PCR value.
+
+In addition, a TPM implements a sophisticated system to generate and manage keys. For instance, the concept of attestation
+
+identity keys provides pseudo-identities for devices, ultimately, enabling privacy-preserving authentication services. For this, the TPM contains a cryptographic subsystem that implements cryptographic engines alongside a TRNG, which gathers entropy from at least one entropy source inside and one outside of the TPM.
+
+The current version of the TPM specification was released in 2016: TPM 2.0. It adds entirely new features, e.g., algorithm agility, and improves existing features of the previous standard, e.g., secure generation of keys [2]. In addition to the introduction of four hierarchies for different security related use cases, more cryptographic primitives are supported. In its 1.2 specification, TPMs only support SHA1 hash functions, RSA for encryption and signatures, and AES as optional symmetric-key algorithm [49]. But, the TPM 2.0 specification now supports ECC and requires a symmetric-key algorithm and hash function with at least the same security strength as RSA2048. Therefore, currently available platforms typically support at least AES128 and SHA2-256 [50]. In addition, algorithms share a small set of internal commands for reasons of efficiency. Consequently, this grants algorithm agility which enables more cryptographic functionality than originally specified [14].
+
+Besides that, the TPM 2.0 specification provides different types of implementations; all offering different trade-offs between cost, features, and security. For example, a discrete TPM describes a dedicated chip usually implemented as standalone integrated circuit providing the highest security level and additional tamper resistance. In most cases, discrete TPMs achieve a common criteria evaluation assurance level of EAL4+ and are validated according to Level 2 of the Federal Information Processing Standard (FIPS) 140-2 [15, 24, 47]. As they provide the highest level of assurance, we focus on discrete TPMs in this work.
+
+# 3.2 Post-Quantum Cryptography
+
+Once large-scale quantum computers capable of implementing Shor's algorithm are available, current state-of-the-art public key cryptography will be broken [43]. To combat this threat, the field of PQC has emerged with the goal to find cryptographic primitives that cannot be broken using quantum computers. Therefore, their hardness assumptions need to rely on mathematical problems that are not solvable by quantum as well as classical computers. Current PQC schemes can be grouped into five families [6, 7]: 1) code-based, 2) lattice-based, 3) hash-based, 4) multivariate-based, and 5) supersingular elliptic-curve isogeny cryptography.
+
+In an effort to standardize post-quantum cryptography, NIST initiated a PQC standardization project [35]. Of particular interest are lattice-based schemes, which typically offer a well balanced trade-off between performance, key size, and security guarantees [7, 32, 37]. More generally, lattice-based cryptography is based on the hardness of different problems in context of algebraic lattices. Such lattices consist of a set of points in an  $n$ -dimensional space with a periodic structure. Informally, many lattice problems are related to the difficulty of finding short vectors within high-dimensional lattices [38]. Moreover, most modern lattice-based cryptosystems rely on the hardness of the learning with errors (LWE) problem and variations of it, e.g., Module-LWE. In fact, five of the seven finalists of NIST's PQC project are based on lattice problems: the three KEMs
+
+CRYSTALS-Kyber, NTRU and SABER and the two DSAs CRYSTALS-Dilithium and FALCON. Public key sizes of these candidates range from 672 B to 1793 B, while ciphertext/signature size is in the range of 690 B to 2701 B depending on the selected security level.
+
+Apart from lattice-based schemes, hash-based signatures offer very intriguing characteristics. First, they have already been known and studied for decades. Second, since they only rely on secure hash functions for their construction, they are still feasible in a post-quantum age.<sup>3</sup> As a consequence, they come with high security guarantees based on minimal security assumptions. However, their other characteristics, such as performance and key sizes, are typically not on par with modern lattice-based designs [4, 12]. How to construct digital signature schemes from secure one-way functions, i.e., hash functions, has first been demonstrated by Lamport and has been further refined by Merkle in 1979 [11].
+
+With  $SPHINCS^{+}$  there is one hash-based DSA among the alternative candidates of the third round. Its construction is based on hierarchies of Merkle trees making use of one-time signature schemes and few-time signature schemes at the leaf nodes [4]. Signature generation requires the computation of an entire verification path from the chosen leaf node up to the root node at the highest level, making it the most expensive operation. As a result, signature size ranges between  $8\mathrm{kB}$  and  $50\mathrm{kB}$  depending on the selected parameter set. Despite its slow signing operation and large signatures, it offers very small public key sizes (32 B-64 B) and fast verification.
+
+Furthermore, it has been shown that some post-quantum algorithms heavily make use of symmetric cryptography, i. e., AES and SHA2/3 [26]. Table 1 lists the internal cryptographic primitives of all NIST PQC round three candidates. Intuitively, hash-based schemes solely rely on hash-functions for signing and verification, but other schemes require them as well. Besides that, AES in counter mode (AES-CTR) is often used as Deterministic Random Bit Generator (DRBG) to provide randomness for the algorithms.
+
+# 4 ASSESSMENT OF POST-QUANTUM SCHEMES AND DESIGN CHOICES
+
+Our main objective is to showcase how current PQC schemes can exploit functionality of TPMs in context of TLS connections. Since we want to investigate the full impact of PQC on the TLS handshake, we require a post-quantum KEM and DSA for our experiments.
+
+Selected schemes need to be compatible with the discrete TPMs of our experimental platforms. Most algorithms of the NIST PQC project rely on symmetric-key cryptography or hash functions internally and require a reliable entropy source. Therefore, we aim to outsource supported primitives to a TPM wherever possible. Nevertheless, TPMs do not necessarily implement all desired primitives. In fact, regarding hash functions only SHA2-256 is guaranteed to be implemented, in addition to a strong source of randomness, i.e., TRNG. Moreover, both of our discrete TPMs only support AES in GCM mode. As none of the PQC schemes make use of this mode,
+
+Table 1: Overview of NIST PQC round three candidates and their internal cryptographic primitives.  
+
+<table><tr><td colspan="2">Finalists</td><td>Cryptographic Primitives</td></tr><tr><td rowspan="6">KEM</td><td>Classic McEliece</td><td>SHAKE256</td></tr><tr><td>CRYSTALS-Kyber</td><td>SHA3-256/512, SHAKE128/256</td></tr><tr><td>NTRU</td><td>90s: SHA2-256/512, AES256-CTR</td></tr><tr><td rowspan="3">SABER</td><td>SHA3-256, SHAKE-256</td></tr><tr><td>SHA3-256/512, SHAKE128</td></tr><tr><td>90s: SHA2-256/512, AES256-CTR</td></tr><tr><td rowspan="4">DSA</td><td rowspan="2">CRYSTALS-Dilithium</td><td>SHAKE128/256</td></tr><tr><td>90s: AES256-CTR</td></tr><tr><td>FALCON</td><td>SHAKE256</td></tr><tr><td>Rainbow</td><td>SHA2-256/384/512, AES256-CTR</td></tr><tr><td colspan="2">Alternatives</td><td>Cryptographic Primitives</td></tr><tr><td rowspan="5">KEM</td><td>BIKE</td><td>SHA2-384, AES256-CTR</td></tr><tr><td>FrodoKEM</td><td>SHAKE128/256, AES128/256-ECB</td></tr><tr><td>HQC</td><td>SHA2-512, SHA3-512</td></tr><tr><td>NTRU Prime</td><td>SHA2-512, AES256-CTR</td></tr><tr><td>SIKE</td><td>SHAKE256</td></tr><tr><td rowspan="3">DSA</td><td>GeMSS</td><td>SHA3-256/384/512</td></tr><tr><td>Picnic</td><td>SHAKE128/256, LowMC</td></tr><tr><td>\( SPHINCS^+ \)</td><td>SHA2-256, SHAKE256, Haraka-256</td></tr></table>
+
+we do not offload AES functionality to TPMs in our study. As a consequence, we place a strong focus on the integration of the TPM TRNG into the seeding process of random bits for the selected PQC schemes and the TLS handshake. Besides that, we aim to offload the computation of the hash function SHA2-256 to TPMs.
+
+In accordance with Table 1, we select the key encapsulation mechanism CRYSTALLs-Kyber-90s and the digital signature algorithm  $SPHINCS^{+}$  for our case study. Both algorithms are candidates in NIST's PQC standardization project. While Kyber is a finalist,  $SPHINCS^{+}$  is considered an alternative candidate mainly because of its unbalanced performance characteristics, i.e., large signature and slow signing speed but small public key and fast verification. Note that we do not select Saber-90s — another promising finalist — for further evaluation. As its security is also based on lattice assumptions, it shares most performance and implementation characteristics with Kyber. However, Saber's runtimes are slightly slower than Kyber's [26, 37]. Moreover, we do not consider the finalist signature candidate Rainbow, because of a recently discovered attack on its variant of the Unbalanced Oil and Vinegar scheme [8]. Due to these security concerns we opted for the other remaining compatible signature candidate  $SPHINCS^{+}$ , which offers high security guarantees, thus deliberately taking its lack in performance into account.
+
+According to the benchmark of post-quantum algorithms in [26], Kyber (Kyber512-90s) spends on average  $61.3\%$  of its runtime performing SHA2-256 computations during its three KEM functions (key generation, encapsulation, and decapsulation). And  $\mathrm{SPHINCS^{+}}$  in its fast and simple implementation (SPHINCS+-SHA2-256-128f-simple) spends on average  $87.4\%$  of its runtime performing SHA2-256 computations across its three offered functions (key generation,
+
+signing, and verification). This demonstrates that both of our selected candidates are well suited for the evaluation of offloading hash computations to TPMs.
+
+Regarding the TLS handshake, we use the open-source TLS library Mbed  $\mathrm{TLS}^4$  which is characterized by its lightweight implementation and high configurability. Having full control over which features and functionalities are built makes it especially suitable for resource-limited IoT devices. Note that Mbed TLS does not yet support TLS 1.3, instead only TLS 1.2. We do not consider this a drawback for our study, as a) TLS 1.2 is still the predominantly deployed TLS version at the time of writing [41], and b) the goal of our study is to investigate the general feasibility of integrating TPM functionality into PQC and not to focus on TLS specifics.
+
+For the measurement itself, we are performing a mutually authenticated handshake. Although mutual authentication is not common with TLS on the World Wide Web, many use cases for it exist—in particular in the Internet of Things. In IoT applications, devices often communicate in a peer-to-peer fashion and, for instance, the origin of sensor data being sent to a server may need to be authenticated. The need for mutual authentication is further highlighted by the fact that modern machine-to-machine communication protocols, such as OPC UA, even prescribe mutual authentication between client and server [39].
+
+# 5 PROTOTYPE IMPLEMENTATION
+
+Mbed TLS is designed in a modular way. Its modules typically can be used and built separately, although some modules depend on each other. Considering the integration of TPM functionality and PQC into Mbed TLS and, ultimately, the TLS 1.2 handshake, we observe that the following modules need to be modified:
+
+-  $RNG$  for integration of the TPM TRNG.  
+- Public Key for integration of the two selected PQC schemes.  
+- Hashing for integration of the TPM hash functionality.  
+- X.509 for generating post-quantum certificates.  
+- SSL/TLS for enabling the PQC-based TLS 1.2 handshake.
+
+# 5.1 TPM Integration
+
+To communicate with the TPM, we use the TPM2 Software Stack<sup>5</sup> which complies with the specification of the TCG and is maintained by a coalition of Intel, Infineon and Fraunhofer SIT. Since TPMs are very limited in their memory and would not be able to process all requests during a TLS handshake, we also exploit the TPM Access Broker (TAB) and Ressorource Manager (RM) specified by the TCG. When using the TPM, the TAB and RM manage multi-process communication to the TPM [2].  
+5.1.1 RNG. The RNG module of Mbed TLS provides a CTR-DRBG, based on AES256-CTR. The RNG is seeded with various sources of entropy; for example, /dev/urandom on linux systems. To integrate the TPM into the seeding process, we add the TPM TRNG as an additional entropy source via the corresponding API call.  
+5.1.2 SHA2-256. Mbed TLS offers the possibility to implement alternative implementations for certain primitives. To integrate the
+
+hashing capabilities of the TPM we create such an alternative implementation for SHA2-256, which replaces - in case activated - the standard Mbed TLS implementation. Since Mbed TLS implements SHA2-224 and SHA2-256 in the same module, and since a TPM does not generally support SHA2-224, we modify the Mbed TLS implementation of our alternative module such that each call to the requested hash function is distinguished via a custom flag.
+
+# 5.2 PQC Integration
+
+For each round of the NIST PQC project, the supporting documentation and reference implementation of each candidate is updated by the corresponding submission team. This reference implementation includes a uniform API for KEMs as well as DSAs offering interfaces for key generation, encapsulation/signing, and decapsulation/verification. For the integration into Mbed TLS we adapt their NIST API in accordance with Mbed TLS's internal API. Furthermore, we add both PQC schemes to the Mbed TLS public key abstraction layer for easier access from dependent modules. We also define and register new Object Identifiers (OIDs) according to the ASN.1 standard in Mbed TLS for both post-quantum algorithms. Since we integrate the 90s variant of Kyber and the SHA2-256 version of  $\mathrm{SPHINCS^{+}}$ , both algorithms make use of SHA2-256 in some capacity. Therefore, we replace all original hash function and RNG calls with calls to the respective Mbed TLS implementation, which in turn employs the TPM for executing these functions - depending on the concrete offloading configuration.
+
+5.2.1 Kyber-90s. The security strength of Kyber is determined by its parameter set which is defined prior compilation. In this work we use the Kyber512-90s implementation, which corresponds to NIST security level 1 [5]. Since the reference implementation already provides an API for all required functionality, we implement these into wrapper functions matching the internal structure of Mbed TLS and its TLS implementation. Mbed TLS uses a context system that consists of structs and Multi Precision Integer (MPI) for cryptographic calculations. We create such a new context for Kyber and register it in the public key abstraction layer.
+
+5.2.2 SPHINCS+. Similar to Kyber, SPHINCS's security strength and signature size is determined by its parameter set and is configured prior compilation. We use the SPHINCS-SHA2-256-128f-simple parameter set for better signing performance but larger signature. The security level of this configuration also corresponds to NIST security level 1. Again, SPHINCS+ implements the NIST API for key generation, signing, and verification for which we implement wrapper functions to match the structure of Mbed TLS. We also create and register a new context for SPHINCS+.
+
+# 5.3 Post-Quantum TLS 1.2
+
+A core part of TLS is its handshake protocol, which covers the negotiation of cryptographic algorithms via cipher suites, server or mutual authentication via certificates and digital signatures, and establishment of session keys via key exchange. In TLS 1.2, the key exchange may either be based on RSA or (EC)DH and authentication either uses RSA or (EC)DSA. As all of the aforementioned algorithms are broken by large-scale quantum computers, they eventually need to be replaced with post-quantum alternatives.
+
+Note that our integration of PQC does not modify the existing structure of the handshake protocol, instead we replace conventional cryptography with PQC by relying on existing message fields to send the cryptographic material of PQC, e. g., KEM ciphertext.
+
+5.3.1 Cipher Suites. In order to evaluate post-quantum TLS 1.2 handshakes we define three different cipher suites. The main cipher suite provides complete post-quantum security, as it is only based on PQC: TLS_KYBER90S_SPHINCS_WITH_AES_256_GCM_SHA256 (PQ). Furthermore, we define two other cipher suites as a combination of post-quantum cryptography and conventional cryptography based on the elliptic curve secp256r1 to allow for further analyses. The first combines the post-quantum KEM Kyber with ECDSA: TLS_KYBER90S_ECDSA_WITH_AES_256_GCM_SHA256 (PQ-KEM). The second, on the other hand, combines ECDHE key exchange with the post-quantum DSA SPHINCS+: TLS_ECDHE_SPHINCS_WITH_AES_256_GCM_SHA256 (PQ-DSA).
+
+As indicated above, we refer to these cipher suites as follows:  $PQ$  for the fully post-quantum cipher suite,  $PQ-KEM$  for the cipher suite only containing the post-quantum KEM Kyber, and  $PQ-DSA$  for the cipher suite only containing the post-quantum DSA SPHINCS+. In addition, we use a conventional cipher suite as reference in our experiments: TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA256; denoted REF in the following.
+
+5.3.2 Certificates. The X.509 module of Mbed TLS implements the functionality to create, parse, and verify X.509 certificates. The module uses the public key abstraction layer and therefore requires no additional modifications to be compatible with SPHINCS $^+$ . Since its signature would not fit into the default buffer size, we merely increase the maximum size of the certificate buffer.
+
+The Mbed TLS library provides a program to create certificates, using private key files. By applying the corresponding SPHINCS $^+$  private keys we are able to generate post-quantum certificates and the respective certificate chains for our TLS experiments.
+
+5.3.3 Handshake Protocol. The following description of the PQC-based mutually authenticated TLS handshake assumes our fully post-quantum cipher suite, i.e.,  $PQ$ . A graphical depiction of the resulting post-quantum handshake is shown in Figure 1. Our other two cipher suites either only make use of post-quantum key exchange (PQ-KEM) or authentication (PQ-DSA) but rely on conventional cryptography otherwise. For our integration of PQC into the handshake protocol five messages are of particular interest, as discussed in the following: Server Certificate, Server Key Exchange, Client Certificate, Client Key Exchange, and Certificate Verify.
+
+Once client and server agree on the cipher suite as part of Client Hello and Server Hello, the server commences the key exchange. As we aim for an ephemeral post-quantum key exchange, the server does not hold a static KEM key pair, instead it generates a new key pair using Kyber's key generation function in every handshake. The server then sends the KEM public key to the client as part of the Server Key Exchange, which is signed using the server's  $\mathrm{SPHINCS^{+}}$  private key. The resulting  $\mathrm{SPHINCS^{+}}$  signature is added to the server's key exchange message. In addition, the server sends its certificate (incl. certificate chain) to the client via the Server Certificate message. As crucial part of our experiments, the server requests client authentication by sending a Certificate Request message.
+
+![](https://cdn-mineru.openxlab.org.cn/result/2025-10-19/d26fea89-cc80-4bcd-8562-ecd8cbcbeaa4/4ee7c9f29db331dd111376090019e1f59f32b5b830b7b707b50b4ec346382ddc.jpg)  
+Figure 1: Post-quantum TLS 1.2 handshake (with client authentication) based on the Kyber-SPHINCS+ cipher suite.
+
+On the client side, the client first verifies the server's  $\mathrm{SPHINCS^{+}}$  public key based on the certificate chain it provided and a corresponding locally stored root certificate. In case the client trusts the server's public key, it verifies the received  $\mathrm{SPHINCS^{+}}$  signature. Having successfully authenticated the server, the client continues with the key exchange. Using Kyber's encapsulation function, the client calculates a shared secret (pre-master secret), encapsulates it using the server's public key, and sends the resulting ciphertext back to the server (Client Key Exchange). As the server requested client authentication, the client transfers its  $\mathrm{SPHINCS^{+}}$  certificate (incl. certificate chain) in the Client Certificate message. Besides that, the client sends a  $\mathrm{SPHINCS^{+}}$  signature over all previous handshake messages to the server (Certificate Verify) using the client's  $\mathrm{SPHINCS^{+}}$  private key.
+
+Back on the server side, the server verifies the client's  $\mathrm{SPHINCS^{+}}$  public key via the received certificates and a locally stored root certificate. Once it verified all signatures, the client is fully authenticated. To complete the key exchange the server decapsulates the shared secret utilizing its secret KEM key. As a result, client and server obtain the same shared secret key, which they subsequently use to derive session keys. As opposed to conventional ECDHE key exchange, both parties do not contribute equally regarding the generation of the shared secret in case of KEMs. Therefore, strong and reliable entropy sources are even more important in our PQC-based cipher suites, such as the TPM's TRNG.
+
+Having fully integrated Kyber and SPHINCS $^{+}$  and having defined new cipher suites, Mbed TLS is able to use the integrated PQC schemes in the TLS 1.2 handshake protocol. However, the signature size of our chosen SPHINCS $^{+}$  parameterization surpasses the maximum TLS record size of  $16~\mathrm{kB}$ ; consequently, we implement a mechanism to fragment histograms that exceed the maximum single record size as proposed in [12, 48].
+
+Table 2: Performance characteristics of evaluated TPMs in comparison to SW implementations of Mbed TLS; rounded to three significant figures.  
+
+<table><tr><td>Device</td><td colspan="2">Type</td><td>RNG (seeds/s)</td><td>SHA2-256 (KiB/s)</td></tr><tr><td rowspan="2">RPi 3B</td><td>TPM</td><td>SLB9760</td><td>119</td><td>42.0</td></tr><tr><td>SW</td><td>Mbed TLS</td><td>8 120</td><td>4 830</td></tr><tr><td rowspan="2">T470</td><td>TPM</td><td>ST33T</td><td>73.6</td><td>19.0</td></tr><tr><td>SW</td><td>Mbed TLS</td><td>111 000</td><td>175 000</td></tr></table>
+
+5.3.4 Client and Server Program. Mbed TLS already provides test programs for both TLS client and server. We modify both programs to enable performance measurements and the required client authentication. Since we aim to evaluate mutually authenticated TLS connections, we generate a set of certificates for the server as well as the client. During set-up we provide the certificates to the respective programs. The corresponding root certificates are stored directly on the client as well as server and are loaded via the corresponding Mbed TLS API. Therefore, they are not part of the certificate chain transmitted within the respective certificate messages.
+
+# 6 MEASUREMENTS AND EVALUATION
+
+# 6.1 Experimental Setup
+
+Due to the large signature size and to remain compatible with the TPM 2.0 specification, we evaluate  $\mathrm{SPHINCS^{+}}$  using SHA2-256 at security level 1. The parameter set of Kyber-90s is configured accordingly. We consider the following scenarios regarding TPM utilization. At first, we only make use of the TPM's TRNG: SW (SHA2-256) + TPM (TRNG). Subsequently, we also offload the computation of the hash function SHA2-256 to the TPM: TPM (TRNG + SHA2-256). Note that in our reference measurement all computations run in software: SW (RNG + SHA2-256).
+
+We measure the four cipher suites outlined and labeled in Section 5.3.1: the (partially) post-quantum cipher suites  $PQ$ ,  $PQ-KEM$ , and  $PQ-DSA$  as well as the reference cipher suite  $REF$ . We perform a mutually authenticated TLS handshake; thus, both client and server hold certificates. We select a certificate chain length of three to resemble real-world scenarios. In such a scenario, the root certificate authority (CA) could be hosted and centrally managed by an enterprise consisting of office locations as well as manufacturing sites, intermediate CAs are then located within an industrial facility to ease certificate handling of leaf certificates for IIoT devices. Besides that, all of the certificates in the chain use the same signature scheme. It is meaningful to evaluate mutual authentication, since in IIoT networks the certificate of a system does not necessarily authenticate the operating organization but rather the device itself. Thus, mutual authentication is a means to ensure the integrity of the information and prevent potential spoofing attacks in security-critical environments.
+
+In addition to the TLS 1.2 handshake benchmark, we report the standalone performance of our selected TPMs as well as the raw performance of the selected PQC schemes with and without taking TPM functionality into account.
+
+Hardware Setup. For our performance evaluations we require platforms containing a discrete TPM 2.0. In addition, the client's hardware configuration needs to resemble that of a typical IIoT device. Consequently, our client is represented by a Raspberry Pi 3 Model B (RPi 3B) operating at  $1.2\mathrm{GHz}$  with 1 GB of RAM. We equip the Raspberry Pi 3 with a TPM 2.0 by employing an extension board containing the Infineon SLB9760 discrete TPM [24]. As server we use a Lenovo T470 laptop with 8 GB of RAM and an Intel i5-6300U CPU (running at a clock speed of  $2.40\mathrm{GHz}$ ) which contains the ST33T, a discrete TPM 2.0 from STMicroelectronics [47]. Server and client are both located in the same local network and connected via an Ethernet interface. All software is compiled using gcc, to optimize performance the -03 flag is set.
+
+# 6.2 Results
+
+6.2.1 TPM Performance. Table 2 shows the performance characteristics of the evaluated TPMs. The seeding of the TRNG and the SHA2-256 calculations are both performed over a block size of 1024 B Compared to the respective Mbed TLS software implementation of CTR-DRBG RNG and SHA2-256, the two evaluated TPMs are substantially slower. The SLB9760 TPM located on the Raspberry Pi still performs slightly better compared to the ST33T TPM of the T470 laptop. We attribute their poor performance to the security-centered design, the low internal clock frequency, and the slow host-to-TPM communication. The SLB9760 is connected via the serial bus of the Raspberry Pi and supports a transfer rate of up to  $43\mathrm{MHz}$ , internally it is also clocked at  $43\mathrm{MHz}$ , matching the bus frequency [24]. The ST33T supports a transfer rate up to  $33\mathrm{MHz}$  with the TPM again matching this frequency [47].
+
+6.2.2 PQC Performance. Table 3 shows the standalone performance of the evaluated primitives based on the different TPM optimizations. With the Mbed TLS software implementation of SHA2-256 and its RNG-module Kyber-90s shows faster runtimes for all its operations compared to ECDHE. On the Raspberry Pi,  $\mathrm{SPHINCS^{+}}$  surpasses the performance of ECDSA w.r.t. key generation and signature verification. However,  $\mathrm{SPHINCS^{+}}$  performs multiple magnitudes worse during the hashing-heavy signing operation on the Raspberry Pi. The same holds for the T470, but here  $\mathrm{SPHINCS^{+}}$  also performs slightly worse on key generation and verification.
+
+The performance of the schemes using the TPM TRNG as an additional entropy source, while still using Mbed TLS's software implementation of SHA2-256, is not much different from the results for RNG and SHA2-256 both being run in software. Since the CTR-DRGB is only rarely re-seeded, the additional overhead of calling the TPM's TRNG is negligible.
+
+When offloading TRNG calls and computations of SHA2-256, the performance impact of the TPM becomes evident. All Kyber-90s functions suffer from the low performance of the TPMs, especially encapsulation. Also affected is the signing operation of ECDSA which now takes over  $200\mathrm{ms}$  on both platforms. But the impact of the TPM is most notable in case of  $\mathrm{SPHINCS^{+}}$ , with the sign operation now lasting up to 2 minutes. As no SHA2-256 operations are performed in ECDHE, the performance does not change compared to running all operations in software.
+
+Table 3: Raw performance of evaluated primitives: Kyber (Kyber512-90s), ECDHE (SECP256R1), SPHINCS  ${}^{ + }$  (SPHINCS  ${}^{ + }$  -128f), and ECDSA (SECP256R1); averaged times are reported in milliseconds and rounded to three significant figures (n=100 runs).  
+
+<table><tr><td rowspan="2">Primitive</td><td rowspan="2">Device</td><td colspan="3">SW (RNG + SHA2-256)</td><td colspan="3">SW (SHA2-256) + TPM (TRNG)</td><td colspan="3">TPM (TRNG + SHA2-256)</td></tr><tr><td>Key Gen.</td><td>Enc./Sign</td><td>Dec./Verify</td><td>Key Gen.</td><td>Enc./Sign</td><td>Dec./Verify</td><td>Key Gen.</td><td>Enc./Sign</td><td>Dec./Verify</td></tr><tr><td rowspan="2">Kyber-90s</td><td>RPi 3B</td><td>0.970</td><td>1.10</td><td>1.21</td><td>0.974</td><td>1.10</td><td>1.21</td><td>24.5</td><td>85.3</td><td>43.4</td></tr><tr><td>T470</td><td>0.0755</td><td>0.0906</td><td>0.103</td><td>0.0756</td><td>0.0905</td><td>0.103</td><td>46.9</td><td>131</td><td>68.5</td></tr><tr><td rowspan="2">ECDHE</td><td>RPi 3B</td><td>4.49</td><td>12.7</td><td>12.7</td><td>4.55</td><td>12.7</td><td>12.7</td><td>4.53</td><td>12.8</td><td>12.8</td></tr><tr><td>T470</td><td>0.431</td><td>1.23</td><td>1.22</td><td>0.433</td><td>1.24</td><td>1.24</td><td>0.437</td><td>1.24</td><td>1.24</td></tr><tr><td rowspan="2">\( SPHINCS^+ \)</td><td>RPi 3B</td><td>8.54</td><td>212</td><td>11.3</td><td>9.26</td><td>230</td><td>13.0</td><td>3 910</td><td>120 000</td><td>12.8</td></tr><tr><td>T470</td><td>1.92</td><td>47.6</td><td>2.71</td><td>2.04</td><td>50.6</td><td>2.99</td><td>3 540</td><td>112 000</td><td>2.93</td></tr><tr><td rowspan="2">ECDSA</td><td>RPi 3B</td><td>13.0</td><td>5.12</td><td>18.8</td><td>12.9</td><td>5.16</td><td>19.0</td><td>13.6</td><td>213</td><td>19.8</td></tr><tr><td>T470</td><td>1.25</td><td>0.515</td><td>1.82</td><td>1.26</td><td>0.514</td><td>1.82</td><td>1.38</td><td>228</td><td>1.99</td></tr></table>
+
+Table 4: Sizes of handshake message for evaluated cipher suites; all sizes are reported in bytes.  
+
+<table><tr><td colspan="2">TLS Message</td><td>Ref</td><td>PQ-KEM</td><td>PQ-DSA</td><td>PQ</td></tr><tr><td rowspan="4">Client</td><td>Certificate</td><td>959</td><td>959</td><td>35 162</td><td>35 162</td></tr><tr><td>Key Exchange</td><td>209</td><td>843</td><td>209</td><td>843</td></tr><tr><td>Cert. Verify</td><td>150</td><td>150</td><td>17 270</td><td>17 270</td></tr><tr><td>Other (no PQC)</td><td>395</td><td>395</td><td>395</td><td>395</td></tr><tr><td rowspan="4">Server</td><td>Certificate</td><td>938</td><td>938</td><td>35 130</td><td>35 130</td></tr><tr><td>Key Exchange</td><td>287</td><td>950</td><td>17 407</td><td>18 070</td></tr><tr><td>Cert. Request</td><td>699</td><td>699</td><td>725</td><td>725</td></tr><tr><td>Other (no PQC)</td><td>420</td><td>420</td><td>420</td><td>420</td></tr><tr><td colspan="2">Total</td><td>4 057</td><td>5 354</td><td>106 718</td><td>108 015</td></tr></table>
+
+6.2.3 mTLS Message Sizes. Table 4 shows how the sizes of TLS 1.2 messages change for the four evaluated cipher suites. Note that only messages involved in the key exchange and certificate verification change because of the integration of PQC. As all other messages remain comparably small, we summarize them in Other. Compared to the reference cipher suite, PQ-KEM adds a total data load of 1 297 B. More drastic are the message sizes for the cipher suites using SPHINCS+: PQ-DSA and PQ. In both cases, the total size of the handshake surpasses  $100\mathrm{kB}$ , because of SPHINCS's large signatures in the mutually authenticated handshake. Moreover, the certificate chains within the client and server certificate message make up the most part of the handshake size with roughly  $69\mathrm{kB}$ .
+
+6.2.4 mTLS Handshake Duration. Figure 2 displays the handshake duration of our four cipher suites under different TPM utilizations. The scenario only using the Mbed TLS software implementation (see Figure 2a) and the scenario only using the TPM's TRNG (see Figure 2b) show very similar runtimes, with  $PQ$ -KEM even outperforming  $REF$  in both cases. As expected, the two cipher suites based on  $\mathrm{SPHINCS}^+$  (PQ-DSA and PQ) are significantly slower.
+
+Considering the handshake durations when offloading the computation of SHA2-256 and calls to the TRNG, the impact of the TPM is most visible (see Figure 2c). Since the signing operation
+
+of  $\mathrm{SPHINCS^{+}}$  is called twice during the handshake, the total duration of the two cipher suites using  $\mathrm{SPHINCS^{+}}$  almost reaches 250 seconds, making it inapplicable for real-world applications. While the other two cipher suites show substantially better performance, their handshake duration of more than 1 second is also not practical for most real-world applications.
+
+# 7 DISCUSSION
+
+PQC schemes, such as Kyber, offer competitive performance compared to current state-of-the-art public key cryptography - despite their larger key sizes. This is demonstrated by the proposed cipher suite PQ-KEM which outperforms the reference cipher suite REF in the SW-only implementation and when offloading TRNG calls to the TPM (see Figure 2a and Figure 2b).
+
+As expected, using  $\mathrm{SPHINCS^{+}}$  as signature algorithm in our cipher suites PQ-DSA and PQ considerably increases the overall handshake duration, mainly because of its slow signing speed (see Figure 3). Nevertheless, in cases where high security guarantees are more important than better performance, a mTLS handshake duration of less than  $400\mathrm{ms}$  can be tolerated in some applications, which we achieved in two of our TLS experiments: SW (RNG + SHA2-256) and SW (SHA2-256) + TPM (TRNG). Due to the fact that  $\mathrm{SPHINCS^{+}}$  spends a significant amount of its runtime performing hash computations, its slow performance is multiplied when fully offloading the computation of hash functions to TPMs. In case of the corresponding mTLS evaluation - TPM (TRNG + SHA2-256), handshake durations of more than four minutes make our two  $\mathrm{SPHINCS^{+}}$ -based cipher suites (PQ-DSA and PQ) impractical for real-world use cases in this TPM utilization scenario (see Figure 2c).
+
+As our evaluated TPMs already perform worse than the respective counterpart software implementations (see Table 2), their frequent usage amplifies this effect. Therefore, from a mere performance point of view, TPMs are generally not suitable for accelerating cryptographic operations. Considering different offloading strategies, ultimately, leads to a trade-off between security guarantees and performance. For some applications, high security and hardware separation may be more important than overall performance, thus using a TPM sparingly can be beneficial.
+
+Apart from that, we show that the TRNG provides an additional, certified, strong source of randomness at a negligible performance
+
+![](https://cdn-mineru.openxlab.org.cn/result/2025-10-19/d26fea89-cc80-4bcd-8562-ecd8cbcbeaa4/3d89dcad13614f6c4ae9dac070ceb333cfee8a24313afbe54576830fc6a92ce5.jpg)  
+(a) SW (RNG + SHA2-256)
+
+![](https://cdn-mineru.openxlab.org.cn/result/2025-10-19/d26fea89-cc80-4bcd-8562-ecd8cbcbeaa4/b56e1bf8cc73448dadebd61dc3c9d36c7932bfd8366f4bac7c78ba050c3e6c4a.jpg)  
+Figure 2: mTLS handshake duration; averaged times are reported alongside standard deviation (n=1000 runs).  
+(b) SW (SHA2-256) + TPM (TRNG)
+
+![](https://cdn-mineru.openxlab.org.cn/result/2025-10-19/d26fea89-cc80-4bcd-8562-ecd8cbcbeaa4/34592497053a17e1333ae021222129384d42297e2043e90ad32b6cc3aaa554d3.jpg)  
+(c) TPM (TRNG + SHA2-256)
+
+impact. Knowing that weakly generated keys can lead to serious security concerns [27, 29, 42], we recommend to make use of the TPM's TRNG as additional source of entropy whenever possible. This is especially beneficial for IoT devices which typically lack reliable native entropy sources. In addition, the open-source software API of TPM 2.0 enables the integration of TPM functionality in a straightforward manner, which makes it a suitable choice for the design of secure (IoT) systems in combination with TPMs.
+
+In general, TPMs are designed such that they achieve high assurance at competitive costs, thus explaining their low internal clock frequency. Discrete and integrated TPMs may be improved by speed-optimized implementations of their internal functions, including higher internal clock and bus frequencies - while still adhering to their original high security guarantees. As the availability of TPMs on IoT devices is expected to increase in coming years, we hope to see such new designs. Moreover, the availability of faster TPM designs could foster secure implementations of PQC which internally rely on symmetric cryptography. Eventually, this could make TPMs an interesting choice for preparing IoT devices for the post-quantum era. But not only the low performance of TPMs hinders its potential usage for accelerating PQC, many post-quantum primitives rely on modern hash-functions, i.e., SHA3, which are not yet implemented on commercially available TPMs.
+
+# 8 CONCLUSION
+
+In this work, we investigated all round 3 candidates of the NIST PQC standardization project for compatibility with the TPM 2.0 specification and, more precisely, w.r.t. discrete TPMs from Infineon (SLB9760) and STMicroelectronics (ST33T). We integrated the post-quantum KEM CRYSTALS-Kyber in its 90s variant and the signature scheme  $\mathrm{SPHINCS}^+$  into Mbed TLS and incrementally offloaded some of their internal primitives to the selected TPMs (TRNG and SHA2-256). Next, we performed mutually authenticated TLS 1.2 handshakes, increasingly exploiting the functionality of the two TPMs. For this, we proposed three new post-quantum cipher suites and generated the respective server and client certificate chains.
+
+Our results showed that it is feasible to integrate PQC into TLS 1.2 - even in case of additional client authentication. In particular, Kyber proved to be a promising post-quantum candidate showing superior performance than ECDHE - despite its substantially larger key sizes.  $\mathrm{SPHINCS^{+}}$ , on the other hand, may not be a
+
+suitable general-purpose signature scheme, mainly because of its large signature and slow signing routine. However, its high security guarantees based on minimal assumptions make it an interesting option for mission-critical use cases.
+
+Considering our proposed TPM utilization strategies, when outsourcing more complex hash computations degradation in performance was too high to justify a real-world deployment. However, we demonstrated that exploiting the TRNG of the TPM as additional, hardware-separated source of entropy for random number generation is practical: It enhances prediction resistance and does not significantly reduce performance.
+
+Future Work. Future designs and specifications of TPMs may offer faster cryptographic operations and modern hash functions, such as the SHA3-family. In that case, more post-quantum primitives can be evaluated regarding offloading functionality to TPMs. In addition, once even more resource-constrained devices containing dedicated TPMs become available, we plan to conduct similar performance studies. As resource-constrained devices use much lower clock frequencies, the TPM operates on a more comparable frequency with respect to the host processor. With the only limiting factor being the communication channel between host processor and TPM it may be feasible to offload cryptographic operations to TPMs on such resource-constrained devices.
+
+# ACKNOWLEDGMENTS
+
+The work presented in this paper has been partially funded by the German Federal Ministry of Education and Research (BMBF) under the project FLOQI (ID 16KIS1074).
+
+# REFERENCES
+
+[1] Megumi Ando, Joshua D. Guttman, Alberto R. Papaleo, and John Scire. 2016. Hash-Based TPM Signatures for the Quantum World. In Applied Cryptography and Network Security, Mark Manulis, Ahmad-Reza Sadeghi, and Steve Schneider (Eds.). Springer, Cham, 77-94. https://doi.org/10.1007/978-3-319-39555_5_5  
+[2] Will Arthur, David Challener, and Kenneth Goldman. 2015. A practical guide to TPM 2.0. Apress, New York, NY. https://doi.org/10.1007/978-1-4302-6584-9  
+[3] Frank Arute et al. 2019. Quantum supremacy using a programmable superconducting processor. Nature 574, 7779 (2019), 505-510. https://doi.org/10.1038/s41586-019-1666-5  
+[4] Jean-Philippe Aumasson, Daniel J Bernstein, Ward Beullens, Christoph Dobraunig, Maria Eichlseder, Scott Fluhrer, Stefan-Lukas Gazdag, Andreas Hülsing, Panos Kampanakis, Stefan Köbl, Tanja Lange, Martin M Lauridsen, Florian Mendel, Ruben Niederhagen, Christian Rechberger, Joost Rijneveld, Peter Schwabe, and Bas Westerbaan. 2020. SPHINCS\*: Submission to the NIST postquantum project. https://sphincs.org/data/sphincs+-round3-specification.pdf.
+
+[5] Roberto Avanzi, Joppe Bos, Léo Ducas, Eike Kiltz, Tancrede Lepoint, Vadim Lyubashevsky, John M Schanck, Peter Schwabe, Gregor Seiler, and Damien Stehle. 2020. CRYSTALS-Kyber: Algorithm Specifications And Supporting Documentation (version 3.0). https://pq-crystals.org/kyber/data/kyber-specification-round3.pdf.  
+[6] Daniel J. Bernstein, Johannes Buchmann, and Erik Dahmen (Eds.). 2008. Post-Quantum Cryptography. Springer, Berlin, Heidelberg. https://doi.org/10.1007/978-3-540-88702-7  
+[7] Daniel J. Bernstein and Tanja Lange. 2017. Post-quantum cryptography. Nature 549, 7671 (2017), 188-194. https://doi.org/10.1038/nature23461  
+[8] Ward Beullens. 2020. Improved Cryptanalysis of UOV and Rainbow. Cryptology ePrint Archive, Report 2020/1343 (2020). https://eprint.iacr.org/2020/1343  
+[9] Nina Bindel, Udyani Herath, Matthew McKague, and Douglas Stebila. 2017. Transitioning to a Quantum-Resistant Public Key Infrastructure. In Post-Quantum Cryptography, Tanja Lange and Tsuyoshi Takagi (Eds.). Springer, Cham, 384-405. https://doi.org/10.1007/978-3-319-59879-6_22  
+[10] Matt Braithwaite. 2016. Experimenting with Post-Quantum Cryptography. https://security.googleblog.com/2016/07/experimenting-with-post-quantum.html  
+[11] Johannes Buchmann, Erik Dahmen, and Michael Szydlo. 2008. Hash-based Digital Signature Schemes. In Post-Quantum Cryptography, Daniel J. Bernstein, Johannes Buchmann, and Erik Dahmen (Eds.). Springer, Berlin, Heidelberg, 35–93.  
+[12] Kevin Bürstinghaus-Steinbach, Christoph Krauß, Ruben Niederhagen, and Michael Schneider. 2020. Post-Quantum TLS on Embedded Systems: Integrating and Evaluating Kyber and SPHINCS+ with Mbed TLS. In Proceedings of the 15th ACM Asia Conference on Computer and Communications Security (ASIA CCS '20). ACM, New York, NY, 841–852. https://doi.org/10.1145/3320269.3384725  
+[13] Matt Campagna and Eric Crockett. 2020. Hybrid Post-Quantum Key Encapsulation Methods (PQ KEM) for Transport Layer Security 1.2 (TLS). Internet-Draft draft-campaigna-tls-bike-sike-hybrid-05. IETF. https://datatracker.iETF.org/doc/html/draft-campaigna-tls-bike-sike-hybrid-05 (work in progress).  
+[14] Liquun Chen and Rainer Urian. 2016. Algorithm Agility - Discussion on TPM 2.0 ECC Functionalities. In Security Standardisation Research (SSR 2016), Lidong Chen, David McGrew, and Chris Mitchell (Eds.). Springer, Cham, 141-159. https://doi.org/10.1007/978-3-319-49100-4_6  
+[15] Common Criteria. 2017. Common Criteria for Information Technology Security Evaluation. Part 3: Security assurance components (Version 3.1, Revision 5). https://www(commoncriteriaportal.org/files/acffiles/CCPART3V3.1R5.pdf.  
+[16] Eric Crockett, Christian Paquin, and Douglas Stebila. 2019. Prototyping postquantum and hybrid key exchange and authentication in TLS and SSH. Cryptology ePrint Archive, Report 2019/858 (2019). https://eprint.iacr.org/2019/858  
+[17] Mohammed El-Hajj, Ahmad Fadllallah, Maroun Chamoun, and Ahmed Serhrouchni. 2019. A Survey of Internet of Things (IoT) Authentication Schemes. Sensors 19, 5 (2019). https://doi.org/10.3390/s19051141  
+[18] ETSI. 2020. Quantum-Safe Cryptography (QSC). https://www.etsi.org/technologies/quantum-safe-cryptography.  
+[19] Mario Frustaci, Pasquale Pace, Gianluca Aloi, and Giancarlo Fortino. 2018. Evaluating Critical Security Issues of the IoT World: Present and Future Challenges. IEEE Internet of Things Journal 5, 4 (2018), 2483-2495. https://doi.org/10.1109/JIOT.2017.2767291  
+[20] Jay Gambetta. 2020. IBM's Roadmap For Scaling Quantum Technology. https://www.ibm.com/blogs/research/2020/09.ibm-quantum-roadmap/.  
+[21] Andreas Hülsing, Denis Butin, Stefan-Lukas Gazdag, Joost Rijneveld, and Aziz Mohaisen. 2018. XMSS: eXtended Merkle Signature Scheme. Request for Comments 8391. IETF. https://doi.org/10.17487/RFC8391  
+[22] Andreas Hülsing, Kai-Chun Ning, Peter Schwabe, Florian Weber, and Philip R. Zimmermann. 2021. Post-Quantum WireGuard. In 2021 IEEE Symposium on Security and Privacy (SP). IEEE Computer Society, Los Alamitos, CA, 511-528. https://doi.ieeecomputersociety.org/10.1109/SP40001.2021.00030.  
+[23] Galen Hunt, George Letey, and Ed Nightingale. 2017. Seven Properties of Highly Secure Devices. https://www.microsoft.com/en-us/research/wp-content/uploads/2017/03/SevenPropertiesoftHighlySecureDevices.pdf.  
+[24] Infineon. 2018. Optiga SLB 9670 TPM2.0 - Data Sheet. https://www.infineon.com/dgdl/Infineon-SLB9670VQ2.0-DataSheet-v01_04-EN.pdf?fileld=5546d4626fc1ce0b016fc78270350cd6.  
+[25] Panos Kampanakis, Peter Panburana, Ellie Daw, and Daniel Van Geest. 2018. The Viability of Post-Quantum X.509 Certificates. Cryptology ePrint Archive, Report 2018/063 (2018). https://eprint.iacr.org/2018/063  
+[26] Matthias J. Kannwischer, Joost Rijneveld, Peter Schwabe, and Ko Stoffelen. 2021. qpm4: Post-quantum crypto library for the ARM Cortex-M4. https://github.com/mupq/qpm4.  
+[27] Peter Kietzmann, Thomas C. Schmidt, and Matthias Wahlisch. 2020. A Guideline on Pseudorandom Number Generation (PRNG) in the IoT. CoRR abs/2007.11839 (2020). arXiv:2007.11839  
+[28] Kris Kwiatkowski. 2019. Towards Post-Quantum Cryptography in TLS. https://blog.cloudflare.com/towards-post-quantum-cryptography-in-tls/  
+[29] Arjen K. Lenstra, James P. Hughes, Maxime Augier, Joppe W. Bos, Thorsten Kleinjung, and Christophe Wachter. 2012. Public Keys. In Advances in Cryptology - CRYPTO 2012, Reihaneh Safavi-Naini and Ran Canetti (Eds.). Springer, Berlin, Heidelberg, 626-642. https://doi.org/10.1007/978-3-642-32009-5_37
+
+[30] David Mercer. 2019. Global Connected and IoT Device Forecast Update. https://www strategyanalytics.com/access-services/devices/connected-home/consumer-electronics/reports/report-detail/global-connected-and-iot-device-forecast-update.  
+[31] Microsoft. 2018. TPM recommendations. https://docs.microsoft.com/en-us/windows/security/information-protection(tpm(tpm-recommendations).  
+[32] Dustin Moody, Gorjan Alagic, Daniel C. Apon, David A. Cooper, Quynh H. Dang, John M. Kelsey, Yi-Kai Liu, Carl A. Miller, Rene C. Peralta, Ray A. Perlner, Angela Y. Robinson, Daniel C. Smith-Tone, and Jacob Alperin-Sheriff. 2020. Status Report on the Second Round of the NIST Post-Quantum Cryptography Standardization Process. NIST, Gaithersburg, MD. https://doi.org/10.6028/NIST.IR.8309  
+[33] Michele Mosca. 2018. Cybersecurity in an Era with Quantum Computers: Will We Be Ready? IEEE Security & Privacy 16 (09 2018), 38-41. https://doi.org/10.1109/MSP.2018.3761723  
+[34] Michele Mosca and Marco Piani. 2021. Quantum Threat Timeline Report 2020. https://globalriskinstitute.org/download/quantum-threat-timeline-report-2020/.  
+[35] NIST. 2016. Submission Requirements and Evaluation Criteria for the Post-Quantum Cryptography Standardization Process. https://csrc.nist.gov/CSRC/media/Projects/Post-Quantum-Cryptography/documents/call-for-proposals-final-dec-2016.pdf.  
+[36] Christian Paquin, Douglas Stebila, and Goutam Tamvada. 2020. Benchmarking Post-Quantum Cryptography in TLS. In Post-Quantum Cryptography (PQCrypto), Jintai Ding and Jean-Pierre Tillich (Eds.). Springer, Cham, 72-91. https://doi.org/10.1007/978-3-030-44223-1_5  
+[37] Sebastian Paul and Patrik Scheible. 2020. Towards Post-Quantum Security for Cyber-Physical Systems: Integrating PQC into Industrial M2M Communication. In Computer Security - ESORICS 2020, Liquen Chen, Ninghui Li, Kaitai Liang, and Steve Schneider (Eds.). Springer, Cham, 295-316. https://doi.org/10.1007/978-3-030-59013-0_15  
+[38] Chris Peikert. 2016. A Decade of Lattice Cryptography. Found. Trends Theor. Comput. Sci. 10, 4 (2016), 283-424. https://doi.org/10.1561/0400000074  
+[39] Uwe Pohlmann and Axel Sikora. 2018. Practical Security Guidelines for Building OPC UA Applications. https://opconnect.opcfoundation.org/2018/06/practical-security-guidelines-for-building-opc-ua-applications/.  
+[40] Ahmad-Reza Sadeghi, Christian Wachsmann, and Michael Waidner. 2015. Security and privacy challenges in industrial internet of things. In Proceedings of the 52nd Annual Design Automation Conference (DAC '15). ACM, New York, NY, 1-6. https://doi.org/10.1145/2744769.2747942  
+[41] Joseph A. Salowey, Sean Turner, and Christopher A. Wood. 2019. TLS 1.3: One Year Later. https://www.ietf.org/blog/tls13- adoption.  
+[42] Bruce Schneier. 2013. How to Design - And Defend Against - The Perfect Security Backdoor. https://www.wired.com/2013/10/how-to-design-and-defend-against-the-perfect-backdoor/.  
+[43] Peter W. Shor. 1994. Algorithms for quantum computation: Discrete logarithms and factoring. In Proceedings 35th Annual Symposium on Foundations of Computer Science (SFCS '94). IEEE Computer Society Press, USA, 124-134. https://doi.org/10.1109/SFCS.1994.365700  
+[44] Dimitrios Sikeridis, Panos Kampanakis, and Michael Devetsikiotis. 2020. Post-Quantum Authentication in TLS 1.3: A Performance Study. In 27th Annual Network and Distributed System Security Symposium (NDSS). The Internet Society, USA. https://doi.org/10.14722/ndss.2020.24203  
+[45] Douglas Stebila and Michele Mosca. 2017. Post-quantum Key Exchange for the Internet and the Open Quantum Safe Project. In Selected Areas in Cryptography - SAC 2016, Roberto Avanzi and Howard Heys (Eds.). Springer, Cham, 14-37. https://doi.org/10.1007/978-3-319-69453-5_2  
+[46] Douglas Steblia, Scott Fluhrer, and Shay Gueron. 2021. Hybrid key exchange in TLS 1.3. Internet-Draft draft iETF-tls-hybrid-design-02. IETF. https://datatracker. iETF.org/doc/html/draft-iETF-tls-hybrid-design-02 (work in progress).  
+[47] STMicroelectronics. 2019. ST33TPHF20SPI Data brief. https://www.st.com/resource/en/data_brief/st33tphf20spi.pdf.  
+[48] Martin Thomson. 2018. Record Size Limit Extension for TLS. Request for Comments 8449. IETF. https://doi.org/10.17487/RFC8449  
+[49] Trusted Computing Group. 2011. TPM Main - Part 1 Design Principles. https://trustedcomputinggroup.org/wp-content/uploads/TPM-Main-Part1-Design-Principles_v1_2_rev116_01032011.pdf.  
+[50] Trusted Computing Group. 2014. TPM 2.0 Part 1 - Architecture. https://trustedcomputinggroup.org/wp-content/uploads/TPM-Rev-2.0-Part-1-Architecture-01.07-2014-03-13.pdf.  
+[51] wolfSSL. 2020. wolfTPM - TPM2 Benchmarks. https://github.com/wolfSSL/wolfTPM#tpm2-benchmarks.  
+[52] Yuchen Yang, Longfei Wu, Guisheng Yin, Lijie Li, and Hongbin Zhao. 2017. A Survey on Security and Privacy Issues in Internet-of-Things. IEEE Internet of Things Journal 4, 5 (2017), 1250–1258. https://doi.org/10.1109/JIOT.2017.2694844  
+[53] Han-Sen Zhong et al. 2020. Quantum computational advantage using photons. Science 370, 6523 (2020), 1460-1463. https://science.sciencemag.org/content/370/6523/1460.

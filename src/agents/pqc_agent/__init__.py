@@ -11,11 +11,22 @@ from sqlalchemy import false
 
 
 class AdaptedToolNode(ToolNode):
+    """ToolNode extension that tolerates stringified JSON arguments from some models."""
     def _run_one(self,
         call: ToolCall,
         input_type: Literal["list", "dict", "tool_calls"],
         config: RunnableConfig
     ) -> ToolMessage:
+        """Synchronously execute a tool call after normalising argument payloads.
+
+        Args:
+            call: Tool invocation metadata from the LLM.
+            input_type: LangGraph input wiring hint.
+            config: Runtime configuration forwarded by LangGraph.
+
+        Returns:
+            The resulting ``ToolMessage`` emitted by the base implementation.
+        """
         processed_call = self.preprocess_args(call)
         return super()._run_one(processed_call, input_type, config)
 
@@ -25,10 +36,28 @@ class AdaptedToolNode(ToolNode):
         input_type: Literal["list", "dict", "tool_calls"],
         config: RunnableConfig,
     ) -> ToolMessage:
+        """Asynchronously execute a tool call after normalising argument payloads.
+
+        Args:
+            call: Tool invocation metadata from the LLM.
+            input_type: LangGraph input wiring hint.
+            config: Runtime configuration forwarded by LangGraph.
+
+        Returns:
+            The resulting ``ToolMessage`` emitted by the base implementation.
+        """
         processed_call = self.preprocess_args(call)
         return await super()._arun_one(processed_call, input_type, config)
 
     def preprocess_args(self, call):
+        """Attempt to JSON-deserialise string arguments emitted by some chat models.
+
+        Args:
+            call: Tool call structure that may contain stringified ``args``.
+
+        Returns:
+            The same tool call with ``args`` coerced into a dictionary when possible.
+        """
         if isinstance(call["args"], str):
             try:
                 call.args = json.loads(call.args, strict_mode=false)
@@ -67,6 +96,14 @@ def fix_json(input_data: Union[str, Dict[str, Any]]) -> Optional[Union[Dict[str,
 
 
 def _convert_dict_to_message(_dict: Mapping[str, Any]) -> BaseMessage:
+    """Convert older dict-style chat responses into LangChain message instances.
+
+    Args:
+        _dict: Raw message payload emitted by LiteLLM.
+
+    Returns:
+        The equivalent ``BaseMessage`` recognised by LangChain.
+    """
     role = _dict["role"]
     if role == "user":
         return HumanMessage(content=_dict["content"])
@@ -98,6 +135,15 @@ def _convert_dict_to_message(_dict: Mapping[str, Any]) -> BaseMessage:
 def _convert_delta_to_message_chunk(
         delta: Union[Delta, Dict[str, Any]], default_class: Type[BaseMessageChunk]
 ) -> BaseMessageChunk:
+    """Translate streaming deltas into LangChain message chunks for LiteLLM.
+
+    Args:
+        delta: Streaming delta from LiteLLM (dict or ``Delta``).
+        default_class: Message chunk class used when ``delta`` lacks role hints.
+
+    Returns:
+        A LangChain message chunk ready for downstream consumers.
+    """
     # Handle both Delta objects and dicts
     if isinstance(delta, dict):
         role = delta.get("role")
@@ -160,6 +206,6 @@ def _convert_delta_to_message_chunk(
     else:
         return default_class(content=content)  # type: ignore[call-arg]
 
-import langchain_litellm.chat_models.litellm as litellm_module
+import langchain_litellm.chat_models.litellm as litellm_module  # noqa: E402
 litellm_module._convert_dict_to_message = _convert_dict_to_message
 litellm_module._convert_delta_to_message_chunk = _convert_delta_to_message_chunk

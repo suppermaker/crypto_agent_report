@@ -1,5 +1,6 @@
 from typing import TypedDict, Annotated
 
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 from langchain_core.messages import (
@@ -8,7 +9,9 @@ from langchain_core.messages import (
 )
 from langgraph.graph import add_messages
 
-from graph import graph
+load_dotenv()
+
+from graph import graph  # noqa: E402
 
 app = FastAPI(
     title="API for openwebui-pipelines",

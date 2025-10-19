@@ -154,6 +154,9 @@ dmypy.json
 # Cython debug symbols
 cython_debug/
 
+# LangGraph
+.langgraph_api
+
 outputs_data
 outputs_data/
 index_data
@@ -168,6 +171,7 @@ scripts/plot/
 config.yaml
 deprecated/
 *.arrow
+workspace/
 
 .idea
 .DS_Store
