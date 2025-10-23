@@ -69,7 +69,7 @@ domain_router_prompt_template = ChatPromptTemplate.from_messages(
 )
 
 router_llm = ChatOpenAI(
-    model="qwen2.5-7b-instruct",
+    model="qwen3-max",
     temperature=0.0,
     api_key=os.getenv("QWEN_API_KEY"),
     base_url=os.getenv("QWEN_BASE_URL"),

@@ -5,7 +5,7 @@ from langgraph.prebuilt import create_react_agent
 
 agent = create_react_agent(
     model=ChatLiteLLM(
-        model="openai/qwen3-coder-plus",
+        model="openai/qwen3-max",
         api_base='https://dashscope.aliyuncs.com/compatible-mode/v1',
         api_key=os.getenv("QWEN_API_KEY"),
         temperature=0.7,
@@ -18,5 +18,5 @@ agent = create_react_agent(
     name="Default Crypto Agent",
 )
 
-description = "Default assistant for lightweight cryptography Q&A."
+description = "Default assistant for lightweight cryptography Q&A. Excelling at solving all types of questions or coding problems related to cryptography."
 capabilities = {"research", "coding"}
