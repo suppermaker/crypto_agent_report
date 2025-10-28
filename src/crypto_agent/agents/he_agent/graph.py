@@ -16,5 +16,5 @@ builder.add_node("coding_agent", coding_agent)
 builder.set_entry_point("searching_agent")
 agent = builder.compile(name="Homomorphic Encryption Code Implementation Expert")
 
-description = "An AI agent specialized in homomorphic encryption (HE).It can generate homomorphic encryption code and answer technical questions related to homomorphic encryption."
+description = "An AI agent specialized in homomorphic encryption (HE). It intelligently recommends cryptographic parameters, optimizes noise control and bootstrapping strategies, and provides in-depth explanations of HE schemes and mathematical foundations. Capable of generating robust homomorphic encryption code and offering comprehensive technical support, it serves as an end-to-end assistant for both research and implementation in privacy-preserving computation."
 capabilities = {"research", "coding"}
