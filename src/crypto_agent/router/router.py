@@ -18,6 +18,11 @@ class RouterState(BaseModel):
     messages: Annotated[list[AnyMessage], add_messages]
     required_capability: AgentCapability | None = None
     route_target: str | None = None
+    moderation_action: Literal["allow", "block"] | None = None
+    moderation_label: str | None = None
+    moderation_categories: tuple[str, ...] | None = None
+    moderation_details: str | None = None
+    moderation_message: str | None = None
 
 
 capability_router_prompt_template = ChatPromptTemplate.from_messages(
