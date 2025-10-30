@@ -65,11 +65,18 @@ class RepoEntitySearcher:
             for nid in self.G.nodes():
                 if is_test_file(nid): continue
 
-                if nid.endswith('.py'):
+                if nid.endswith('.py') or nid.endswith('.sol'):
                     fname = nid.split('/')[-1]
                     _global_name_dict[fname].append(nid)
 
-                    name = nid[:-(len('.py'))].split('/')[-1]
+                    # strip extension for base name index
+                    base = nid.rsplit('/', 1)[-1]
+                    if base.endswith('.py'):
+                        name = base[:-3]
+                    elif base.endswith('.sol'):
+                        name = base[:-4]
+                    else:
+                        name = base
                     _global_name_dict[name].append(nid)
 
                 elif ':' in nid:
@@ -87,11 +94,17 @@ class RepoEntitySearcher:
             for nid in self.G.nodes():
                 if is_test_file(nid): continue
 
-                if nid.endswith('.py'):
+                if nid.endswith('.py') or nid.endswith('.sol'):
                     fname = nid.split('/')[-1].lower()
                     _global_name_dict_lowercase[fname].append(nid)
 
-                    name = nid[:-(len('.py'))].split('/')[-1].lower()
+                    base = nid.rsplit('/', 1)[-1].lower()
+                    if base.endswith('.py'):
+                        name = base[:-3]
+                    elif base.endswith('.sol'):
+                        name = base[:-4]
+                    else:
+                        name = base
                     _global_name_dict_lowercase[name].append(nid)
 
                 elif ':' in nid:

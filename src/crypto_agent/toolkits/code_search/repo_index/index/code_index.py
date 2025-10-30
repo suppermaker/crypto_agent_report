@@ -711,7 +711,8 @@ class CodeIndex:
             file_metadata=file_metadata_func,
             input_files=input_files,
             filename_as_id=True,
-            required_exts=['.py'],  # TODO: Shouldn't be hardcoded and filtered
+            # required_exts=['.py'],  # TODO: Shouldn't be hardcoded and filtered
+            required_exts=['.py', '.sol'],
             recursive=True,
         )
 

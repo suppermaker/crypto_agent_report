@@ -3,7 +3,7 @@ import mimetypes
 import os
 import pickle
 import warnings
-from typing import Dict, Optional
+from typing import Dict, Optional, List
 
 import Stemmer
 from llama_index.core import Document
@@ -40,6 +40,7 @@ def build_code_retriever_from_repo(repo_path,
                                    max_chunks=200,
                                    persist_path=None,
                                    show_progress=False,
+                                   include_exts: Optional[List[str]] = None,
                                    ):
     # print(repo_path)
     # Only extract file name and type to not trigger unnecessary embedding jobs
@@ -68,6 +69,9 @@ def build_code_retriever_from_repo(repo_path,
             'category': category,
         }
 
+    if include_exts is None:
+        include_exts = ['.py', '.js', '.ts', '.tsx', '.sol']
+
     reader = SimpleDirectoryReader(
         input_dir=repo_path,
         exclude=[
@@ -78,7 +82,8 @@ def build_code_retriever_from_repo(repo_path,
         ],
         file_metadata=file_metadata_func,
         filename_as_id=True,
-        required_exts=['.py'],  # TODO: Shouldn't be hardcoded and filtered
+        # required_exts=['.py'],  # TODO: Shouldn't be hardcoded and filtered
+        required_exts=include_exts,
         recursive=True,
     )
     docs = reader.load_data()
@@ -99,6 +104,17 @@ def build_code_retriever_from_repo(repo_path,
         repo_path=repo_path,
     )
     prepared_nodes = splitter.get_nodes_from_documents(docs, show_progress=show_progress)
+
+    # Guard: some repos or languages may produce no chunks; fall back to a
+    # simple file-based node parser so BM25 can still index something.
+    if not prepared_nodes:
+        simple_parser = SimpleFileNodeParser()
+        prepared_nodes = simple_parser.get_nodes_from_documents(docs)
+        if not prepared_nodes:
+            raise ValueError(
+                "BM25 build failed: no nodes were produced from repository documents. "
+                "Check that parsing is working for your file types (e.g., Solidity)."
+            )
 
     # We can pass in the index, docstore, or list of nodes to create the retriever
     retriever = BM25Retriever.from_defaults(
@@ -149,6 +165,11 @@ def build_module_retriever_from_graph(graph_path: Optional[str] = None,
     splitter = SimpleFileNodeParser()
     documents = [Document(text=t['nid']) for t in selected_nodes]
     nodes = splitter.get_nodes_from_documents(documents)
+
+    if not nodes:
+        raise ValueError(
+            "BM25 build failed: no nodes were produced from graph entities."
+        )
 
     # We can pass in the index, docstore, or list of nodes to create the retriever
     retriever = BM25Retriever.from_defaults(

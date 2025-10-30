@@ -83,8 +83,8 @@ class CodeParser:
         debug: bool = False,
     ):
         try:
-            self.tree_parser = Parser()
-            self.tree_parser.set_language(language)
+            self.tree_parser = Parser(language=language)
+            # self.tree_parser.set_language(language)
             self.tree_language = language
         except Exception as e:
             logger.warning(f'Could not get parser for language {language}.')

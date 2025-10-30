@@ -69,6 +69,7 @@ comment_symbols = {
     'vue': '<!-- ',  # TODO ... -->
     'yaml': '#',
     'zig': '//',
+    'solidity': '//',
 }
 
 

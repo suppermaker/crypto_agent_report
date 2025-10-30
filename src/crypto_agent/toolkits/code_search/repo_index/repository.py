@@ -37,15 +37,23 @@ class CodeFile(BaseModel):
             parser = get_parser_by_path(file_path)
             if parser:
                 content = f.read()
-                module = parser.parse(content)
+                # module = parser.parse(content)
+                module = parser.parse(content, file_path)
             else:
                 module = None
             return cls(file_path=file_path, content=content, module=module)
 
     @classmethod
     def from_content(cls, file_path: str, content: str):
-        parser = PythonParser()
-        module = parser.parse(content)
+        # parser = PythonParser()
+        # module = parser.parse(content)
+        parser = get_parser_by_path(file_path)
+        if parser:
+            module = parser.parse(content, file_path)
+        else:
+            # Fallback to PythonParser for unknown types to maintain backward compatibility
+            parser = PythonParser()
+            module = parser.parse(content, file_path)
         return cls(file_path=file_path, content=content, module=module)
 
     @property

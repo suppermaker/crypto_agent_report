@@ -6,8 +6,11 @@ from collections import Counter, defaultdict
 from typing import List
 
 import matplotlib.pyplot as plt
-import networkx as nx
 from matplotlib.lines import Line2D
+import networkx as nx
+
+from tree_sitter import Parser as TSParser  
+from tree_sitter_language_pack import get_language as ts_get_language  
 
 VERSION = 'v2.3'
 NODE_TYPE_DIRECTORY = 'directory'
@@ -22,7 +25,7 @@ EDGE_TYPE_IMPORTS = 'imports'
 VALID_NODE_TYPES = [NODE_TYPE_DIRECTORY, NODE_TYPE_FILE, NODE_TYPE_CLASS, NODE_TYPE_FUNCTION]
 VALID_EDGE_TYPES = [EDGE_TYPE_CONTAINS, EDGE_TYPE_INHERITS, EDGE_TYPE_INVOKES, EDGE_TYPE_IMPORTS]
 
-SKIP_DIRS = ['.github', '.git']
+SKIP_DIRS = ['.github', '.git', 'node_modules', 'dist', 'build', 'out']
 def is_skip_dir(dirname):
     for skip_dir in SKIP_DIRS:
         if skip_dir in dirname:
@@ -49,6 +52,7 @@ def handle_edge_cases(code):
 
 
 def find_imports(filepath, repo_path, tree=None):
+    """Find Python imports via AST (for .py files)."""
     if tree is None:
         try:
             with open(filepath, 'r') as file:
@@ -114,6 +118,145 @@ def find_imports(filepath, repo_path, tree=None):
                 "module": module_name,
                 "entities": import_entities
             })
+    return imports
+
+
+# -------------------- Solidity support helpers --------------------
+def _get_solidity_parser():
+    lang = ts_get_language('solidity')
+    parser = TSParser(language=lang)
+
+    return parser
+
+
+def analyze_solidity_file(filepath):
+    """Parse a Solidity file and return class/function-like nodes.
+
+    Returns a list of dict entries similar to Python's analyze_file:
+    {
+      'name': 'Contract' or 'Contract.func',
+      'type': NODE_TYPE_CLASS or NODE_TYPE_FUNCTION,
+      'code': snippet,
+      'start_line': int,
+      'end_line': int,
+    }
+    """
+    with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
+        source = f.read()
+
+    parser = _get_solidity_parser()
+    tree = parser.parse(bytes(source, 'utf-8'))
+    root = tree.root_node
+
+    results = []
+    stack = []  # contract/interface/library nesting for qualified names
+
+    # Types we consider as "class" for the graph
+    class_types = {
+        'contract_definition',
+        'interface_definition',
+        'library_definition',
+    }
+
+    def node_text(n):
+        return source[n.start_byte:n.end_byte]
+
+    def add_node(name_stack, n, ntype):
+        name = '.'.join(name_stack)
+        results.append({
+            'name': name,
+            'type': ntype,
+            'code': node_text(n),
+            'start_line': n.start_point[0] + 1,
+            'end_line': n.end_point[0] + 1,
+        })
+
+    def walk(n):
+        if n.type in class_types:
+            # child identifier
+            ident = None
+            for ch in n.children:
+                if ch.type == 'identifier':
+                    ident = node_text(ch).strip()
+                    break
+            if ident:
+                stack.append(ident)
+                add_node(stack, n, NODE_TYPE_CLASS)
+
+                # Traverse children to find functions/constructors
+                for ch in n.children:
+                    if ch.type in ('function_definition', 'constructor_definition'):
+                        # function name may be identifier child; constructors often lack identifier
+                        func_name = None
+                        for sub in ch.children:
+                            if sub.type == 'function_definition_header':
+                                # Newer grammars wrap header; try to find identifier inside
+                                for sub2 in sub.children:
+                                    if sub2.type == 'identifier':
+                                        func_name = node_text(sub2).strip()
+                                        break
+                            if func_name:
+                                break
+                            if sub.type == 'identifier':
+                                func_name = node_text(sub).strip()
+                                break
+                        if not func_name:
+                            # fallback for constructors/fallback/receive
+                            func_name = 'constructor'
+                        stack.append(func_name)
+                        add_node(stack, ch, NODE_TYPE_FUNCTION)
+                        stack.pop()
+
+                # recurse deeper for nested definitions if any
+                for ch in n.children:
+                    walk(ch)
+                stack.pop()
+                return  # already traversed children
+
+        for ch in n.children:
+            walk(ch)
+
+    walk(root)
+    return results
+
+
+def find_imports_solidity(filepath, repo_path):
+    """Find Solidity imports using tree-sitter; return list of imported file paths (relative to repo)."""
+    with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
+        source = f.read()
+    parser = _get_solidity_parser()
+    tree = parser.parse(bytes(source, 'utf-8'))
+    root = tree.root_node
+
+    imports = []
+    cur_dir = os.path.dirname(filepath)
+
+    def node_text(n):
+        return source[n.start_byte:n.end_byte]
+
+    def walk(n):
+        if n.type == 'import_directive':
+            # Look for string literal child as the path
+            path = None
+            for ch in n.children:
+                # grammars often use string_literal or path for the import target
+                if ch.type in ('string_literal', 'path', 'import_path'):
+                    text = node_text(ch).strip()
+                    if text.startswith(('"', "'")) and text.endswith(('"', "'")):
+                        text = text[1:-1]
+                    path = text
+                    break
+            if path:
+                # Resolve relative paths only; skip package-style imports
+                if path.startswith('.'):
+                    abs_p = os.path.normpath(os.path.join(cur_dir, path))
+                    if os.path.exists(abs_p):
+                        rel_p = os.path.relpath(abs_p, repo_path)
+                        imports.append(rel_p)
+        for ch in n.children:
+            walk(ch)
+
+    walk(root)
     return imports
 
 
@@ -305,7 +448,7 @@ def build_graph(repo_path, fuzzy_search=True, global_import=False):
                 parent_dirname = '/'
             graph.add_edge(parent_dirname, dirname, type=EDGE_TYPE_CONTAINS)
 
-        # in reverse step, remove directories that do not contain .py file
+        # in reverse step, remove directories that do not contain code file
         while len(dir_stack) > 0 and not dirname.startswith(dir_stack[-1]):
             if not dir_include_stack[-1]:
                 # print('remove', dir_stack[-1])
@@ -316,20 +459,20 @@ def build_graph(repo_path, fuzzy_search=True, global_import=False):
             dir_stack.append(dirname)
             dir_include_stack.append(False)
 
-        dir_has_py = False
+        dir_has_code = False
         for file in files:
+            file_path = os.path.join(root, file)
+            if os.path.islink(file_path):
+                continue
+
             if file.endswith('.py'):
-                dir_has_py = True
+                dir_has_code = True
 
                 # add file nodes
                 try:
-                    file_path = os.path.join(root, file)
                     filename = os.path.relpath(file_path, repo_path)
-                    if os.path.islink(file_path):
-                        continue
-                    else:
-                        with open(file_path, 'r') as f:
-                            file_content = f.read()
+                    with open(file_path, 'r') as f:
+                        file_content = f.read()
 
                     graph.add_node(filename, type=NODE_TYPE_FILE, code=file_content)
                     file_nodes[filename] = file_path
@@ -357,8 +500,41 @@ def build_graph(repo_path, fuzzy_search=True, global_import=False):
                         full_parent_name = f'{filename}:{parent_name}'
                         graph.add_edge(full_parent_name, full_name, type=EDGE_TYPE_CONTAINS)
 
+            elif file.endswith('.sol'):
+                dir_has_code = True
+                try:
+                    filename = os.path.relpath(file_path, repo_path)
+                    with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
+                        file_content = f.read()
+
+                    graph.add_node(filename, type=NODE_TYPE_FILE, code=file_content)
+                    file_nodes[filename] = file_path
+
+                    nodes = analyze_solidity_file(file_path)
+                except Exception:
+                    # Skip files that cannot parse with tree-sitter
+                    continue
+
+                # add class/function nodes
+                for node in nodes:
+                    full_name = f'{filename}:{node["name"]}'
+                    graph.add_node(full_name, type=node['type'], code=node['code'],
+                                   start_line=node['start_line'], end_line=node['end_line'])
+
+                # add contains edges
+                graph.add_edge(dirname, filename, type=EDGE_TYPE_CONTAINS)
+                for node in nodes:
+                    full_name = f'{filename}:{node["name"]}'
+                    name_list = node['name'].split('.')
+                    if len(name_list) == 1:
+                        graph.add_edge(filename, full_name, type=EDGE_TYPE_CONTAINS)
+                    else:
+                        parent_name = '.'.join(name_list[:-1])
+                        full_parent_name = f'{filename}:{parent_name}'
+                        graph.add_edge(full_parent_name, full_name, type=EDGE_TYPE_CONTAINS)
+
         # keep all parent directories
-        if dir_has_py:
+        if dir_has_code:
             for i in range(len(dir_include_stack)):
                 dir_include_stack[i] = True
 
@@ -369,13 +545,23 @@ def build_graph(repo_path, fuzzy_search=True, global_import=False):
         dir_stack.pop()
         dir_include_stack.pop()
 
-    ## add imports edges (file -> class/function)
+    ## add imports edges (file -> class/function or file -> file)
     for filename, filepath in file_nodes.items():
-        try:
-            imports = find_imports(filepath, repo_path)
-        except SyntaxError:
-            continue
-        add_imports(filename, imports, graph, repo_path)
+        if filename.endswith('.py'):
+            try:
+                imports = find_imports(filepath, repo_path)
+            except SyntaxError:
+                continue
+            add_imports(filename, imports, graph, repo_path)
+        elif filename.endswith('.sol'):
+            try:
+                simports = find_imports_solidity(filepath, repo_path)
+            except Exception:
+                continue
+            for imp_rel_path in simports:
+                # only add edge if the imported file exists as a node
+                if graph.has_node(imp_rel_path):
+                    graph.add_edge(filename, imp_rel_path, type=EDGE_TYPE_IMPORTS, alias=None)
 
     global_name_dict = defaultdict(list)
     if global_import:
@@ -383,7 +569,7 @@ def build_graph(repo_path, fuzzy_search=True, global_import=False):
             node_name = node.split(':')[-1].split('.')[-1]
             global_name_dict[node_name].append(node)
 
-    ## add edges start from class/function
+    ## add edges start from class/function (Python only for now)
     for node, attributes in graph.nodes(data=True):
         if attributes.get('type') not in [NODE_TYPE_CLASS, NODE_TYPE_FUNCTION]:
             continue
