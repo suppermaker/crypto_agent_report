@@ -23,6 +23,8 @@ class RouterState(BaseModel):
     moderation_categories: tuple[str, ...] | None = None
     moderation_details: str | None = None
     moderation_message: str | None = None
+    moderation_blocked_last_turn: bool = False
+    moderation_block_count: int = 0
 
 
 capability_router_prompt_template = ChatPromptTemplate.from_messages(
