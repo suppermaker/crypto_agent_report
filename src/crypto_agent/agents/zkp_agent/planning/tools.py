@@ -154,178 +154,47 @@ def recall(keywords: str):
 
 
 @tool
-def transfer_to_coding_agent(state: Annotated[dict, InjectedState], config: RunnableConfig) -> Command[Literal["coding_agent"]]:
+def transfer_to_coding_agent(state: Annotated[dict, InjectedState]) -> Command[
+    Literal["coding_agent"]]:
     """Transfer to coding_agent."""
     INDEX_PATH = os.environ.get("INDEX_PATH")
-    
-    # config 是一个字典，可能为空 {}
-    # 正常情况：当调用时传递了配置，config = {'configurable': {'repo_name': 'xxx'}}
-    # 空配置情况：当调用时没有传递配置，config = {}
-    configurable = config.get("configurable", {}) if config else {}
-    repo_name = configurable.get("repo_name", "pysnark")
-    
-    INDEX_PATH = os.environ.get("INDEX_PATH")
-    
-    # 修正：实际的索引路径结构
+    repo_name = "pysnark"
     os.environ['GRAPH_INDEX_DIR'] = f'{INDEX_PATH}/index/graph_index_v2.3'
     os.environ['BM25_INDEX_DIR'] = f'{INDEX_PATH}/index/BM25_index'
 
-    # 使用环境变量 REPO_PATH 构建仓库路径
-    repo_base_path = os.getenv("REPO_PATH", "workspace/repo")
-    
-    # 如果是相对路径，需要从项目根目录计算
-    if not os.path.isabs(repo_base_path):
-        # 获取项目根目录（从当前文件向上6级）
-        current_file = os.path.abspath(__file__)
-        # __file__ -> tools.py -> planning -> zkp_agent -> agents -> crypto_agent -> src -> 项目根
-        project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(current_file))))))
-        repo_base_path = os.path.join(project_root, repo_base_path)
-    
-    # 使用 repo_name 而不是硬编码 "pysnark"
-    local_repo_path = os.path.join(repo_base_path, repo_name)
-    
-    # 检查仓库是否存在
-    if not os.path.exists(local_repo_path):
-        return f"❌ 错误：本地仓库不存在: {local_repo_path}\n请先运行 scripts/repo_clone.sh 克隆仓库，或检查 REPO_PATH 环境变量设置。"
-    
-    # 从对话历史中提取完整的需求上下文
-    # 不仅包括原始用户问题，还包括需求确认对话中的所有细节
-    conversation_context = []
-    user_messages = []
-    assistant_messages = []
-    
+    # 收集完整的需求信息（包括多轮对话）
+    conversation_history = []
     for msg in state["messages"]:
-        # 收集用户消息
-        if hasattr(msg, 'type') and msg.type == 'human':
-            user_messages.append(msg.content)
-        elif isinstance(msg, dict) and msg.get('role') == 'user':
-            user_messages.append(msg.get('content', ''))
+        # LangChain消息对象使用type属性而不是role
+        msg_type = msg.type if hasattr(msg, 'type') else 'unknown'
+        content = msg.content if hasattr(msg, 'content') else str(msg)
         
-        # 收集助手消息（包含需求确认）
-        elif hasattr(msg, 'type') and msg.type == 'ai':
-            assistant_messages.append(msg.content)
-        elif isinstance(msg, dict) and msg.get('role') == 'assistant':
-            assistant_messages.append(msg.get('content', ''))
+        # 只收集用户和助手的对话，过滤系统消息
+        # LangChain的type值: 'human', 'ai', 'system', 'tool'等
+        if msg_type in ['human', 'ai']:
+            conversation_history.append(f"{msg_type}: {content}")
     
-    # 构建完整的需求描述
-    # 1. 原始用户问题
-    original_question = user_messages[0] if user_messages else "请实现零知识证明任务"
-    
-    # 2. 从对话中提取需求确认的细节
-    requirements_summary = ""
-    for i, msg in enumerate(assistant_messages):
-        # 查找包含需求确认的消息（通常包含"功能"、"证明系统"、"公开输入"等关键词）
-        if isinstance(msg, str) and any(keyword in msg for keyword in ["功能：", "证明系统：", "公开输入：", "私密输入：", "• 功能", "• 证明系统"]):
-            requirements_summary = msg
-            # 如果有后续的用户补充，也加入
-            if i + 1 < len(user_messages):
-                requirements_summary += f"\n\n用户补充：\n{user_messages[i + 1]}"
-            break
-    
-    # 3. 构建完整的问题描述
-    if requirements_summary:
-        # 提取需求摘要中的关键信息（避免传递过长的对话）
-        user_question = f"""原始需求：
-{original_question}
+    # 将完整对话历史合并为需求说明
+    full_problem_statement = "\n\n".join(conversation_history)
 
-经过需求确认后的详细要求：
-{requirements_summary}
-"""
-    else:
-        # 如果没有找到需求确认，使用原始问题
-        user_question = original_question
-    
-    # 确保 user_question 是字符串（可能是列表格式的内容）
-    if isinstance(user_question, list):
-        # 如果是列表，提取文本内容并合并
-        text_parts = []
-        for item in user_question:
-            if isinstance(item, dict) and 'text' in item:
-                text_parts.append(item['text'])
-            elif isinstance(item, str):
-                text_parts.append(item)
-            else:
-                text_parts.append(str(item))
-        user_question = ' '.join(text_parts) if text_parts else "请实现零知识证明任务"
-    elif not isinstance(user_question, str):
-        user_question = str(user_question) if user_question else "请实现零知识证明任务"
-    
     custom_instance = {
         'instance_id': repo_name,
-        'repo': local_repo_path,  # 使用完整的本地路径，这样不会被当作 GitHub URL
+        'repo': repo_name,
         'base_commit': 'main',
-        'problem_statement': user_question,
-        'patch': '',
+        'problem_statement': full_problem_statement,  # 使用完整对话历史
+        'patch': ''
     }
 
-    print(f"正在初始化本地仓库上下文: {local_repo_path}")
-    print(f"使用图索引: {INDEX_PATH}/index/graph_index_v2.3/{repo_name}.pkl")
-    
-    # 检查图索引是否存在（修正路径）
-    graph_index_file = f'{INDEX_PATH}/index/graph_index_v2.3/{repo_name}.pkl'
-    if not os.path.exists(graph_index_file):
-        return f"""❌ 错误：仓库 {repo_name} 的图索引不存在。
-
-请先运行以下命令建立索引：
-```bash
-cd /home/baichui/ml/CryptoAgent
-source .env
-python src/crypto_agent/toolkits/code_search/dependency_graph/batch_build_graph.py \\
-    --repo_path {repo_base_path} \\
-    --index_dir {INDEX_PATH} \\
-    --num_processes 4
-
-python src/crypto_agent/toolkits/code_search/repo_index/build_bm25_index.py \\
-    --repo_path {repo_base_path} \\
-    --index_dir {INDEX_PATH} \\
-    --num_processes 4
-```
-
-或者运行快捷脚本：
-```bash
-bash scripts/build_index.sh
-```
-"""
-    
+    print(f"正在初始化仓库上下文: {repo_name}")
     set_current_issue(instance_data=custom_instance)
-
-    # 基于用户问题判断语言偏好
-    is_chinese = bool(re.search(r"[\u4e00-\u9fff]", user_question or ""))
-    
-    # 构建简洁的任务说明（不包含长篇系统提示词）
-    task_content = get_task_instruction(custom_instance, include_pr=True, include_hint=False)
-    
-    # 只提取问题描述部分，不包含详细的步骤说明
-    # 因为详细步骤已经在 coding_agent 的 prompt 中定义了
-    problem_statement = custom_instance['problem_statement']
-    
-    # 构建简洁的用户消息（只包含任务描述）
-    user_message = f"""
-## 用户需求
-{problem_statement}
-
-## 代码库信息
-- 代码库：{repo_name}
-- 路径：{local_repo_path}
-
-请按照系统提示中的步骤完成这个零知识证明编程任务。
-""" if is_chinese else f"""
-## User Requirements
-{problem_statement}
-
-## Repository Information
-- Repository: {repo_name}
-- Path: {local_repo_path}
-
-Please complete this zero-knowledge proof programming task following the system instructions.
-"""
 
     messages = [
         {
             "role": "user",
-            "content": user_message.strip(),
-        },
+            "content": get_task_instruction(custom_instance, include_pr=True, include_hint=True),
+        }
     ]
+
     return Command(
         goto="coding_agent",
         update={"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *messages]},

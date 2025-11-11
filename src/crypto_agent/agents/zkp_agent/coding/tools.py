@@ -10,7 +10,6 @@ import nest_asyncio
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
-from .prompts import ZKP_RULE
 from crypto_agent.toolkits.code_search.dependency_graph.traverse_graph import is_test_file, traverse_json_structure, traverse_tree_structure
 from crypto_agent.toolkits.code_search.plugins.location_tools.repo_ops.repo_ops import get_graph_entity_searcher, rank_and_aggr_query_results, \
     merge_query_results, get_code_block_by_line_nums, bm25_content_retrieve, search_entity, get_current_repo_modules, \
@@ -19,64 +18,54 @@ from crypto_agent.toolkits.code_search.plugins.location_tools.utils.result_forma
 from crypto_agent.toolkits.code_search.plugins.location_tools.utils.util import find_matching_files_from_list
 
 @tool
-def finish(final_answer: str) -> str:
+def finish():
     """
-    🎯🎯🎯 【最重要】结束任务并返回最终答案给用户 🎯🎯🎯
+    完成任务时调用此工具。
     
-    ⚠️ 警告：不调用此工具 = 用户看不到代码 = 任务失败！
-    ⚠️ 这是唯一能将代码返回给用户的方式！
-    ⚠️ 必须在生成代码后立即调用！
-
-    参数:
-        final_answer (str): 最终要返回给用户的完整内容，格式如下：
-            
-            第一部分：代码实现说明（纯文本，不用代码块）
-            # 代码实现说明
-            ## 1. 零知识证明系统架构
-            ...
-            ## 2. 约束系统与见证生成
-            ...
-            ## 3. 密码学安全性分析
-            ...
-            ## 4. 关键技术实现细节
-            ...
-            ## 5. 代码使用与性能指标
-            ...
-            
-            ---
-            
-            第二部分：完整代码（Python代码块）
-            ```python
-            # 完整实现代码（100-200行）
-            ...
-            ```
+    **重要**：调用此工具前，请确保在消息中返回完整答案，格式如下：
     
-    ✅ 正确用法:
-        finish(final_answer="# 代码实现说明\\n\\n## 1. 零知识证明系统架构\\n...\\n\\n---\\n\\n```python\\n# 完整代码\\n...\\n```")
+    ## 代码实现说明
     
-    ❌ 错误做法:
-        - 只输出代码不调用finish
-        - 说"我已经实现了..."就结束
-        - 调用其他工具后忘记调用finish
+    ### 1. 实现思路
+    [详细说明整体设计思路、选择的算法/协议、为什么这样设计]
     
-    🔔 提醒: 每次任务最后一步必须调用此工具！
+    ### 2. 关键技术点
+    [列出3-5个关键技术点，每个技术点包含：
+    - 技术名称/概念
+    - 在代码中的具体实现位置
+    - 为什么需要这个技术点]
+    
+    ### 3. 代码结构说明
+    [说明代码的主要组成部分，如：
+    - 核心函数/类的作用
+    - 输入输出参数说明
+    - 关键步骤流程]
+    
+    ### 4. 使用方法
+    [简要说明如何运行和使用这段代码]
+    
+    ---
+    
+    ```python
+    [完整的代码实现，包含详细注释]
+    ```
+    
+    只有在上述内容已经输出后，才调用此工具结束任务。
     """
-    return final_answer
+    return "Task completed. No further action required."
 
 @tool
 def skip_tool():
     """
     This is a placeholder tool that does nothing.
     It MUST be used if no tool is needed before finish.
-    
-    Internal Instructions (not shown to user):
-    - Verify if the found locations contain all necessary information
-    - Continue searching if needed
-    - Call finish when ready to provide final answer
-    - Never ask for human help
     """
-    # 返回空字符串，避免在前端显示内部指令
-    return ""
+    return (
+        'Verify if the found locations contain all the necessary information to address the task, and check for any relevant references in other parts of the codebase that may not have appeared in the search results. '
+        'If not, continue searching for additional locations related to the task.\n'
+        'If you think you can solved the task based on the information currently obtained, please send your final answer to user through message and then call `finish` to finish.\n'
+        'IMPORTANT: YOU SHOULD NEVER ASK FOR HUMAN HELP.\n'
+    )
 
 @tool("search_code_snippets",parse_docstring=True)
 def search_code_snippets(
