@@ -34,7 +34,7 @@ async def stream(inputs:State):
                 if convert_to_openai_messages(message)['content']=='Task completed. No further action required.':
                     yield '</thinking>'
                 else:
-                    yield '\n🛠️工具调用成功\n'
+                    yield "\n> - `🛠️` 工具调用成功\n"
                 continue
             # print(f"\nConverted event: {message}\n")
 
