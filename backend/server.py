@@ -11,8 +11,6 @@ from langgraph.graph import add_messages
 
 load_dotenv()
 
-from crypto_agent.graph import graph  # noqa: E402
-
 app = FastAPI(
     title="API for openwebui-pipelines",
     description="API for openwebui-pipelines",
