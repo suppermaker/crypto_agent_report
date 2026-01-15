@@ -1,17 +1,15 @@
-[tool.setuptools]
-package-dir = { "" = "src" }
-
-[tool.setuptools.packages.find]
-where = ["src"]
-include = ["*"]
-
-
-
 [project]
-name = "cryptoagent"
-version = "0.1.0"
-description = "Add your description here"
-requires-python = ">=3.12,<3.13"
+name = "crypto-agents"
+version = "2.0.0"
+description = "基于LangGraph的密码学多智能体系统"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { file = "LICENSE" }
+authors = [
+    { name = "XidianNSSLab", email = "nss@xidian.edu.cn" }
+]
+
+# === 核心依赖 (通用) ===
 dependencies = [
     "accelerate>=1.9.0",
     "datasets>=3.1.0",
@@ -75,22 +73,69 @@ dependencies = [
     "tree-sitter-languages>=1.10.2",
     "tree-sitter-language-pack == 0.9.0",
     "wheel>=0.44.0",
+    "deepagents>=0.3.5",
+    "pymilvus[milvus-lite]>=2.6.6",
 ]
 
-[dependency-groups]
-dev = [
-    "pytest>=8.4.2",
+[tool.uv]
+package = false
+
+# === Workspace 定义 ===
+[tool.uv.workspace]
+members = [
+    "packages/core",
+    "packages/agents/mpc_agent",
+    "packages/agents/xxx_agent",
+    "packages/backends/webui"
 ]
 
 [tool.uv.sources]
+crypto-agents-core = { workspace = true }
+crypto-agent-mpc = { workspace = true }
+crypto-agent-xxx = { workspace = true }
+crypto-agents-webui = { workspace = true }
+# PyTorch 配置 (Linux下优先使用 CUDA 12.8)
 torch = [
-  { index = "pytorch-cu128", marker = "sys_platform == 'linux'" },
+    { index = "pytorch-cu128", marker = "sys_platform == 'linux'" },
 ]
 torchvision = [
-  { index = "pytorch-cu128", marker = "sys_platform == 'linux'" },
+    { index = "pytorch-cu128", marker = "sys_platform == 'linux'" },
 ]
 
+[project.optional-dependencies]
+core = ["crypto-agents-core"]
+mpc = ["crypto-agents-core", "crypto-agent-mpc"]
+xxx = ["crypto-agents-core", "crypto-agent-xxx"]
+webui = ["crypto-agents-core", "crypto-agents-webui"]
+
+standard = [
+    "crypto-agents-core",
+    "crypto-agent-mpc"
+]
+all = [
+    "crypto-agents-core",
+    "crypto-agent-mpc",
+    "crypto-agent-xxx",
+    "crypto-agents-webui"
+]
+
+#[project.scripts]
+#crypto-agent = "crypto_agents.cli:main"
+#crypto-webui = "crypto_agents.webui:main"
+#mpc-agent = "crypto_agents.mpc:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = []
+
 [[tool.uv.index]]
-name="pytorch-cu128"
+name = "pytorch-cu128"
 url = "https://download.pytorch.org/whl/cu128"
 explicit = true
+
+# === 工具配置 ===
+[tool.hatch.metadata]
+allow-direct-references = true

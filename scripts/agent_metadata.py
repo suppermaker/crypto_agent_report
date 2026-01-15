@@ -23,11 +23,11 @@ def _load_agent_metadata(agent_name: str) -> dict[str, object]:
     src_root = _configure_sys_path()
 
     # Deferred import so sys.path adjustments are in effect.
-    from crypto_agent.router.sub_agent_registry import SubAgentRegistry
+    from crypto_agent_core import SubAgentRegistry
 
     candidate_paths = (
         # src_root / "agents" / agent_name / "graph.py",
-        src_root / "crypto_agent" / "agents" / agent_name / "graph.py",
+        src_root / "crypto_agent_core" / "agents" / agent_name / "graph.py",
     )
 
     target_path = next((path for path in candidate_paths if path.exists()), None)
@@ -63,7 +63,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Display metadata for a specific agent."
     )
-    parser.add_argument("agent_name", help="Agent name (directory name under src/crypto_agent/agents)")
+    parser.add_argument("agent_name", help="Agent name (directory name under src/crypto_agent_core/agents)")
     args = parser.parse_args()
 
     try:

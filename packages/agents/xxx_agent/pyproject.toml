@@ -1,0 +1,28 @@
+[project]
+name = "crypto-agent-xxx"
+version = "0.1.0"
+description = "XXX密码学智能体"
+readme = "README.md"
+requires-python = ">=3.11"
+
+dependencies = [
+    # 依赖核心框架
+    "crypto-agents-core",
+]
+
+[tool.uv.sources]
+crypto-agents-core = { workspace = true }
+
+# 根据xxx_agent的具体功能添加依赖
+# xxx = ["specific-library>=1.0.0"]
+
+# 入口点
+[project.entry-points."crypto_agents.agents"]
+xxx_agent = "xxx_agent.agent:XXXAgent"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/crypto_agent_xxx"]
