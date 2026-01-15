@@ -1,13 +1,15 @@
 from deepagents import CompiledSubAgent
 from langchain.agents import create_agent
-from langchain_core.tools import tool
+from langchain.agents.middleware import ModelRequest, dynamic_prompt
 
 from crypto_agent_core.infra.llm.completion.qwen import qwen3_max
-from langgraph.types import Command
 
 from crypto_agent_core.runtime.registry.agent_registry import agent_description_mapping
 
-prompt = f"""你需要在候选领域智能体中挑选最贴切的一个目标，以处理系统的当前需求。
+
+@dynamic_prompt
+def get_targets_prompts(request: ModelRequest) -> str:
+    return f"""你需要在候选领域智能体中挑选最贴切的一个目标，以处理系统的当前需求。
 
 工作目标：
 - 理解近期对话历史中用户的意图及涉及的密码学子领域或业务主题。
@@ -37,8 +39,6 @@ domain_agent_selector = CompiledSubAgent(
     runnable=create_agent(
         model=qwen3_max,
         tools=[],
-        system_prompt=prompt,
+        middleware=[get_targets_prompts]
     )
 )
-
-

@@ -10,12 +10,11 @@ import json
 
 from dotenv import load_dotenv
 from langchain_core.messages import convert_to_openai_messages, message_chunk_to_message, ToolMessage
-
-from crypto_agent_core.agent import agent  # 你的LangGraph Agent
-from crypto_agent_core.runtime.registry import agent_registry
+# 你的LangGraph Agent
+from crypto_agent_core import agent
 from crypto_agent_mpc import MPCAgent
 
-agent_registry.init()
+agent_instance = agent.init()
 
 load_dotenv()
 
@@ -89,18 +88,20 @@ class State(TypedDict):
     chat_id: str
     messages: Annotated[list, add_messages]
 
+
 @app.post("/openwebui-pipelines/api/stream")
-async def stream(inputs:State):
+async def stream(inputs: State):
     async def event_stream():
         # try:
         print(inputs['chat_id'])
         # print(f"\nReceived inputs: {inputs}\n")
-        async for event in agent.astream(input=inputs, stream_mode="messages", subgraphs=True, config={"recursion_limit": 60,"thread_id": inputs["chat_id"]}):
+        async for event in agent_instance.astream(input=inputs, stream_mode="messages", subgraphs=True,
+                                         config={"recursion_limit": 60, "thread_id": inputs["chat_id"]}):
             # print(f"\nReceived event: {event}\n")
             # get first element of tuple
             message = message_chunk_to_message(event[1][0])
             if isinstance(message, ToolMessage):
-                if convert_to_openai_messages(message)['content']=='Task completed. No further action required.':
+                if convert_to_openai_messages(message)['content'] == 'Task completed. No further action required.':
                     yield '</thinking>'
                 else:
                     yield "\n> - `🛠️` 工具调用成功\n"
@@ -112,7 +113,6 @@ async def stream(inputs:State):
         #     print(f"An error occurred: {e}")
 
     return StreamingResponse(event_stream(), media_type="application/json")
-
 
 
 @app.post("/v1/chat/completions")
@@ -160,14 +160,13 @@ async def chat_completions(request: ChatCompletionRequest):
             """SSE流生成器"""
             subagent_tool_calls = set()  # 跟踪 subagent 的 tool_call_id
 
-            async for event in agent.astream(
+            async for event in agent_instance.astream(
                     input=agent_input,
                     stream_mode="messages",
                     subgraphs=True,
                     config={"recursion_limit": 50}
             ):
                 message = message_chunk_to_message(event[1][0])
-
 
                 if isinstance(message, ToolMessage) and message.name == "write_todos":
                     content = f"\n\n---\n{convert_todo_to_markdown(convert_to_openai_messages(message)['content'])}\n---\n\n"
