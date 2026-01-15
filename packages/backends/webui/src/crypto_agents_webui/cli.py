@@ -53,7 +53,7 @@ def webui(host, port):
         import uvicorn
         uvicorn.run(app, host=host, port=port)
     except ImportError:
-        click.echo("WebUI未安装，请运行: pip install crypto-agents[webui]")
+        click.echo("WebUI后端未安装")
     except Exception as e:
         click.echo(f"启动WebUI时出错: {e}")
 
