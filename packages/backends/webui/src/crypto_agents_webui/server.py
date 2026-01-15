@@ -12,6 +12,10 @@ from dotenv import load_dotenv
 from langchain_core.messages import convert_to_openai_messages, message_chunk_to_message, ToolMessage
 
 from crypto_agent_core.agent import agent  # 你的LangGraph Agent
+from crypto_agent_core.runtime.registry import agent_registry
+from crypto_agent_mpc import MPCAgent
+
+agent_registry.init()
 
 load_dotenv()
 
@@ -82,16 +86,16 @@ def convert_todo_to_markdown(todo_string):
 
 
 class State(TypedDict):
-    id: str
+    chat_id: str
     messages: Annotated[list, add_messages]
 
 @app.post("/openwebui-pipelines/api/stream")
 async def stream(inputs:State):
     async def event_stream():
         # try:
-        print(inputs['id'])
+        print(inputs['chat_id'])
         # print(f"\nReceived inputs: {inputs}\n")
-        async for event in agent.astream(input=inputs, stream_mode="messages", subgraphs=True, config={"recursion_limit": 60}):
+        async for event in agent.astream(input=inputs, stream_mode="messages", subgraphs=True, config={"recursion_limit": 60,"thread_id": inputs["chat_id"]}):
             # print(f"\nReceived event: {event}\n")
             # get first element of tuple
             message = message_chunk_to_message(event[1][0])

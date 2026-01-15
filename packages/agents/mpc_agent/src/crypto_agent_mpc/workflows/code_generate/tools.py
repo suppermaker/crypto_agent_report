@@ -1,4 +1,5 @@
 import os
+from os.path import abspath
 from typing import Annotated, Literal
 
 import torch
@@ -19,7 +20,7 @@ from crypto_agent_core.capabilities.code_search.plugins.location_tools.repo_ops.
 # ----------------- 初始化设置 -----------------
 os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com/'
 
-MILVUS_URI = './src/crypto_agent_core/agents/crypto_agent_mpc/workflows/code_generate/RAG/milvus_0.6b.db'
+MILVUS_URI = 'packages/agents/mpc_agent/src/crypto_agent_mpc/workflows/code_generate/RAG/milvus_0.6b.db'
 COLLECTION_NAME = "markdown_collection"
 vector_db = Milvus(
     embedding_function=qwen3_embedding_0___6b.model,

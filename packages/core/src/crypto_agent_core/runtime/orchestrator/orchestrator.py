@@ -22,12 +22,3 @@ orchestrator = create_deep_agent(
     system_prompt=system_prompt,
     subagents=[domain_agent_selector],
 )
-
-
-# if __name__ == "__main__":
-#     result = orchestrator.invoke({
-#         "messages": [
-#             {"role": "user", "content": "你能分析DPF的原理吗？先使用write_todos规划任务"}
-#         ]
-#     })
-#     print(result["messages"][-1].content)

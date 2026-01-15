@@ -7,18 +7,8 @@ class BaseCapability(ABC):
     所有 Capability 的基类。
     例如：CodeSearchCapability, WebResearchCapability
     """
-
-    @property
-    @abstractmethod
-    def name(self) -> str:
-        """能力的名称，用于注册和日志"""
-        pass
-
-    @property
-    @abstractmethod
-    def description(self) -> str:
-        """能力的描述，LLM 可能会根据这个描述来选择是否启用该能力"""
-        pass
+    name: str
+    description: str
 
     @abstractmethod
     def get_tools(self) -> List[Any]:
