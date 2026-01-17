@@ -73,8 +73,9 @@ dependencies = [
     "tree-sitter-languages>=1.10.2",
     "tree-sitter-language-pack == 0.9.0",
     "wheel>=0.44.0",
-    "deepagents>=0.3.5",
+    "deepagents>=0.3.6",
     "pymilvus[milvus-lite]>=2.6.6",
+    "daytona>=0.130.0",
 ]
 
 [tool.uv]

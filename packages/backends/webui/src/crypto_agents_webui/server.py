@@ -1,20 +1,20 @@
 import ast
 import re
-from typing import List, Dict, TypedDict, Annotated
+from typing import List, Dict
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 import uvicorn
-from langgraph.graph import add_messages
+
 from pydantic import BaseModel
 import json
 
 from dotenv import load_dotenv
 from langchain_core.messages import convert_to_openai_messages, message_chunk_to_message, ToolMessage
-# 你的LangGraph Agent
+
 from crypto_agent_core import agent
 from crypto_agent_mpc import MPCAgent
 
-agent_instance = agent.init()
+agent.init()
 
 load_dotenv()
 
@@ -32,6 +32,7 @@ class ChatCompletionRequest(BaseModel):
     stream: bool = False
     temperature: float = 0.7
     max_tokens: int = 2000
+    chat_id: str = None
 
 
 app = FastAPI(
@@ -84,40 +85,10 @@ def convert_todo_to_markdown(todo_string):
         return f"解析错误: {e}"
 
 
-class State(TypedDict):
-    chat_id: str
-    messages: Annotated[list, add_messages]
-
-
-@app.post("/openwebui-pipelines/api/stream")
-async def stream(inputs: State):
-    async def event_stream():
-        # try:
-        print(inputs['chat_id'])
-        # print(f"\nReceived inputs: {inputs}\n")
-        async for event in agent_instance.astream(input=inputs, stream_mode="messages", subgraphs=True,
-                                         config={"recursion_limit": 60, "thread_id": inputs["chat_id"]}):
-            # print(f"\nReceived event: {event}\n")
-            # get first element of tuple
-            message = message_chunk_to_message(event[1][0])
-            if isinstance(message, ToolMessage):
-                if convert_to_openai_messages(message)['content'] == 'Task completed. No further action required.':
-                    yield '</thinking>'
-                else:
-                    yield "\n> - `🛠️` 工具调用成功\n"
-                continue
-            # print(f"\nConverted event: {message}\n")
-
-            yield convert_to_openai_messages(message)['content']
-        # except Exception as e:
-        #     print(f"An error occurred: {e}")
-
-    return StreamingResponse(event_stream(), media_type="application/json")
-
-
 @app.post("/v1/chat/completions")
 async def chat_completions(request: ChatCompletionRequest):
     """OpenAI兼容的聊天补全接口"""
+    agent_instance = agent.create_main_agent(request.chat_id)
 
     # 准备Agent输入
     agent_input = {
@@ -125,37 +96,6 @@ async def chat_completions(request: ChatCompletionRequest):
     }
 
     if request.stream:
-        # async def stream_generator():
-        #     """SSE流生成器"""
-        #     # try:
-        #     async for event in agent.astream(
-        #             input=agent_input,
-        #             stream_mode="messages",
-        #             subgraphs=True,
-        #             config={"recursion_limit": 50}
-        #     ):
-        #         message = message_chunk_to_message(event[1][0])
-        #
-        #         # # 跳过工具消息（或者根据需求处理）
-        #         if isinstance(message, ToolMessage) and message.name == "write_todos":
-        #             content = f"\n\n---\n{convert_todo_to_markdown(convert_to_openai_messages(message)['content'])}\n---\n\n"
-        #         else:
-        #             content = convert_to_openai_messages(message)['content']
-        #         print(content, end='')
-        #         # OpenAI SSE格式
-        #         data = {
-        #             "id": "chatcmpl-" + str(hash(str(event))),
-        #             "object": "chat.completion.chunk",
-        #             "created": 1677652288,
-        #             "model": request.model,
-        #             "choices": [{
-        #                 "index": 0,
-        #                 "delta": {"content": content},
-        #                 "finish_reason": None
-        #             }]
-        #         }
-        #
-        #         yield f"data: {json.dumps(data)}\n\n"
         async def stream_generator():
             """SSE流生成器"""
             subagent_tool_calls = set()  # 跟踪 subagent 的 tool_call_id
@@ -164,7 +104,7 @@ async def chat_completions(request: ChatCompletionRequest):
                     input=agent_input,
                     stream_mode="messages",
                     subgraphs=True,
-                    config={"recursion_limit": 50}
+                    config={"recursion_limit": 50, "thread_id": request.chat_id}
             ):
                 message = message_chunk_to_message(event[1][0])
 
@@ -202,22 +142,6 @@ async def chat_completions(request: ChatCompletionRequest):
 
             yield "data: [DONE]\n\n"
 
-            #     # 发送结束标志
-            #     yield "data: [DONE]\n\n"
-            #
-            # except Exception as e:
-            #     print(f"Stream error: {e}")
-            #     error_data = {
-            #         "error": {"message": str(e)},
-            #         "choices": [{
-            #             "index": 0,
-            #             "delta": {"content": f"错误: {str(e)}"},
-            #             "finish_reason": "error"
-            #         }]
-            #     }
-            #     yield f"data: {json.dumps(error_data)}\n\n"
-            #     yield "data: [DONE]\n\n"
-
         return StreamingResponse(
             stream_generator(),
             media_type="text/event-stream",
@@ -231,11 +155,11 @@ async def chat_completions(request: ChatCompletionRequest):
         # 非流式响应
         try:
             full_response = ""
-            async for event in agent.astream(
+            async for event in agent_instance.astream(
                     input=agent_input,
                     stream_mode="messages",
                     subgraphs=True,
-                    config={"recursion_limit": 50}
+                    config={"recursion_limit": 50, "thread_id": request.chat_id}
             ):
                 message = message_chunk_to_message(event[1][0])
                 if not isinstance(message, ToolMessage):

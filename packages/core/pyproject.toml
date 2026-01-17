@@ -6,6 +6,9 @@ readme = "README.md"
 
 dependencies = [
     # TODO 拆依赖
+    "arxiv",
+    "daytona>=0.130.0",
+    "langgraph-checkpoint-postgres>=3.0.3",
 ]
 
 

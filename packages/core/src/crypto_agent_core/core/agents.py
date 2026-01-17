@@ -1,7 +1,10 @@
 from abc import ABC, abstractmethod
-from typing import Dict, Any, Optional
+from typing import Dict, Any
 
+from deepagents.backends import BackendProtocol
 from langchain_core.runnables import Runnable
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.graph.state import CompiledStateGraph
 
 
 class DomainAgent(ABC):
@@ -10,5 +13,15 @@ class DomainAgent(ABC):
     """
     name: str
     description: str
-    capabilities: Dict[str, Any]  # 定义该 Agent 可用的能力/工具
-    runnable: Runnable  # 定义该 Agent 的可执行计算图
+    capabilities: Dict[str, Any]
+
+    def __init__(self, checkpointer: BaseCheckpointSaver = None, backend: BackendProtocol = None):
+        self.runnable: Runnable = self.build_graph(checkpointer, backend)
+
+    @abstractmethod
+    def build_graph(
+            self,
+            checkpointer: BaseCheckpointSaver = None,
+            backend: BackendProtocol = None
+    ) -> CompiledStateGraph:
+        pass
