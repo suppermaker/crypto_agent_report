@@ -12,11 +12,13 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "crypto-agent-backend",
+    "crypto-agent-code-search",
+    "crypto-agent-core",
+    "crypto-agent-infra",
     "crypto-agent-mpc",
     "crypto-agent-xxx",
     "crypto-agents",
-    "crypto-agents-core",
-    "crypto-agents-webui",
 ]
 
 [[package]]
@@ -586,26 +588,94 @@ wheels = [
 ]
 
 [[package]]
-name = "crypto-agent-mpc"
+name = "crypto-agent-backend"
 version = "0.1.0"
-source = { editable = "packages/agents/mpc_agent" }
+source = { editable = "apps/backend" }
 dependencies = [
-    { name = "crypto-agents-core" },
+    { name = "crypto-agent-core" },
+    { name = "fastapi" },
+    { name = "fastapi-cors" },
+    { name = "uvicorn", extra = ["standard"] },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "crypto-agents-core", editable = "packages/core" }]
+requires-dist = [
+    { name = "crypto-agent-core", editable = "packages/core" },
+    { name = "fastapi", specifier = ">=0.104.0" },
+    { name = "fastapi-cors" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.24.0" },
+]
+
+[[package]]
+name = "crypto-agent-code-search"
+version = "0.1.0"
+source = { editable = "packages/capabilities/code_search" }
+dependencies = [
+    { name = "crypto-agent-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "crypto-agent-core", editable = "packages/core" }]
+
+[[package]]
+name = "crypto-agent-core"
+version = "0.1.0"
+source = { editable = "packages/core" }
+dependencies = [
+    { name = "arxiv" },
+    { name = "daytona" },
+    { name = "langgraph-checkpoint-postgres" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "arxiv" },
+    { name = "daytona", specifier = ">=0.130.0" },
+    { name = "langgraph-checkpoint-postgres", specifier = ">=3.0.3" },
+]
+
+[[package]]
+name = "crypto-agent-infra"
+version = "0.1.0"
+source = { editable = "packages/infra" }
+dependencies = [
+    { name = "daytona" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "daytona", specifier = ">=0.130.0" }]
+
+[[package]]
+name = "crypto-agent-mpc"
+version = "0.1.0"
+source = { editable = "packages/domain/mpc" }
+dependencies = [
+    { name = "crypto-agent-code-search" },
+    { name = "crypto-agent-core" },
+    { name = "crypto-agent-infra" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "crypto-agent-code-search", editable = "packages/capabilities/code_search" },
+    { name = "crypto-agent-core", editable = "packages/core" },
+    { name = "crypto-agent-infra", editable = "packages/infra" },
+]
 
 [[package]]
 name = "crypto-agent-xxx"
 version = "0.1.0"
-source = { editable = "packages/agents/xxx_agent" }
+source = { editable = "packages/domain/xxx" }
 dependencies = [
-    { name = "crypto-agents-core" },
+    { name = "crypto-agent-core" },
+    { name = "crypto-agent-infra" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "crypto-agents-core", editable = "packages/core" }]
+requires-dist = [
+    { name = "crypto-agent-core", editable = "packages/core" },
+    { name = "crypto-agent-infra", editable = "packages/infra" },
+]
 
 [[package]]
 name = "crypto-agents"
@@ -681,48 +751,20 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-all = [
-    { name = "crypto-agent-mpc" },
-    { name = "crypto-agent-xxx" },
-    { name = "crypto-agents-core" },
-    { name = "crypto-agents-webui" },
-]
-core = [
-    { name = "crypto-agents-core" },
-]
-mpc = [
-    { name = "crypto-agent-mpc" },
-    { name = "crypto-agents-core" },
-]
 standard = [
+    { name = "crypto-agent-backend" },
+    { name = "crypto-agent-core" },
+    { name = "crypto-agent-infra" },
     { name = "crypto-agent-mpc" },
-    { name = "crypto-agents-core" },
-]
-webui = [
-    { name = "crypto-agents-core" },
-    { name = "crypto-agents-webui" },
-]
-xxx = [
-    { name = "crypto-agent-xxx" },
-    { name = "crypto-agents-core" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "accelerate", specifier = ">=1.9.0" },
-    { name = "crypto-agent-mpc", marker = "extra == 'all'", editable = "packages/agents/mpc_agent" },
-    { name = "crypto-agent-mpc", marker = "extra == 'mpc'", editable = "packages/agents/mpc_agent" },
-    { name = "crypto-agent-mpc", marker = "extra == 'standard'", editable = "packages/agents/mpc_agent" },
-    { name = "crypto-agent-xxx", marker = "extra == 'all'", editable = "packages/agents/xxx_agent" },
-    { name = "crypto-agent-xxx", marker = "extra == 'xxx'", editable = "packages/agents/xxx_agent" },
-    { name = "crypto-agents-core", marker = "extra == 'all'", editable = "packages/core" },
-    { name = "crypto-agents-core", marker = "extra == 'core'", editable = "packages/core" },
-    { name = "crypto-agents-core", marker = "extra == 'mpc'", editable = "packages/core" },
-    { name = "crypto-agents-core", marker = "extra == 'standard'", editable = "packages/core" },
-    { name = "crypto-agents-core", marker = "extra == 'webui'", editable = "packages/core" },
-    { name = "crypto-agents-core", marker = "extra == 'xxx'", editable = "packages/core" },
-    { name = "crypto-agents-webui", marker = "extra == 'all'", editable = "packages/backends/webui" },
-    { name = "crypto-agents-webui", marker = "extra == 'webui'", editable = "packages/backends/webui" },
+    { name = "crypto-agent-backend", marker = "extra == 'standard'", editable = "apps/backend" },
+    { name = "crypto-agent-core", marker = "extra == 'standard'", editable = "packages/core" },
+    { name = "crypto-agent-infra", marker = "extra == 'standard'", editable = "packages/infra" },
+    { name = "crypto-agent-mpc", marker = "extra == 'standard'", editable = "packages/domain/mpc" },
     { name = "datasets", specifier = ">=3.1.0" },
     { name = "daytona", specifier = ">=0.130.0" },
     { name = "deepagents", specifier = ">=0.3.6" },
@@ -789,47 +831,7 @@ requires-dist = [
     { name = "tree-sitter-languages", specifier = ">=1.10.2" },
     { name = "wheel", specifier = ">=0.44.0" },
 ]
-provides-extras = ["core", "mpc", "xxx", "webui", "standard", "all"]
-
-[[package]]
-name = "crypto-agents-core"
-version = "0.1.0"
-source = { editable = "packages/core" }
-dependencies = [
-    { name = "arxiv" },
-    { name = "daytona" },
-    { name = "langgraph-checkpoint-postgres" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "arxiv" },
-    { name = "daytona", specifier = ">=0.130.0" },
-    { name = "langgraph-checkpoint-postgres", specifier = ">=3.0.3" },
-]
-
-[[package]]
-name = "crypto-agents-webui"
-version = "0.1.0"
-source = { editable = "packages/backends/webui" }
-dependencies = [
-    { name = "crypto-agent-mpc" },
-    { name = "crypto-agent-xxx" },
-    { name = "crypto-agents-core" },
-    { name = "fastapi" },
-    { name = "fastapi-cors" },
-    { name = "uvicorn", extra = ["standard"] },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "crypto-agent-mpc", editable = "packages/agents/mpc_agent" },
-    { name = "crypto-agent-xxx", editable = "packages/agents/xxx_agent" },
-    { name = "crypto-agents-core", editable = "packages/core" },
-    { name = "fastapi", specifier = ">=0.104.0" },
-    { name = "fastapi-cors" },
-    { name = "uvicorn", extras = ["standard"], specifier = ">=0.24.0" },
-]
+provides-extras = ["standard"]
 
 [[package]]
 name = "cryptography"

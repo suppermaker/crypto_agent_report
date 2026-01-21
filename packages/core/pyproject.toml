@@ -1,5 +1,5 @@
 [project]
-name = "crypto-agents-core"
+name = "crypto-agent-core"
 version = "0.1.0"
 description = "密码学智能体核心框架"
 readme = "README.md"
@@ -11,20 +11,9 @@ dependencies = [
     "langgraph-checkpoint-postgres>=3.0.3",
 ]
 
-
-## 入口点 - 插件系统
-#[project.entry-points."crypto_agents.core.capabilities"]
-#code_search = "crypto_agent_core.capabilities.code_search:CodeSearchCapability"
-#web_search = "crypto_agent_core.capabilities.web_search:WebSearchCapability"
-#
-#[project.entry-points."crypto_agents.core.llm_providers"]
-#openai = "crypto_agent_core.infra.llm.completion.chatgpt:OpenAIProvider"
-#claude = "crypto_agent_core.infra.llm.completion.claude:ClaudeProvider"
-#qwen = "crypto_agent_core.infra.llm.completion.qwen:QwenProvider"
-
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/crypto_agent"]
+packages = ["src/crypto_agent_core"]

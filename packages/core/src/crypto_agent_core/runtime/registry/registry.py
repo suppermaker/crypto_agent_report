@@ -1,0 +1,24 @@
+from importlib.metadata import entry_points
+
+agent_description_mapping: dict[str, str] = {}
+
+from collections import UserDict
+
+
+class PluginRegistry(UserDict):
+    def __init__(self, group: str):
+        super().__init__()
+        eps = entry_points().select(group=group)
+        for ep in eps:
+            plugin_class = ep.load()
+            self.data[ep.name] = plugin_class
+
+
+agent_registry = PluginRegistry("crypto_agent.domain")
+
+print("Registered Agents:", agent_registry)
+
+for name, domain_agent in agent_registry.items():
+    agent_description_mapping[name] = domain_agent.description
+
+print("Agent Descriptions:", agent_description_mapping)

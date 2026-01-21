@@ -1,0 +1,32 @@
+[project]
+name = "crypto-agent-backend"
+version = "0.1.0"
+description = "密码学智能体Web界面后端"
+readme = "README.md"
+requires-python = ">=3.11"
+
+dependencies = [
+    # Web框架
+    "fastapi>=0.104.0",
+    "uvicorn[standard]>=0.24.0",
+
+    # 依赖核心框架
+    "crypto-agent-core",
+
+    # CORS
+    "fastapi-cors",
+]
+
+[tool.uv.sources]
+crypto-agent-core = { workspace = true }
+
+# 入口点
+[project.scripts]
+backend-start = "crypto_agent_backend.server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/crypto_agent_backend"]

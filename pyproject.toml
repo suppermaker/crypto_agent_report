@@ -85,16 +85,26 @@ package = false
 [tool.uv.workspace]
 members = [
     "packages/core",
-    "packages/agents/mpc_agent",
-    "packages/agents/xxx_agent",
-    "packages/backends/webui"
+    "packages/infra",
+    "packages/domain/*",
+    "packages/capabilities/*",
+    "apps/backend"
+]
+
+exclude = [
+    "**/__pycache__",     # 排除所有 __pycache__ 目录
+    "**/*.egg-info",      # 排除构建产物
+    "**/build",           # 排除构建目录
+    "**/dist",            # 排除分发目录
+    "**/.pytest_cache",   # 排除测试缓存
 ]
 
 [tool.uv.sources]
-crypto-agents-core = { workspace = true }
+crypto-agent-core = { workspace = true }
+crypto-agent-infra = { workspace = true }
 crypto-agent-mpc = { workspace = true }
 crypto-agent-xxx = { workspace = true }
-crypto-agents-webui = { workspace = true }
+crypto-agent-backend = { workspace = true }
 # PyTorch 配置 (Linux下优先使用 CUDA 12.8)
 torch = [
     { index = "pytorch-cu128", marker = "sys_platform == 'linux'" },
@@ -104,20 +114,12 @@ torchvision = [
 ]
 
 [project.optional-dependencies]
-core = ["crypto-agents-core"]
-mpc = ["crypto-agents-core", "crypto-agent-mpc"]
-xxx = ["crypto-agents-core", "crypto-agent-xxx"]
-webui = ["crypto-agents-core", "crypto-agents-webui"]
 
 standard = [
-    "crypto-agents-core",
-    "crypto-agent-mpc"
-]
-all = [
-    "crypto-agents-core",
+    "crypto-agent-core",
+    "crypto-agent-infra",
     "crypto-agent-mpc",
-    "crypto-agent-xxx",
-    "crypto-agents-webui"
+    "crypto-agent-backend"
 ]
 
 #[project.scripts]
