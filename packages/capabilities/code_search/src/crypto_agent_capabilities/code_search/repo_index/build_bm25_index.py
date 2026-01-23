@@ -10,8 +10,8 @@ import torch.multiprocessing as mp
 from datasets import load_dataset
 
 # from dependency_graph.build_graph import build_graph, VERSION
-from crypto_agent_core.capabilities.code_search.plugins.location_tools.repo_ops.setup_repo import setup_repo
-from crypto_agent_core.capabilities.code_search.plugins.location_tools.retriever.bm25_retriever import (
+from crypto_agent_capabilities.code_search.plugins.location_tools.repo_ops.setup_repo import setup_repo
+from crypto_agent_capabilities.code_search.plugins.location_tools.retriever.bm25_retriever import (
     build_code_retriever_from_repo as build_code_retriever
 )
 

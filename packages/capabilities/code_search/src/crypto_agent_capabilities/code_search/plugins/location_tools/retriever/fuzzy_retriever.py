@@ -5,13 +5,13 @@ from typing import Optional
 import networkx as nx
 from rapidfuzz import process, fuzz
 
-from crypto_agent_core.capabilities.code_search.dependency_graph.build_graph import (
+from crypto_agent_capabilities.code_search.dependency_graph.build_graph import (
     VALID_NODE_TYPES,
     NODE_TYPE_FILE,
     NODE_TYPE_CLASS,
     NODE_TYPE_FUNCTION,
 )
-from crypto_agent_core.capabilities.code_search.dependency_graph.traverse_graph import is_test_file
+from crypto_agent_capabilities.code_search.dependency_graph.traverse_graph import is_test_file
 
 
 def fuzzy_retrieve_from_graph_nodes(

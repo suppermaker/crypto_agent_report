@@ -7,7 +7,7 @@ from pydantic import (
 )
 
 # from openhands.repo_index.codeblocks import CodeBlock, CodeBlockType
-from crypto_agent_core.capabilities.code_search.repo_index.codeblocks.codeblocks import (
+from crypto_agent_capabilities.code_search.repo_index.codeblocks.codeblocks import (
     BlockSpan,
     CodeBlock,
     CodeBlockType,

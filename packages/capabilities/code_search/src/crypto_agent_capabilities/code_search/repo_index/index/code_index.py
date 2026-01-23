@@ -23,34 +23,34 @@ from llama_index.core.vector_stores.types import (
 from llama_index.embeddings.azure_openai import AzureOpenAIEmbedding
 from rapidfuzz import fuzz
 
-from crypto_agent_core.capabilities.code_search.repo_index.codeblocks.codeblocks import (
+from crypto_agent_capabilities.code_search.repo_index.codeblocks.codeblocks import (
     CodeBlock,
     CodeBlockType,
 )
-from crypto_agent_core.capabilities.code_search.repo_index.index.embed_model import (
+from crypto_agent_capabilities.code_search.repo_index.index.embed_model import (
     get_embed_model,
 )
-from crypto_agent_core.capabilities.code_search.repo_index.index.epic_split import (
+from crypto_agent_capabilities.code_search.repo_index.index.epic_split import (
     EpicSplitter,
 )
-from crypto_agent_core.capabilities.code_search.repo_index.index.settings import (
+from crypto_agent_capabilities.code_search.repo_index.index.settings import (
     IndexSettings,
 )
-from crypto_agent_core.capabilities.code_search.repo_index.index.simple_faiss import (
+from crypto_agent_capabilities.code_search.repo_index.index.simple_faiss import (
     SimpleFaissVectorStore,
 )
-from crypto_agent_core.capabilities.code_search.repo_index.index.types import (
+from crypto_agent_capabilities.code_search.repo_index.index.types import (
     CodeSnippet,
     SearchCodeHit,
     SearchCodeResponse,
 )
-from crypto_agent_core.capabilities.code_search.repo_index.repository import (
+from crypto_agent_capabilities.code_search.repo_index.repository import (
     FileRepository,
 )
-from crypto_agent_core.capabilities.code_search.repo_index.types_def import (
+from crypto_agent_capabilities.code_search.repo_index.types_def import (
     FileWithSpans,
 )
-from crypto_agent_core.capabilities.code_search.repo_index.utils.tokenizer import (
+from crypto_agent_capabilities.code_search.repo_index.utils.tokenizer import (
     count_tokens,
 )
 

@@ -4,7 +4,7 @@ from typing import Optional
 
 from datasets import load_dataset
 
-from crypto_agent_core.capabilities.code_search.repo_index.utils.repo import setup_github_repo
+from crypto_agent_capabilities.code_search.repo_index.utils.repo import setup_github_repo
 
 
 def load_instances(

@@ -1,5 +1,5 @@
-from crypto_agent_core.capabilities.code_search.plugins.location_tools.repo_ops import repo_ops
-from crypto_agent_core.capabilities.code_search.plugins.location_tools.utils.dependency import import_functions
+from crypto_agent_capabilities.code_search.plugins.location_tools.repo_ops import repo_ops
+from crypto_agent_capabilities.code_search.plugins.location_tools.utils.dependency import import_functions
 
 import_functions(
     module=repo_ops, function_names=repo_ops.__all__, target_globals=globals()

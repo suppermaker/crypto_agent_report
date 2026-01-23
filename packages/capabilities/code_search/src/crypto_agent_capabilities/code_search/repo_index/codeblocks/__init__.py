@@ -1,8 +1,8 @@
 # from typing import Optional
 
 # # from repo_index.codeblocks.parser.java import JavaParser
-# from crypto_agent_core.capabilities.code_search.repo_index.codeblocks.parser.parser import CodeParser
-# from crypto_agent_core.capabilities.code_search.repo_index.codeblocks.parser.python import PythonParser
+# from crypto_agent_capabilities.code_search.repo_index.codeblocks.parser.parser import CodeParser
+# from crypto_agent_capabilities.code_search.repo_index.codeblocks.parser.python import PythonParser
 
 
 # def supports_codeblocks(path: str):
@@ -18,8 +18,8 @@
 #         return None
 from typing import Optional
 
-from crypto_agent_core.capabilities.code_search.repo_index.codeblocks.parser.parser import CodeParser
-from crypto_agent_core.capabilities.code_search.repo_index.codeblocks.parser.create import create_parser, is_supported
+from crypto_agent_capabilities.code_search.repo_index.codeblocks.parser.parser import CodeParser
+from crypto_agent_capabilities.code_search.repo_index.codeblocks.parser.create import create_parser, is_supported
 
 
 def supports_codeblocks(path: str):

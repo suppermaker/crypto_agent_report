@@ -9,7 +9,7 @@ import networkx as nx
 from llama_index.core import get_tokenizer
 from tree_sitter import Language, Node, Parser
 
-from crypto_agent_core.capabilities.code_search.repo_index.codeblocks.codeblocks import (
+from crypto_agent_capabilities.code_search.repo_index.codeblocks.codeblocks import (
     BlockSpan,
     CodeBlock,
     CodeBlockType,
@@ -20,8 +20,8 @@ from crypto_agent_core.capabilities.code_search.repo_index.codeblocks.codeblocks
     RelationshipType,
     SpanType,
 )
-from crypto_agent_core.capabilities.code_search.repo_index.codeblocks.module import Module
-from crypto_agent_core.capabilities.code_search.repo_index.codeblocks.parser.comment import get_comment_symbol
+from crypto_agent_capabilities.code_search.repo_index.codeblocks.module import Module
+from crypto_agent_capabilities.code_search.repo_index.codeblocks.parser.comment import get_comment_symbol
 
 warnings.simplefilter('ignore', FutureWarning)
 

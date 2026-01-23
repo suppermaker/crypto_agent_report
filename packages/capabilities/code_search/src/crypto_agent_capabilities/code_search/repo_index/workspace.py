@@ -1,16 +1,16 @@
 import logging
 from typing import Optional
 
-from crypto_agent_core.capabilities.code_search.repo_index.file_context import (
+from crypto_agent_capabilities.code_search.repo_index.file_context import (
     FileContext,
 )
-from crypto_agent_core.capabilities.code_search.repo_index.index.code_index import (
+from crypto_agent_capabilities.code_search.repo_index.index.code_index import (
     CodeIndex,
 )
-from crypto_agent_core.capabilities.code_search.repo_index.repository import (
+from crypto_agent_capabilities.code_search.repo_index.repository import (
     FileRepository,
 )
-from crypto_agent_core.capabilities.code_search.repo_index.types_def import (
+from crypto_agent_capabilities.code_search.repo_index.types_def import (
     FileWithSpans,
 )
 

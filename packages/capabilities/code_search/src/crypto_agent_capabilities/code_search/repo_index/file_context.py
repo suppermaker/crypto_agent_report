@@ -4,7 +4,7 @@ from typing import Dict, List, Optional, Set
 
 from pydantic import BaseModel
 
-from crypto_agent_core.capabilities.code_search.repo_index.codeblocks.codeblocks import (
+from crypto_agent_capabilities.code_search.repo_index.codeblocks.codeblocks import (
     BlockSpan,
     CodeBlock,
     CodeBlockType,
@@ -12,11 +12,11 @@ from crypto_agent_core.capabilities.code_search.repo_index.codeblocks.codeblocks
     SpanMarker,
     SpanType,
 )
-from crypto_agent_core.capabilities.code_search.repo_index.repository import (
+from crypto_agent_capabilities.code_search.repo_index.repository import (
     CodeFile,
     FileRepository,
 )
-from crypto_agent_core.capabilities.code_search.repo_index.types_def import (
+from crypto_agent_capabilities.code_search.repo_index.types_def import (
     FileWithSpans,
 )
 

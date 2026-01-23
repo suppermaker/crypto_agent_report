@@ -1,10 +1,10 @@
 import logging
 
-from crypto_agent_core.capabilities.code_search.repo_index.codeblocks.codeblocks import (
+from crypto_agent_capabilities.code_search.repo_index.codeblocks.codeblocks import (
     CodeBlock,
     CodeBlockType,
 )
-from crypto_agent_core.capabilities.code_search.repo_index.codeblocks.parser.parser import (
+from crypto_agent_capabilities.code_search.repo_index.codeblocks.parser.parser import (
     CodeParser,
 )
 

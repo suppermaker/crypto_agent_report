@@ -2,14 +2,14 @@ import logging
 
 from tree_sitter_language_pack import get_language
 
-from crypto_agent_core.capabilities.code_search.repo_index.codeblocks.codeblocks import (
+from crypto_agent_capabilities.code_search.repo_index.codeblocks.codeblocks import (
     CodeBlock,
     CodeBlockType,
     ReferenceScope,
     RelationshipType,
     ValidationError,
 )
-from crypto_agent_core.capabilities.code_search.repo_index.codeblocks.parser.parser import (
+from crypto_agent_capabilities.code_search.repo_index.codeblocks.parser.parser import (
     CodeParser,
     NodeMatch,
     commented_out_keywords,

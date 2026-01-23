@@ -5,10 +5,10 @@ from typing import List, Optional, Set
 from pydantic import BaseModel, Field, root_validator, validator
 from typing_extensions import deprecated
 
-from crypto_agent_core.capabilities.code_search.repo_index.codeblocks.parser.comment import (
+from crypto_agent_capabilities.code_search.repo_index.codeblocks.parser.comment import (
     get_comment_symbol,
 )
-from crypto_agent_core.capabilities.code_search.repo_index.utils.colors import (
+from crypto_agent_capabilities.code_search.repo_index.utils.colors import (
     Colors,
 )
 
