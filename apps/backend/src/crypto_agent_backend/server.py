@@ -2,6 +2,7 @@ from typing import List, Dict
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 import uvicorn
+from langgraph.types import Command
 
 from pydantic import BaseModel
 import json
@@ -19,6 +20,9 @@ class ChatCompletionMessage(BaseModel):
     content: str
     name: str = None
 
+class ChatCompletionMetadata(BaseModel):
+    chat_id: str = None
+    user_id: str = None
 
 class ChatCompletionRequest(BaseModel):
     model: str = "langgraph-agent"
@@ -26,8 +30,8 @@ class ChatCompletionRequest(BaseModel):
     stream: bool = False
     temperature: float = 0.7
     max_tokens: int = 2000
-    chat_id: str = None
-    user_id: str = None
+    metadata: ChatCompletionMetadata = None
+
 
 
 app = FastAPI(
@@ -48,14 +52,17 @@ def convert_to_agent_messages(openai_messages: List[ChatCompletionMessage]) -> L
 @app.post("/v1/chat/completions")
 async def chat_completions(request: ChatCompletionRequest):
     """OpenAI兼容的聊天补全接口"""
-    request.chat_id = "test1234"  # TODO 等前端改对
-    agent_instance = agent.create_main_agent(request.chat_id)
+    chat_id = request.metadata.chat_id
+    agent_instance = agent.create_main_agent()
 
-    # 准备Agent输入
-    agent_input = {
-        "messages": convert_to_agent_messages(request.messages),
-        "internal_messages": convert_to_agent_messages(request.messages)
-    }
+    prev_state=agent_instance.get_state({"configurable": {"thread_id": chat_id}})
+
+    if prev_state.interrupts:
+        agent_input = Command(resume=convert_to_agent_messages(request.messages)[-1]["content"])
+    else:
+        agent_input = {
+            "messages": convert_to_agent_messages(request.messages),
+        }
 
     if request.stream:
         async def stream_generator():
@@ -64,7 +71,7 @@ async def chat_completions(request: ChatCompletionRequest):
 
             async for event in agent_instance.astream_events(
                     input=agent_input,
-                    config={"recursion_limit": 50, "configurable": {"thread_id": request.chat_id}}
+                    config={"recursion_limit": 50, "configurable": {"thread_id": chat_id}}
             ):
                 content = ""
 
@@ -84,9 +91,9 @@ async def chat_completions(request: ChatCompletionRequest):
                                 if tc_chunk.get('name') == 'task':
                                     subagent_tool_calls.add(tc_chunk.get('id'))
 
-                    if "public_stream" in event.get("tags"):
-                        if not thinking_flag:
-                            content = chunk.content
+                    # if "public_stream" in event.get("tags"):
+                    if not thinking_flag:
+                        content = chunk.content
 
                 # 处理工具返回 (on_tool_end)
                 elif event["event"] == "on_tool_end":
