@@ -11,7 +11,7 @@ class CodeSnippet:
     content: Optional[str] = None
     distance: float = 0.0
     tokens: Optional[int] = None
-    language: str = 'python'
+    language: str = "python"
     span_ids: Optional[List[str]] = None
     start_line: Optional[int] = None
     end_line: Optional[int] = None
@@ -20,21 +20,21 @@ class CodeSnippet:
 
 
 class SpanHit(BaseModel):
-    span_id: str = Field(description='The span id of the relevant code in the file')
+    span_id: str = Field(description="The span id of the relevant code in the file")
     rank: int = Field(
         default=0,
-        description='The rank of relevance of the span in the file. 0 is highest.',
+        description="The rank of relevance of the span in the file. 0 is highest.",
     )
-    tokens: int = Field(default=0, description='The number of tokens in the span.')
+    tokens: int = Field(default=0, description="The number of tokens in the span.")
 
 
 class SearchCodeHit(BaseModel):
     file_path: str = Field(
-        description='The file path where the relevant code is found.'
+        description="The file path where the relevant code is found."
     )
     spans: List[SpanHit] = Field(
         default_factory=list,
-        description='The spans of the relevant code in the file',
+        description="The spans of the relevant code in the file",
     )
 
     @property
@@ -55,10 +55,10 @@ class SearchCodeHit(BaseModel):
 
 class SearchCodeResponse(BaseModel):
     message: Optional[str] = Field(
-        default=None, description='A message to return to the user.'
+        default=None, description="A message to return to the user."
     )
 
     hits: List[SearchCodeHit] = Field(
         default_factory=list,
-        description='Search results.',
+        description="Search results.",
     )

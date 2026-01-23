@@ -10,11 +10,21 @@ from llama_index.core.node_parser.node_utils import logger
 from llama_index.core.schema import BaseNode, TextNode
 from llama_index.core.utils import get_tokenizer, get_tqdm_iterable
 
-from crypto_agent_capabilities.code_search.repo_index.codeblocks.codeblocks import CodeBlock, CodeBlockType, PathTree
-from crypto_agent_capabilities.code_search.repo_index.codeblocks import get_parser_by_path
-from crypto_agent_capabilities.code_search.repo_index.codeblocks.parser.create import create_parser
+from crypto_agent_capabilities.code_search.repo_index.codeblocks.codeblocks import (
+    CodeBlock,
+    CodeBlockType,
+    PathTree,
+)
+from crypto_agent_capabilities.code_search.repo_index.codeblocks import (
+    get_parser_by_path,
+)
+from crypto_agent_capabilities.code_search.repo_index.codeblocks.parser.create import (
+    create_parser,
+)
 from crypto_agent_capabilities.code_search.repo_index.index.code_node import CodeNode
-from crypto_agent_capabilities.code_search.repo_index.index.settings import CommentStrategy
+from crypto_agent_capabilities.code_search.repo_index.index.settings import (
+    CommentStrategy,
+)
 
 CodeBlockChunk = list[CodeBlock]
 
@@ -156,9 +166,8 @@ class EpicSplitter(NodeParser):
 
                 # Derive parser from file extension when possible; otherwise
                 # fall back to the splitter's configured language.
-                parser = (
-                    get_parser_by_path(file_path)
-                    or create_parser(language=self.language, index_callback=self.index_callback)
+                parser = get_parser_by_path(file_path) or create_parser(
+                    language=self.language, index_callback=self.index_callback
                 )
                 codeblock = parser.parse(content, file_path=file_path)
 

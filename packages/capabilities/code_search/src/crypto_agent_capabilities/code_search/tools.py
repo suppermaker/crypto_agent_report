@@ -5,21 +5,36 @@ from typing import List
 
 from langchain_core.tools import tool
 
-from crypto_agent_capabilities.code_search.dependency_graph.traverse_graph import is_test_file, traverse_json_structure, \
-    traverse_tree_structure
-from crypto_agent_capabilities.code_search.plugins.location_tools.repo_ops.repo_ops import get_graph_entity_searcher, \
-    rank_and_aggr_query_results, \
-    merge_query_results, get_code_block_by_line_nums, bm25_content_retrieve, search_entity, get_current_repo_modules, \
-    _validate_graph_explorer_inputs, get_graph
-from crypto_agent_capabilities.code_search.plugins.location_tools.utils.result_format import QueryInfo, QueryResult
-from crypto_agent_capabilities.code_search.plugins.location_tools.utils.util import find_matching_files_from_list
+from crypto_agent_capabilities.code_search.dependency_graph.traverse_graph import (
+    is_test_file,
+    traverse_json_structure,
+    traverse_tree_structure,
+)
+from crypto_agent_capabilities.code_search.plugins.location_tools.repo_ops.repo_ops import (
+    get_graph_entity_searcher,
+    rank_and_aggr_query_results,
+    merge_query_results,
+    get_code_block_by_line_nums,
+    bm25_content_retrieve,
+    search_entity,
+    get_current_repo_modules,
+    _validate_graph_explorer_inputs,
+    get_graph,
+)
+from crypto_agent_capabilities.code_search.plugins.location_tools.utils.result_format import (
+    QueryInfo,
+    QueryResult,
+)
+from crypto_agent_capabilities.code_search.plugins.location_tools.utils.util import (
+    find_matching_files_from_list,
+)
 
 
-@tool("search_code_snippets",parse_docstring=True)
+@tool("search_code_snippets", parse_docstring=True)
 def search_code_snippets(
-        search_terms: List[str] = None,
-        line_nums: List[int] = None,
-        file_path_or_pattern: str = "**/*.py",
+    search_terms: List[str] = None,
+    line_nums: List[int] = None,
+    file_path_or_pattern: str = "**/*.py",
 ) -> str:
     """
     Searches the codebase to retrieve relevant code snippets based on given queries(terms or line numbers).
@@ -66,12 +81,14 @@ def search_code_snippets(
     """
 
     files, _, _ = get_current_repo_modules()
-    all_file_paths = [file['name'] for file in files]
+    all_file_paths = [file["name"] for file in files]
 
     result = ""
     # exclude_files = find_matching_files_from_list(all_file_paths, "**/test*/**")
     if file_path_or_pattern:
-        include_files = find_matching_files_from_list(all_file_paths, file_path_or_pattern)
+        include_files = find_matching_files_from_list(
+            all_file_paths, file_path_or_pattern
+        )
         if not include_files:
             include_files = all_file_paths
             result += f"No files found for file pattern '{file_path_or_pattern}'. Will search all files.\n...\n"
@@ -86,17 +103,18 @@ def search_code_snippets(
         filter_terms = []
         for term in search_terms:
             if is_test_file(term):
-                result += f'No results for test files: `{term}`. Please do not search for any test files.\n\n'
+                result += f"No results for test files: `{term}`. Please do not search for any test files.\n\n"
             else:
                 filter_terms.append(term)
 
         joint_terms = deepcopy(filter_terms)
         if len(filter_terms) > 1:
-            filter_terms.append(' '.join(filter_terms))
+            filter_terms.append(" ".join(filter_terms))
 
         for i, term in enumerate(filter_terms):
-            term = term.strip().strip('.')
-            if not term: continue
+            term = term.strip().strip(".")
+            if not term:
+                continue
 
             query_info = QueryInfo(term=term)
             query_info_list.append(query_info)
@@ -104,19 +122,23 @@ def search_code_snippets(
             cur_query_results = []
 
             # search entity
-            query_results, continue_search = search_entity(query_info=query_info, include_files=include_files)
+            query_results, continue_search = search_entity(
+                query_info=query_info, include_files=include_files
+            )
             cur_query_results.extend(query_results)
 
             # search content
             if continue_search:
-                query_results = bm25_content_retrieve(query_info=query_info, include_files=include_files)
+                query_results = bm25_content_retrieve(
+                    query_info=query_info, include_files=include_files
+                )
                 cur_query_results.extend(query_results)
 
             elif i != (len(filter_terms) - 1):
-                joint_terms[i] = ''
-                filter_terms[-1] = ' '.join([t for t in joint_terms if t.strip()])
+                joint_terms[i] = ""
+                filter_terms[-1] = " ".join([t for t in joint_terms if t.strip()])
                 if filter_terms[-1] in filter_terms[:-1]:
-                    filter_terms[-1] = ''
+                    filter_terms[-1] = ""
 
             all_query_results.extend(cur_query_results)
 
@@ -124,52 +146,56 @@ def search_code_snippets(
         if isinstance(line_nums, int):
             line_nums = [line_nums]
         file_path = file_path_or_pattern
-        term = file_path + ':line ' + ', '.join([str(line) for line in line_nums])
+        term = file_path + ":line " + ", ".join([str(line) for line in line_nums])
         # result += f"Search `line(s) {line_nums}` in file `{file_path}` ...\n"
-        query_info = QueryInfo(term=term, line_nums=line_nums, file_path_or_pattern=file_path)
+        query_info = QueryInfo(
+            term=term, line_nums=line_nums, file_path_or_pattern=file_path
+        )
 
         # Search for codes based on file name and line number
         query_results = get_code_block_by_line_nums(query_info)
         all_query_results.extend(query_results)
 
     merged_results = merge_query_results(all_query_results)
-    ranked_query_to_results = rank_and_aggr_query_results(merged_results, query_info_list)
+    ranked_query_to_results = rank_and_aggr_query_results(
+        merged_results, query_info_list
+    )
 
     # format output
     # format_mode: 'complete', 'preview', 'code_snippet', 'fold': 4
     searcher = get_graph_entity_searcher()
 
     for query_infos, format_to_results in ranked_query_to_results.items():
-        term_desc = ', '.join([f'"{query.term}"' for query in query_infos])
-        result += f'##Searching for term {term_desc}...\n'
-        result += f'### Search Result:\n'
-        cur_result = ''
+        term_desc = ", ".join([f'"{query.term}"' for query in query_infos])
+        result += f"##Searching for term {term_desc}...\n"
+        result += "### Search Result:\n"
+        cur_result = ""
         for format_mode, query_results in format_to_results.items():
-            if format_mode == 'fold':
-                cur_retrieve_src = ''
+            if format_mode == "fold":
+                cur_retrieve_src = ""
                 for qr in query_results:
                     if not cur_retrieve_src:
                         cur_retrieve_src = qr.retrieve_src
 
                     if cur_retrieve_src != qr.retrieve_src:
-                        cur_result += "Source: " + cur_retrieve_src + '\n\n'
+                        cur_result += "Source: " + cur_retrieve_src + "\n\n"
                         cur_retrieve_src = qr.retrieve_src
 
                     cur_result += qr.format_output(searcher)
 
-                cur_result += "Source: " + cur_retrieve_src + '\n'
+                cur_result += "Source: " + cur_retrieve_src + "\n"
                 if len(query_results) > 1:
-                    cur_result += 'Hint: Use more detailed query to get the full content of some if needed.\n'
+                    cur_result += "Hint: Use more detailed query to get the full content of some if needed.\n"
                 else:
-                    cur_result += f'Hint: Search `{query_results[0].nid}` for the full content if needed.\n'
-                cur_result += '\n'
+                    cur_result += f"Hint: Search `{query_results[0].nid}` for the full content if needed.\n"
+                cur_result += "\n"
 
-            elif format_mode == 'complete':
+            elif format_mode == "complete":
                 for qr in query_results:
                     cur_result += qr.format_output(searcher)
-                    cur_result += '\n'
+                    cur_result += "\n"
 
-            elif format_mode == 'preview':
+            elif format_mode == "preview":
                 # Remove the small modules, leaving only the large ones
                 filtered_results = []
                 grouped_by_file = defaultdict(list)
@@ -181,7 +207,9 @@ def search_code_snippets(
 
                 for file_path, results in grouped_by_file.items():
                     # Sort by start_line and then by end_line in descending order
-                    sorted_results = sorted(results, key=lambda qr: (qr.start_line, -qr.end_line))
+                    sorted_results = sorted(
+                        results, key=lambda qr: (qr.start_line, -qr.end_line)
+                    )
 
                     max_end_line = -1
                     for qr in sorted_results:
@@ -193,23 +221,24 @@ def search_code_snippets(
                 # filtered_results = query_results
                 for qr in filtered_results:
                     cur_result += qr.format_output(searcher)
-                    cur_result += '\n'
+                    cur_result += "\n"
 
-            elif format_mode == 'code_snippet':
+            elif format_mode == "code_snippet":
                 for qr in query_results:
                     cur_result += qr.format_output(searcher)
-                    cur_result += '\n'
+                    cur_result += "\n"
 
-        cur_result += '\n\n'
+        cur_result += "\n\n"
 
         if cur_result.strip():
             result += cur_result
         else:
-            result += 'No locations found.\n\n'
+            result += "No locations found.\n\n"
 
     return result.strip()
 
-@tool("get_entity_contents",parse_docstring=True)
+
+@tool("get_entity_contents", parse_docstring=True)
 def get_entity_contents(entity_names: List[str]):
     """
     Searches the codebase to retrieve the complete implementations of specified entities based on the provided entity names.
@@ -233,33 +262,38 @@ def get_entity_contents(entity_names: List[str]):
     """
     searcher = get_graph_entity_searcher()
 
-    result = ''
+    result = ""
     for name in entity_names:
-        name = name.strip().strip('.')
-        if not name: continue
+        name = name.strip().strip(".")
+        if not name:
+            continue
 
-        result += f'##Searching for entity `{name}`...\n'
-        result += f'### Search Result:\n'
+        result += f"##Searching for entity `{name}`...\n"
+        result += "### Search Result:\n"
         query_info = QueryInfo(term=name)
 
         if searcher.has_node(name):
-            query_result = QueryResult(query_info=query_info, format_mode='complete', nid=name,
-                                       retrieve_src=f"Exact match found for entity name `{name}`."
-                                       )
+            query_result = QueryResult(
+                query_info=query_info,
+                format_mode="complete",
+                nid=name,
+                retrieve_src=f"Exact match found for entity name `{name}`.",
+            )
             result += query_result.format_output(searcher)
-            result += '\n\n'
+            result += "\n\n"
         else:
             result += 'Invalid name. \nHint: Valid entity name should be formatted as "file_path:QualifiedName" or just "file_path".'
-            result += '\n\n'
+            result += "\n\n"
     return result.strip()
 
-@tool("explore_tree_structure",parse_docstring=True)
+
+@tool("explore_tree_structure", parse_docstring=True)
 def explore_tree_structure(
-        start_entities: List[str],
-        direction: str = 'downstream',
-        traversal_depth: int = 2,
-        entity_type_filter: List[str] = None,
-        dependency_type_filter: List[str] = None,
+    start_entities: List[str],
+    direction: str = "downstream",
+    traversal_depth: int = 2,
+    entity_type_filter: List[str] = None,
+    dependency_type_filter: List[str] = None,
 ):
     """
     Unified repository exploring tool that traverses a pre-built code graph to retrieve dependency structure around specified entities.
@@ -343,21 +377,42 @@ def explore_tree_structure(
     Returns:
         object: An object representing the traversal results, which includes discovered entities and their dependencies.
     """
-    start_entities, hints = _validate_graph_explorer_inputs(start_entities, direction, traversal_depth,
-                                                            entity_type_filter, dependency_type_filter)
+    start_entities, hints = _validate_graph_explorer_inputs(
+        start_entities,
+        direction,
+        traversal_depth,
+        entity_type_filter,
+        dependency_type_filter,
+    )
     G = get_graph()
 
     # return_json = True
     return_json = False
     if return_json:
-        rtns = {node: traverse_json_structure(G, node, direction, traversal_depth, entity_type_filter,
-                                              dependency_type_filter)
-                for node in start_entities}
+        rtns = {
+            node: traverse_json_structure(
+                G,
+                node,
+                direction,
+                traversal_depth,
+                entity_type_filter,
+                dependency_type_filter,
+            )
+            for node in start_entities
+        }
         rtn_str = json.dumps(rtns)
     else:
-        rtns = [traverse_tree_structure(G, node, direction, traversal_depth, entity_type_filter,
-                                        dependency_type_filter)
-                for node in start_entities]
+        rtns = [
+            traverse_tree_structure(
+                G,
+                node,
+                direction,
+                traversal_depth,
+                entity_type_filter,
+                dependency_type_filter,
+            )
+            for node in start_entities
+        ]
         rtn_str = "\n\n".join(rtns)
 
     if hints.strip():

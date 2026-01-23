@@ -33,8 +33,8 @@ LEARNER_MODES = {
 
 MMR_MODE = VectorStoreQueryMode.MMR
 
-NAMESPACE_SEP = '__'
-DEFAULT_VECTOR_STORE = 'default'
+NAMESPACE_SEP = "__"
+DEFAULT_VECTOR_STORE = "default"
 
 
 @dataclass
@@ -89,7 +89,7 @@ class SimpleFaissVectorStore(BasePydanticVectorStore):
         self._d = d
         self._faiss_index = cast(faiss.Index, faiss_index)
         self._data = data or SimpleVectorStoreData()
-        self._fs = fs or fsspec.filesystem('file')
+        self._fs = fs or fsspec.filesystem("file")
 
     @classmethod
     def from_defaults(cls, d: int = 1536):
@@ -117,7 +117,7 @@ class SimpleFaissVectorStore(BasePydanticVectorStore):
             else 0
         )
 
-        logger.info(f'Adding {len(nodes)} nodes to index, start at id {vector_id}.')
+        logger.info(f"Adding {len(nodes)} nodes to index, start at id {vector_id}.")
 
         embeddings = []
         ids = []
@@ -131,7 +131,7 @@ class SimpleFaissVectorStore(BasePydanticVectorStore):
             metadata = node_to_metadata_dict(
                 node, remove_text=True, flat_metadata=False
             )
-            metadata.pop('_node_content', None)
+            metadata.pop("_node_content", None)
             self._data.metadata_dict[node.node_id] = metadata
 
         vectors_ndarray = np.array(embeddings)
@@ -176,7 +176,7 @@ class SimpleFaissVectorStore(BasePydanticVectorStore):
         )
 
         query_embedding = cast(List[float], query.query_embedding)
-        query_embedding_np = np.array(query_embedding, dtype='float32')[np.newaxis, :]
+        query_embedding_np = np.array(query_embedding, dtype="float32")[np.newaxis, :]
         dists, indices = self._faiss_index.search(
             query_embedding_np, query.similarity_top_k
         )
@@ -209,7 +209,7 @@ class SimpleFaissVectorStore(BasePydanticVectorStore):
 
         if not_found or duplicates:
             logger.debug(
-                f'Return {len(filtered_node_ids)} nodes ({not_found} not found, {duplicates} duplicates and {filtered_out} nodes).'
+                f"Return {len(filtered_node_ids)} nodes ({not_found} not found, {duplicates} duplicates and {filtered_out} nodes)."
             )
 
         return VectorStoreQueryResult(
@@ -227,25 +227,25 @@ class SimpleFaissVectorStore(BasePydanticVectorStore):
         # I don't think FAISS supports fsspec, it requires a path in the SWIG interface
         # TODO: write to a temporary file and then copy to the final destination
         if fs and not isinstance(fs, LocalFileSystem):
-            raise NotImplementedError('FAISS only supports local storage for now.')
+            raise NotImplementedError("FAISS only supports local storage for now.")
         import faiss
 
         if not os.path.exists(persist_dir):
             os.makedirs(persist_dir)
 
-        logger.info(f'Deleting {len(self._vector_ids_to_delete)} vectors from index.')
+        logger.info(f"Deleting {len(self._vector_ids_to_delete)} vectors from index.")
 
         if self._vector_ids_to_delete:
             ids_to_remove_array = np.array(self._vector_ids_to_delete, dtype=np.int64)
             removed = self._faiss_index.remove_ids(ids_to_remove_array)
-            logger.info(f'Removed {removed} vectors from index.')
+            logger.info(f"Removed {removed} vectors from index.")
 
         if self._text_ids_to_delete:
             for text_id in self._text_ids_to_delete:
                 if self._data.metadata_dict is not None:
                     self._data.metadata_dict.pop(text_id, None)
 
-        faiss.write_index(self._faiss_index, f'{persist_dir}/vector_index.faiss')
+        faiss.write_index(self._faiss_index, f"{persist_dir}/vector_index.faiss")
 
         for vector_id in self._vector_ids_to_delete:
             _current_text_id = self._data.vector_id_to_text_id.pop(vector_id, None)
@@ -254,32 +254,32 @@ class SimpleFaissVectorStore(BasePydanticVectorStore):
 
         self._vector_ids_to_delete = []
 
-        with fs.open(f'{persist_dir}/vector_index.json', 'w') as f:
+        with fs.open(f"{persist_dir}/vector_index.json", "w") as f:
             json.dump(self._data.to_dict(), f)
 
     @classmethod
     def from_persist_dir(
         cls, persist_dir: str, fs: Optional[fsspec.AbstractFileSystem] = None
-    ) -> 'SimpleFaissVectorStore':
+    ) -> "SimpleFaissVectorStore":
         """Create a SimpleKVStore from a persist directory."""
 
-        fs = fs or fsspec.filesystem('file')
+        fs = fs or fsspec.filesystem("file")
         if not fs.exists(persist_dir):
-            raise ValueError(f'No existing index store found at {persist_dir}.')
+            raise ValueError(f"No existing index store found at {persist_dir}.")
 
         # I don't think FAISS supports fsspec, it requires a path in the SWIG interface
         # TODO: copy to a temp file and load into memory from there
         if fs and not isinstance(fs, LocalFileSystem):
-            raise NotImplementedError('FAISS only supports local storage for now.')
+            raise NotImplementedError("FAISS only supports local storage for now.")
 
-        faiss_index = faiss.read_index(f'{persist_dir}/vector_index.faiss')
+        faiss_index = faiss.read_index(f"{persist_dir}/vector_index.faiss")
 
-        logger.debug(f'Loading {__name__} from {persist_dir}.')
-        with fs.open(f'{persist_dir}/vector_index.json', 'rb') as f:
+        logger.debug(f"Loading {__name__} from {persist_dir}.")
+        with fs.open(f"{persist_dir}/vector_index.json", "rb") as f:
             data_dict = json.load(f)
             data = SimpleVectorStoreData.from_dict(data_dict)
 
-        logger.info(f'Loading {__name__} from {persist_dir}.')
+        logger.info(f"Loading {__name__} from {persist_dir}.")
 
         return cls(faiss_index=faiss_index, data=data)
 

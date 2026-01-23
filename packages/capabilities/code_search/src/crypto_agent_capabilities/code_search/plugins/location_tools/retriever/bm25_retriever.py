@@ -18,10 +18,14 @@ from crypto_agent_capabilities.code_search.dependency_graph.build_graph import (
     NODE_TYPE_CLASS,
     NODE_TYPE_FUNCTION,
 )
-from crypto_agent_capabilities.code_search.dependency_graph.traverse_graph import is_test_file
-from crypto_agent_capabilities.code_search.repo_index.index.epic_split import EpicSplitter
+from crypto_agent_capabilities.code_search.dependency_graph.traverse_graph import (
+    is_test_file,
+)
+from crypto_agent_capabilities.code_search.repo_index.index.epic_split import (
+    EpicSplitter,
+)
 
-warnings.simplefilter('ignore', FutureWarning)
+warnings.simplefilter("ignore", FutureWarning)
 
 NTYPES = [
     NODE_TYPE_DIRECTORY,
@@ -31,54 +35,55 @@ NTYPES = [
 ]
 
 
-def build_code_retriever_from_repo(repo_path,
-                                   similarity_top_k=10,
-                                   min_chunk_size=100,
-                                   chunk_size=500,
-                                   max_chunk_size=2000,
-                                   hard_token_limit=2000,
-                                   max_chunks=200,
-                                   persist_path=None,
-                                   show_progress=False,
-                                   include_exts: Optional[List[str]] = None,
-                                   ):
+def build_code_retriever_from_repo(
+    repo_path,
+    similarity_top_k=10,
+    min_chunk_size=100,
+    chunk_size=500,
+    max_chunk_size=2000,
+    hard_token_limit=2000,
+    max_chunks=200,
+    persist_path=None,
+    show_progress=False,
+    include_exts: Optional[List[str]] = None,
+):
     # print(repo_path)
     # Only extract file name and type to not trigger unnecessary embedding jobs
     def file_metadata_func(file_path: str) -> Dict:
         # print(file_path)
-        file_path = file_path.replace(repo_path, '')
-        if file_path.startswith('/'):
+        file_path = file_path.replace(repo_path, "")
+        if file_path.startswith("/"):
             file_path = file_path[1:]
 
         test_patterns = [
-            '**/test/**',
-            '**/tests/**',
-            '**/test_*.py',
-            '**/*_test.py',
+            "**/test/**",
+            "**/tests/**",
+            "**/test_*.py",
+            "**/*_test.py",
         ]
         category = (
-            'test'
+            "test"
             if any(fnmatch.fnmatch(file_path, pattern) for pattern in test_patterns)
-            else 'implementation'
+            else "implementation"
         )
 
         return {
-            'file_path': file_path,
-            'file_name': os.path.basename(file_path),
-            'file_type': mimetypes.guess_type(file_path)[0],
-            'category': category,
+            "file_path": file_path,
+            "file_name": os.path.basename(file_path),
+            "file_type": mimetypes.guess_type(file_path)[0],
+            "category": category,
         }
 
     if include_exts is None:
-        include_exts = ['.py', '.js', '.ts', '.tsx', '.sol']
+        include_exts = [".py", ".js", ".ts", ".tsx", ".sol"]
 
     reader = SimpleDirectoryReader(
         input_dir=repo_path,
         exclude=[
-            '**/test/**',
-            '**/tests/**',
-            '**/test_*.py',
-            '**/*_test.py',
+            "**/test/**",
+            "**/tests/**",
+            "**/test_*.py",
+            "**/*_test.py",
         ],
         file_metadata=file_metadata_func,
         filename_as_id=True,
@@ -103,7 +108,9 @@ def build_code_retriever_from_repo(repo_path,
         max_chunks=max_chunks,
         repo_path=repo_path,
     )
-    prepared_nodes = splitter.get_nodes_from_documents(docs, show_progress=show_progress)
+    prepared_nodes = splitter.get_nodes_from_documents(
+        docs, show_progress=show_progress
+    )
 
     # Guard: some repos or languages may produce no chunks; fall back to a
     # simple file-based node parser so BM25 can still index something.
@@ -135,13 +142,14 @@ def build_retriever_from_persist_dir(path: str):
     return retriever
 
 
-def build_module_retriever_from_graph(graph_path: Optional[str] = None,
-                                      entity_searcher: Optional[RepoEntitySearcher] = None,
-                                      search_scope: str = 'all',
-                                      # enum = {'function', 'class', 'file', 'all'}
-                                      similarity_top_k: int = 10,
-                                      ):
-    assert search_scope in NTYPES or search_scope == 'all'
+def build_module_retriever_from_graph(
+    graph_path: Optional[str] = None,
+    entity_searcher: Optional[RepoEntitySearcher] = None,
+    search_scope: str = "all",
+    # enum = {'function', 'class', 'file', 'all'}
+    similarity_top_k: int = 10,
+):
+    assert search_scope in NTYPES or search_scope == "all"
     assert graph_path or isinstance(entity_searcher, RepoEntitySearcher)
 
     if graph_path:
@@ -152,18 +160,19 @@ def build_module_retriever_from_graph(graph_path: Optional[str] = None,
 
     selected_nodes = list()
     for nid in G:
-        if is_test_file(nid): continue
+        if is_test_file(nid):
+            continue
 
         ndata = entity_searcher.get_node_data([nid])[0]
-        ndata['nid'] = nid  # add `nid` property
-        if search_scope == 'all':  # and ndata['type'] in NTYPES[2:]
+        ndata["nid"] = nid  # add `nid` property
+        if search_scope == "all":  # and ndata['type'] in NTYPES[2:]
             selected_nodes.append(ndata)
-        elif ndata['type'] == search_scope:
+        elif ndata["type"] == search_scope:
             selected_nodes.append(ndata)
 
     # initialize node parser
     splitter = SimpleFileNodeParser()
-    documents = [Document(text=t['nid']) for t in selected_nodes]
+    documents = [Document(text=t["nid"]) for t in selected_nodes]
     nodes = splitter.get_nodes_from_documents(documents)
 
     if not nodes:

@@ -1,14 +1,19 @@
 import os
 from typing import Annotated, TypedDict
 
-from daytona import Daytona, DaytonaConfig,  CreateSandboxFromSnapshotParams, DaytonaNotFoundError
+from daytona import (
+    Daytona,
+    DaytonaConfig,
+    CreateSandboxFromSnapshotParams,
+    DaytonaNotFoundError,
+)
 from langchain_core.messages import AnyMessage
 from langgraph.config import get_config
-from langgraph.graph import StateGraph,  add_messages
+from langgraph.graph import StateGraph, add_messages
 from langgraph.prebuilt import ToolRuntime
 
 from crypto_agent_core.runtime.nodes import human_in_the_loop_node
-from crypto_agent_infra.sandbox.DaytonaBackend import DaytonaBackend, upload_agent_skills
+from crypto_agent_infra.sandbox.DaytonaBackend import DaytonaBackend
 from crypto_agent_core.runtime.orchestrator.orchestrator import build_orchestrator
 from crypto_agent_core.runtime.registry.registry import agent_registry
 from langgraph.checkpoint.memory import MemorySaver
@@ -23,11 +28,16 @@ class AgentState(TypedDict):
 
 def create_main_agent():
     builder = StateGraph(AgentState)
-    builder.add_node("orchestrator", build_orchestrator(checkpointer=checkpointer, backend=init_sandbox_backend))
+    builder.add_node(
+        "orchestrator",
+        build_orchestrator(checkpointer=checkpointer, backend=init_sandbox_backend),
+    )
     builder.add_node("HITL", human_in_the_loop_node)
 
     for name, domain_agent in agent_registry.items():
-        domain_agent_instance = domain_agent(checkpointer=checkpointer, backend=init_sandbox_backend)
+        domain_agent_instance = domain_agent(
+            checkpointer=checkpointer, backend=init_sandbox_backend
+        )
         builder.add_node(name, domain_agent_instance.runnable)
         builder.add_edge(name, "HITL")
         builder.add_edge("HITL", name)

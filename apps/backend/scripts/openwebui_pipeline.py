@@ -22,16 +22,18 @@ class Pipeline:
         pass
 
     def pipe(
-            self, user_message: str, model_id: str, messages: List[dict], body: dict, __metadata__: dict = None
+        self,
+        user_message: str,
+        model_id: str,
+        messages: List[dict],
+        body: dict,
+        __metadata__: dict = None,
     ) -> Union[str, Generator, Iterator]:
-        url = f'{self.valves.BACKEND_URL}/openwebui-pipelines/api/stream'
-        headers = {
-            'accept': 'application/json',
-            'Content-Type': 'application/json'
-        }
+        url = f"{self.valves.BACKEND_URL}/openwebui-pipelines/api/stream"
+        headers = {"accept": "application/json", "Content-Type": "application/json"}
         data = {
-            "id": __metadata__['chat_id'],
-            "messages": [[msg['role'], msg['content']] for msg in messages]
+            "id": __metadata__["chat_id"],
+            "messages": [[msg["role"], msg["content"]] for msg in messages],
         }
         print("data", data)
 

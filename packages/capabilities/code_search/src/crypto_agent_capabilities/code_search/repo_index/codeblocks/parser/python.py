@@ -15,44 +15,44 @@ from crypto_agent_capabilities.code_search.repo_index.codeblocks.parser.parser i
     commented_out_keywords,
 )
 
-child_block_types = ['ERROR', 'block']
+child_block_types = ["ERROR", "block"]
 
-block_delimiters = [':']
+block_delimiters = [":"]
 
 logger = logging.getLogger(__name__)
 
 
 class PythonParser(CodeParser):
     def __init__(self, **kwargs):
-        language = get_language('python')
+        language = get_language("python")
 
         super().__init__(language, **kwargs)
-        self.queries.extend(self._build_queries('python.scm'))
+        self.queries.extend(self._build_queries("python.scm"))
 
     @property
     def language(self):
-        return 'python'
+        return "python"
 
     def pre_process(self, codeblock: CodeBlock, node_match: NodeMatch):
         if (
             codeblock.type == CodeBlockType.FUNCTION
-            and codeblock.identifier == '__init__'
+            and codeblock.identifier == "__init__"
         ):
             codeblock.type = CodeBlockType.CONSTRUCTOR
 
         # Handle line breaks after assignment without \
         if (
             codeblock.type == CodeBlockType.ASSIGNMENT
-            and codeblock.content_lines[0].strip().endswith('=')
+            and codeblock.content_lines[0].strip().endswith("=")
             and node_match.check_child
             and node_match.first_child
             and node_match.check_child.start_point[0]
             < node_match.first_child.start_point[0]
         ):
             logger.warning(
-                f'Parsed block with type ASSIGNMENT with line break but no ending \\: {codeblock.content_lines[0]}'
+                f"Parsed block with type ASSIGNMENT with line break but no ending \\: {codeblock.content_lines[0]}"
             )
-            codeblock.content_lines[0] = codeblock.content_lines[0] + ' \\'
+            codeblock.content_lines[0] = codeblock.content_lines[0] + " \\"
 
     def post_process(self, codeblock: CodeBlock):
         if codeblock.type == CodeBlockType.COMMENT and self.is_outcommented_code(
@@ -67,7 +67,7 @@ class PythonParser(CodeParser):
         new_references: list = []
         for reference in codeblock.relationships:
             # Set parent class path as reference path on self
-            if reference.path and reference.path[0] == 'self':
+            if reference.path and reference.path[0] == "self":
                 class_block = codeblock.find_type_in_parents(CodeBlockType.CLASS)
                 if class_block:
                     reference.scope = ReferenceScope.CLASS
@@ -77,7 +77,7 @@ class PythonParser(CodeParser):
 
             # Set parent classes super class path as reference path on super()
             # TODO: make a solution where this can be derived even further (by checking import)
-            if reference.path and reference.path[0] == 'super()':
+            if reference.path and reference.path[0] == "super()":
                 class_block = codeblock.find_type_in_parents(CodeBlockType.CLASS)
                 if class_block:
                     is_a_rel = [
@@ -110,7 +110,7 @@ class PythonParser(CodeParser):
                 if child.identifier in function_names:
                     child.validation_errors.append(
                         ValidationError(
-                            error=f'Duplicate function name: {child.identifier}'
+                            error=f"Duplicate function name: {child.identifier}"
                         )
                     )
                 function_names.add(child.identifier)
@@ -118,12 +118,12 @@ class PythonParser(CodeParser):
                 if child.identifier in class_names:
                     child.validation_errors.append(
                         ValidationError(
-                            error=f'Duplicate class name: {child.identifier}'
+                            error=f"Duplicate class name: {child.identifier}"
                         )
                     )
                 class_names.add(child.identifier)
 
     def is_outcommented_code(self, comment):
-        return comment.startswith('# ...') or any(
+        return comment.startswith("# ...") or any(
             keyword in comment.lower() for keyword in commented_out_keywords
         )

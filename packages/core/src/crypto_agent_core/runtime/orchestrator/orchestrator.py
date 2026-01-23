@@ -27,17 +27,16 @@ def build_orchestrator(checkpointer, backend):
             #     subagents=[domain_agent_selector]  # 只使用自定义 subagents
             # ),
             SkillsMiddleware(backend=backend, sources=["/home/daytona/skills/"]),
-            FilesystemMiddleware(backend=backend)
+            FilesystemMiddleware(backend=backend),
         ],
         checkpointer=checkpointer,
-
     )
 
     async def call(state):
         async for chunk in orchestrator.with_config(tags=["public_stream"]).astream(
-                input={"messages": state["messages"]},
-                stream_mode="updates",
-                config=get_config()
+            input={"messages": state["messages"]},
+            stream_mode="updates",
+            config=get_config(),
         ):
             # chunk 格式为 {"node_name": node_output}
             for node_name, node_output in chunk.items():
@@ -46,26 +45,27 @@ def build_orchestrator(checkpointer, backend):
 
                 raw_msgs = node_output.get("messages", [])
 
-                msgs_to_process = raw_msgs.value if hasattr(raw_msgs, "value") else raw_msgs
+                msgs_to_process = (
+                    raw_msgs.value if hasattr(raw_msgs, "value") else raw_msgs
+                )
 
                 if not isinstance(msgs_to_process, list):
                     msgs_to_process = [msgs_to_process]
 
                 for msg in msgs_to_process:
-                    if not msg.content and not (hasattr(msg, 'tool_calls') and msg.tool_calls):
+                    if not msg.content and not (
+                        hasattr(msg, "tool_calls") and msg.tool_calls
+                    ):
                         continue
 
                     friendly_status = await user_friendly_outputer(msg)
                     status_text = friendly_status.content
 
                     await adispatch_custom_event(
-                        "progress_update",
-                        {"text": status_text, "node": node_name}
+                        "progress_update", {"text": status_text, "node": node_name}
                     )
 
-        return {
-
-        }
+        return {}
 
     return call
 
@@ -75,7 +75,8 @@ async def user_friendly_outputer(msg):
     msg_content = str(msg)
 
     prompt = [
-        SystemMessage(content="""你是一个正在解决复杂问题的资深 AI 工程师。请根据传入的 Agent 内部消息，生成一段**第一人称**的、具有**深度逻辑**的思维链（Chain of Thought）。
+        SystemMessage(
+            content="""你是一个正在解决复杂问题的资深 AI 工程师。请根据传入的 Agent 内部消息，生成一段**第一人称**的、具有**深度逻辑**的思维链（Chain of Thought）。
 
 ## 核心目标
 不要简单翻译工具在做什么，而是要**像人类专家一样思考**。解释你观察到了什么，为什么这很重要，以及你打算怎么解决。
@@ -108,7 +109,8 @@ async def user_friendly_outputer(msg):
 - 必须用**中文**输出。
 - 严禁出现 JSON 格式。
 - 标题加粗。
-"""),
-        AIMessage(content=msg_content)
+"""
+        ),
+        AIMessage(content=msg_content),
     ]
     return await qwen3_max.ainvoke(prompt)

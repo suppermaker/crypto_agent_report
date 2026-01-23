@@ -20,9 +20,11 @@ class ChatCompletionMessage(BaseModel):
     content: str
     name: str = None
 
+
 class ChatCompletionMetadata(BaseModel):
     chat_id: str = None
     user_id: str = None
+
 
 class ChatCompletionRequest(BaseModel):
     model: str = "langgraph-agent"
@@ -33,20 +35,18 @@ class ChatCompletionRequest(BaseModel):
     metadata: ChatCompletionMetadata = None
 
 
-
 app = FastAPI(
     title="LangGraph Agent OpenAI API",
     description="LangGraph Agent的OpenAI兼容接口",
-    version="1.0.0"
+    version="1.0.0",
 )
 
 
-def convert_to_agent_messages(openai_messages: List[ChatCompletionMessage]) -> List[Dict]:
+def convert_to_agent_messages(
+    openai_messages: List[ChatCompletionMessage],
+) -> List[Dict]:
     """将OpenAI格式消息转换为Agent格式"""
-    return [
-        {"role": msg.role, "content": msg.content}
-        for msg in openai_messages
-    ]
+    return [{"role": msg.role, "content": msg.content} for msg in openai_messages]
 
 
 @app.post("/v1/chat/completions")
@@ -55,28 +55,35 @@ async def chat_completions(request: ChatCompletionRequest):
     chat_id = request.metadata.chat_id
     agent_instance = agent.create_main_agent()
 
-    prev_state=agent_instance.get_state({"configurable": {"thread_id": chat_id}})
+    prev_state = agent_instance.get_state({"configurable": {"thread_id": chat_id}})
 
     if prev_state.interrupts:
-        agent_input = Command(resume=convert_to_agent_messages(request.messages)[-1]["content"])
+        agent_input = Command(
+            resume=convert_to_agent_messages(request.messages)[-1]["content"]
+        )
     else:
         agent_input = {
             "messages": convert_to_agent_messages(request.messages),
         }
 
     if request.stream:
+
         async def stream_generator():
             subagent_tool_calls = set()
             thinking_flag = False
 
             async for event in agent_instance.astream_events(
-                    input=agent_input,
-                    config={"recursion_limit": 50, "configurable": {"thread_id": chat_id}}
+                input=agent_input,
+                config={"recursion_limit": 50, "configurable": {"thread_id": chat_id}},
             ):
                 content = ""
 
                 # 处理自定义进度事件 (on_custom_event)
-                if event["event"] == "on_custom_event" and event["name"] == "progress_update" and thinking_flag:
+                if (
+                    event["event"] == "on_custom_event"
+                    and event["name"] == "progress_update"
+                    and thinking_flag
+                ):
                     # 这里的 data 是在 dispatch 时传的 {"text": "...", "node": "..."}
                     progress_text = event["data"].get("text", "")
                     content = f"\n{progress_text}\n"
@@ -86,10 +93,13 @@ async def chat_completions(request: ChatCompletionRequest):
                     chunk = event["data"].get("chunk")
                     if chunk:
                         # 处理 ToolCall 记录逻辑
-                        if hasattr(chunk, 'tool_call_chunks') and chunk.tool_call_chunks:
+                        if (
+                            hasattr(chunk, "tool_call_chunks")
+                            and chunk.tool_call_chunks
+                        ):
                             for tc_chunk in chunk.tool_call_chunks:
-                                if tc_chunk.get('name') == 'task':
-                                    subagent_tool_calls.add(tc_chunk.get('id'))
+                                if tc_chunk.get("name") == "task":
+                                    subagent_tool_calls.add(tc_chunk.get("id"))
 
                     # if "public_stream" in event.get("tags"):
                     if not thinking_flag:
@@ -103,11 +113,11 @@ async def chat_completions(request: ChatCompletionRequest):
                         content = "\n"
 
                         for i, item in enumerate(todo_list):
-                            status = item.get('status', 'pending')
+                            status = item.get("status", "pending")
 
-                            if status == 'completed':
+                            if status == "completed":
                                 continue
-                            elif status == 'in_progress':
+                            elif status == "in_progress":
                                 if i == 0:
                                     thinking_flag = True
                                     content += "<thinking>\n"
@@ -127,11 +137,13 @@ async def chat_completions(request: ChatCompletionRequest):
                         "object": "chat.completion.chunk",
                         "created": 1677652288,
                         "model": request.model,
-                        "choices": [{
-                            "index": 0,
-                            "delta": {"content": content},
-                            "finish_reason": None
-                        }]
+                        "choices": [
+                            {
+                                "index": 0,
+                                "delta": {"content": content},
+                                "finish_reason": None,
+                            }
+                        ],
                     }
                     yield f"data: {json.dumps(data)}\n\n"
 
@@ -141,9 +153,9 @@ async def chat_completions(request: ChatCompletionRequest):
             stream_generator(),
             media_type="text/event-stream",
             headers={
-                'Cache-Control': 'no-cache',
-                'Connection': 'keep-alive',
-            }
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+            },
         )
 
     else:
@@ -192,13 +204,8 @@ async def list_models():
     return {
         "object": "list",
         "data": [
-            {
-                "id": "v3",
-                "object": "model",
-                "created": 1677610602,
-                "owned_by": "custom"
-            }
-        ]
+            {"id": "v3", "object": "model", "created": 1677610602, "owned_by": "custom"}
+        ],
     }
 
 

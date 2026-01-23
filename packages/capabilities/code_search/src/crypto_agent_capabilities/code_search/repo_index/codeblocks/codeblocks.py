@@ -21,84 +21,84 @@ class SpanMarker(Enum):
 
 
 class CodeBlockTypeGroup(str, Enum):
-    STRUCTURE = 'Structures'
-    IMPLEMENTATION = 'Implementation'
-    IMPORT = 'Imports'
+    STRUCTURE = "Structures"
+    IMPLEMENTATION = "Implementation"
+    IMPORT = "Imports"
 
-    BLOCK_DELIMITER = 'BlockDelimiter'
-    SPACE = 'Space'
+    BLOCK_DELIMITER = "BlockDelimiter"
+    SPACE = "Space"
 
-    COMMENT = 'Comment'
+    COMMENT = "Comment"
 
-    ERROR = 'Error'
+    ERROR = "Error"
 
 
 class CodeBlockType(Enum):
     MODULE = (
-        'Module',
+        "Module",
         CodeBlockTypeGroup.STRUCTURE,
     )  # TODO: Module shouldn't be a STRUCTURE
-    CLASS = ('Class', CodeBlockTypeGroup.STRUCTURE)
-    FUNCTION = ('Function', CodeBlockTypeGroup.STRUCTURE)
+    CLASS = ("Class", CodeBlockTypeGroup.STRUCTURE)
+    FUNCTION = ("Function", CodeBlockTypeGroup.STRUCTURE)
 
     # TODO: Remove and add sub types to functions and classes
-    CONSTRUCTOR = ('Constructor', CodeBlockTypeGroup.STRUCTURE)
-    TEST_SUITE = ('TestSuite', CodeBlockTypeGroup.STRUCTURE)
-    TEST_CASE = ('TestCase', CodeBlockTypeGroup.STRUCTURE)
+    CONSTRUCTOR = ("Constructor", CodeBlockTypeGroup.STRUCTURE)
+    TEST_SUITE = ("TestSuite", CodeBlockTypeGroup.STRUCTURE)
+    TEST_CASE = ("TestCase", CodeBlockTypeGroup.STRUCTURE)
 
-    IMPORT = ('Import', CodeBlockTypeGroup.IMPORT)
+    IMPORT = ("Import", CodeBlockTypeGroup.IMPORT)
 
-    EXPORT = ('Export', CodeBlockTypeGroup.IMPLEMENTATION)
-    COMPOUND = ('Compound', CodeBlockTypeGroup.IMPLEMENTATION)
+    EXPORT = ("Export", CodeBlockTypeGroup.IMPLEMENTATION)
+    COMPOUND = ("Compound", CodeBlockTypeGroup.IMPLEMENTATION)
     # Dependent clauses are clauses that are dependent on another compound statement and can't be shown on their own
-    DEPENDENT_CLAUSE = ('DependentClause', CodeBlockTypeGroup.IMPLEMENTATION)
-    ASSIGNMENT = ('Assignment', CodeBlockTypeGroup.IMPLEMENTATION)
-    CALL = ('Call', CodeBlockTypeGroup.IMPLEMENTATION)
-    STATEMENT = ('Statement', CodeBlockTypeGroup.IMPLEMENTATION)
+    DEPENDENT_CLAUSE = ("DependentClause", CodeBlockTypeGroup.IMPLEMENTATION)
+    ASSIGNMENT = ("Assignment", CodeBlockTypeGroup.IMPLEMENTATION)
+    CALL = ("Call", CodeBlockTypeGroup.IMPLEMENTATION)
+    STATEMENT = ("Statement", CodeBlockTypeGroup.IMPLEMENTATION)
 
-    CODE = ('Code', CodeBlockTypeGroup.IMPLEMENTATION)
+    CODE = ("Code", CodeBlockTypeGroup.IMPLEMENTATION)
 
     # TODO: Incorporate in code block?
-    BLOCK_DELIMITER = ('BlockDelimiter', CodeBlockTypeGroup.BLOCK_DELIMITER)
+    BLOCK_DELIMITER = ("BlockDelimiter", CodeBlockTypeGroup.BLOCK_DELIMITER)
 
     # TODO: Remove as it's just to fill upp spaces at the end of the file?
-    SPACE = ('Space', CodeBlockTypeGroup.SPACE)
+    SPACE = ("Space", CodeBlockTypeGroup.SPACE)
 
-    COMMENT = ('Comment', CodeBlockTypeGroup.COMMENT)
+    COMMENT = ("Comment", CodeBlockTypeGroup.COMMENT)
     COMMENTED_OUT_CODE = (
-        'Placeholder',
+        "Placeholder",
         CodeBlockTypeGroup.COMMENT,
     )  # TODO: Replace to PlaceholderComment
 
-    ERROR = ('Error', CodeBlockTypeGroup.ERROR)
+    ERROR = ("Error", CodeBlockTypeGroup.ERROR)
 
     def __init__(self, value: str, group: CodeBlockTypeGroup):
         # self.value = value  # self._value_ = value
         self.group = group
 
     @classmethod
-    def from_string(cls, tag: str) -> Optional['CodeBlockType']:
-        if not tag.startswith('definition'):
+    def from_string(cls, tag: str) -> Optional["CodeBlockType"]:
+        if not tag.startswith("definition"):
             return None
 
         tag_to_block_type = {
-            'definition.assignment': cls.ASSIGNMENT,
-            'definition.block_delimiter': cls.BLOCK_DELIMITER,
-            'definition.call': cls.CALL,
-            'definition.class': cls.CLASS,
-            'definition.code': cls.CODE,
-            'definition.comment': cls.COMMENT,
-            'definition.compound': cls.COMPOUND,
-            'definition.constructor': cls.CONSTRUCTOR,
-            'definition.dependent_clause': cls.DEPENDENT_CLAUSE,
-            'definition.error': cls.ERROR,
-            'definition.export': cls.EXPORT,
-            'definition.function': cls.FUNCTION,
-            'definition.import': cls.IMPORT,
-            'definition.module': cls.MODULE,
-            'definition.statement': cls.STATEMENT,
-            'definition.test_suite': cls.TEST_SUITE,
-            'definition.test_case': cls.TEST_CASE,
+            "definition.assignment": cls.ASSIGNMENT,
+            "definition.block_delimiter": cls.BLOCK_DELIMITER,
+            "definition.call": cls.CALL,
+            "definition.class": cls.CLASS,
+            "definition.code": cls.CODE,
+            "definition.comment": cls.COMMENT,
+            "definition.compound": cls.COMPOUND,
+            "definition.constructor": cls.CONSTRUCTOR,
+            "definition.dependent_clause": cls.DEPENDENT_CLAUSE,
+            "definition.error": cls.ERROR,
+            "definition.export": cls.EXPORT,
+            "definition.function": cls.FUNCTION,
+            "definition.import": cls.IMPORT,
+            "definition.module": cls.MODULE,
+            "definition.statement": cls.STATEMENT,
+            "definition.test_suite": cls.TEST_SUITE,
+            "definition.test_case": cls.TEST_CASE,
         }
         return tag_to_block_type.get(tag)
 
@@ -121,23 +121,23 @@ INDEXED_BLOCKS = [
 ]
 
 
-@deprecated('Use BlockSpans to define code block visibility instead')
+@deprecated("Use BlockSpans to define code block visibility instead")
 class PathTree(BaseModel):
-    show: bool = Field(default=False, description='Show the block and all sub blocks.')
-    tree: dict[str, 'PathTree'] = Field(default_factory=dict)
+    show: bool = Field(default=False, description="Show the block and all sub blocks.")
+    tree: dict[str, "PathTree"] = Field(default_factory=dict)
 
     @staticmethod
-    def from_block_paths(block_paths: List[BlockPath]) -> 'PathTree':
+    def from_block_paths(block_paths: List[BlockPath]) -> "PathTree":
         tree = PathTree()
         for block_path in block_paths:
             tree.add_to_tree(block_path)
 
         return tree
 
-    def child_tree(self, key: str) -> Optional['PathTree']:
+    def child_tree(self, key: str) -> Optional["PathTree"]:
         return self.tree.get(key, None)
 
-    def merge(self, other: 'PathTree'):
+    def merge(self, other: "PathTree"):
         if other.show:
             self.show = True
 
@@ -173,49 +173,49 @@ class PathTree(BaseModel):
 
 
 class ReferenceScope(str, Enum):
-    EXTERNAL = 'external'
-    DEPENDENCY = 'dependency'  # External dependency
-    FILE = 'file'  # File in repository
-    PROJECT = 'project'
-    CLASS = 'class'
-    LOCAL = 'local'
-    GLOBAL = 'global'
+    EXTERNAL = "external"
+    DEPENDENCY = "dependency"  # External dependency
+    FILE = "file"  # File in repository
+    PROJECT = "project"
+    CLASS = "class"
+    LOCAL = "local"
+    GLOBAL = "global"
 
 
 class RelationshipType(str, Enum):
-    UTILIZES = 'utilizes'
-    USES = 'uses'
-    DEFINED_BY = 'defined_by'
-    IS_A = 'is_a'
-    PROVIDES = 'provides'
-    IMPORTS = 'imports'
-    CALLS = 'calls'
-    DEPENDENCY = 'dependency'
-    TYPE = 'type'
+    UTILIZES = "utilizes"
+    USES = "uses"
+    DEFINED_BY = "defined_by"
+    IS_A = "is_a"
+    PROVIDES = "provides"
+    IMPORTS = "imports"
+    CALLS = "calls"
+    DEPENDENCY = "dependency"
+    TYPE = "type"
 
 
 class Relationship(BaseModel):
-    scope: ReferenceScope = Field(description='The scope of the reference.')
-    identifier: Optional[str] = Field(default=None, description='ID')
+    scope: ReferenceScope = Field(description="The scope of the reference.")
+    identifier: Optional[str] = Field(default=None, description="ID")
     type: RelationshipType = Field(
-        default=RelationshipType.USES, description='The type of the reference.'
+        default=RelationshipType.USES, description="The type of the reference."
     )
     external_path: List[str] = Field(
-        default=[], description='The path to the referenced parent code block.'
+        default=[], description="The path to the referenced parent code block."
     )
     resolved_path: List[str] = Field(
-        default=[], description='The path to the file with the referenced code block.'
+        default=[], description="The path to the file with the referenced code block."
     )
     path: List[str] = Field(
-        default=[], description='The path to the referenced code block.'
+        default=[], description="The path to the referenced code block."
     )
 
     @root_validator(pre=True)
     def validate_path(cls, values):
-        external_path = values.get('external_path')
-        path = values.get('path')
+        external_path = values.get("external_path")
+        path = values.get("path")
         if not external_path and not path:
-            raise ValueError('Cannot create Reference without external_path or path.')
+            raise ValueError("Cannot create Reference without external_path or path.")
         return values
 
     def __hash__(self):
@@ -231,39 +231,39 @@ class Relationship(BaseModel):
         if self.identifier:
             start_node = self.identifier
         else:
-            start_node = ''
+            start_node = ""
 
-        end_node = ''
+        end_node = ""
         if self.external_path:
-            end_node = '/'.join(self.external_path)
+            end_node = "/".join(self.external_path)
         if self.path:
             if self.external_path:
-                end_node += '/'
-            end_node += '.'.join(self.path)
+                end_node += "/"
+            end_node += ".".join(self.path)
 
-        return f'({start_node})-[:{self.type.name} {{scope: {self.scope.value}}}]->({end_node})'
+        return f"({start_node})-[:{self.type.name} {{scope: {self.scope.value}}}]->({end_node})"
 
 
 class Parameter(BaseModel):
-    identifier: str = Field(description='The identifier of the parameter.')
-    type: Optional[str] = Field(description='The type of the parameter.')
+    identifier: str = Field(description="The identifier of the parameter.")
+    type: Optional[str] = Field(description="The type of the parameter.")
 
 
 class SpanType(str, Enum):
-    INITATION = 'init'
-    DOCUMENTATION = 'docs'
-    IMPLEMENTATION = 'impl'
+    INITATION = "init"
+    DOCUMENTATION = "docs"
+    IMPLEMENTATION = "impl"
 
 
 class BlockSpan(BaseModel):
     span_id: str = Field()
-    span_type: SpanType = Field(description='Type of span.')
-    start_line: int = Field(description='Start line of the span.')
-    end_line: int = Field(description='End line of the span.')
+    span_type: SpanType = Field(description="Type of span.")
+    start_line: int = Field(description="Start line of the span.")
+    end_line: int = Field(description="End line of the span.")
 
-    initiating_block: 'CodeBlock' = Field(
+    initiating_block: "CodeBlock" = Field(
         default=None,
-        description='The block that initiated the span.',
+        description="The block that initiated the span.",
     )
 
     @property
@@ -271,29 +271,29 @@ class BlockSpan(BaseModel):
         return self.initiating_block.type
 
     # TODO: Remove
-    visible: bool = Field(default=True, description='If the span should be visible.')
+    visible: bool = Field(default=True, description="If the span should be visible.")
 
     index: int = 0
 
     parent_block_path: BlockPath = Field(
         default=None,
-        description='Path to the parent block of the span.',
+        description="Path to the parent block of the span.",
     )
 
     is_partial: bool = Field(
         default=False,
-        description='If the span is covering a partial part of the parent block.',
+        description="If the span is covering a partial part of the parent block.",
     )
 
     block_paths: List[BlockPath] = Field(
         default=[],
-        description='Block paths that should be shown when the span is shown.',
+        description="Block paths that should be shown when the span is shown.",
     )
 
-    tokens: int = Field(default=0, description='Number of tokens in the span.')
+    tokens: int = Field(default=0, description="Number of tokens in the span.")
 
     def __str__(self):
-        return f'{self.span_id} ({self.span_type.value}, {self.tokens} tokens)'
+        return f"{self.span_id} ({self.span_type.value}, {self.tokens} tokens)"
 
     def get_first_child_block_path(self):
         for block_path in self.block_paths:
@@ -318,20 +318,20 @@ class CodeBlock(BaseModel):
     start_line: int = 0
     end_line: int = 0
     properties: dict = {}
-    pre_code: str = ''
+    pre_code: str = ""
     pre_lines: int = 0
-    indentation: str = ''
+    indentation: str = ""
     tokens: int = 0
-    children: List['CodeBlock'] = []
+    children: List["CodeBlock"] = []
     validation_errors: List[ValidationError] = []
-    parent: Optional['CodeBlock'] = None
-    previous: Optional['CodeBlock'] = None
-    next: Optional['CodeBlock'] = None
+    parent: Optional["CodeBlock"] = None
+    previous: Optional["CodeBlock"] = None
+    next: Optional["CodeBlock"] = None
 
-    @validator('type', pre=True, always=True)
+    @validator("type", pre=True, always=True)
     def validate_type(cls, v):
         if v is None:
-            raise ValueError('Cannot create CodeBlock without type.')
+            raise ValueError("Cannot create CodeBlock without type.")
         return v
 
     def __init__(self, **data):
@@ -339,21 +339,21 @@ class CodeBlock(BaseModel):
         for child in self.children:
             child.parent = self
 
-        if self.pre_code and not re.match(r'^[ \n\t\\]*$', self.pre_code):
+        if self.pre_code and not re.match(r"^[ \n\t\\]*$", self.pre_code):
             raise ValueError(
-                f'Failed to parse code block with type {self.type} and content `{self.content}`. '
-                f'Expected pre_code to only contain spaces and line breaks. Got `{self.pre_code}`'
+                f"Failed to parse code block with type {self.type} and content `{self.content}`. "
+                f"Expected pre_code to only contain spaces and line breaks. Got `{self.pre_code}`"
             )
 
         if self.pre_code and not self.indentation and not self.pre_lines:
-            pre_code_lines = self.pre_code.split('\n')
+            pre_code_lines = self.pre_code.split("\n")
             self.pre_lines = len(pre_code_lines) - 1
             if self.pre_lines > 0:
                 self.indentation = pre_code_lines[-1]
             else:
                 self.indentation = self.pre_code
 
-        self.content_lines = self.content.split('\n')
+        self.content_lines = self.content.split("\n")
         # if self.indentation and self.pre_lines:
         #    self.content_lines[1:] = [line[len(self.indentation):] for line in self.content_lines[1:]]
 
@@ -362,29 +362,29 @@ class CodeBlock(BaseModel):
             return self.next.last()
         return self
 
-    def insert_child(self, index: int, child: 'CodeBlock'):
+    def insert_child(self, index: int, child: "CodeBlock"):
         if index == 0 and self.children[0].pre_lines == 0:
             self.children[0].pre_lines = 1
 
         self.children.insert(index, child)
         child.parent = self
 
-    def insert_children(self, index: int, children: List['CodeBlock']):
+    def insert_children(self, index: int, children: List["CodeBlock"]):
         for child in children:
             self.insert_child(index, child)
             index += 1
 
-    def append_child(self, child: 'CodeBlock'):
+    def append_child(self, child: "CodeBlock"):
         self.children.append(child)
         self.span_ids.update(child.span_ids)
         child.parent = self
 
-    def append_children(self, children: List['CodeBlock']):
+    def append_children(self, children: List["CodeBlock"]):
         for child in children:
             self.append_child(child)
 
     def replace_children(
-        self, start_index: int, end_index: int, children: List['CodeBlock']
+        self, start_index: int, end_index: int, children: List["CodeBlock"]
     ):
         self.children = (
             self.children[:start_index] + children + self.children[end_index:]
@@ -392,7 +392,7 @@ class CodeBlock(BaseModel):
         for child in children:
             child.parent = self
 
-    def replace_child(self, index: int, child: 'CodeBlock'):
+    def replace_child(self, index: int, child: "CodeBlock"):
         # TODO: Do a proper update of everything when replacing child blocks
         child.pre_code = self.children[index].pre_code
         child.pre_lines = self.children[index].pre_lines
@@ -404,7 +404,7 @@ class CodeBlock(BaseModel):
     def remove_child(self, index: int):
         del self.children[index]
 
-    def sync_indentation(self, original_block: 'CodeBlock', updated_block: 'CodeBlock'):
+    def sync_indentation(self, original_block: "CodeBlock", updated_block: "CodeBlock"):
         original_indentation_length = len(original_block.indentation) + len(
             self.indentation
         )
@@ -419,15 +419,15 @@ class CodeBlock(BaseModel):
             original_indentation_length == updated_indentation_length
             and len(updated_block.indentation) == 0
         ):
-            updated_block.indentation = ' ' * original_indentation_length
+            updated_block.indentation = " " * original_indentation_length
 
         elif original_indentation_length > updated_indentation_length:
-            additional_indentation = ' ' * (
+            additional_indentation = " " * (
                 original_indentation_length - updated_indentation_length
             )
             updated_block.add_indentation(additional_indentation)
 
-    def replace_by_path(self, path: List[str], new_block: 'CodeBlock'):
+    def replace_by_path(self, path: List[str], new_block: "CodeBlock"):
         if not path:
             return
 
@@ -450,7 +450,7 @@ class CodeBlock(BaseModel):
         tokens += sum([child.sum_tokens() for child in self.children])
         return tokens
 
-    def get_all_child_blocks(self) -> List['CodeBlock']:
+    def get_all_child_blocks(self) -> List["CodeBlock"]:
         blocks = []
         for child in self.children:
             blocks.append(child)
@@ -459,7 +459,7 @@ class CodeBlock(BaseModel):
 
     def get_children(
         self, exclude_blocks: Optional[List[CodeBlockType]] = None
-    ) -> List['CodeBlock']:
+    ) -> List["CodeBlock"]:
         if exclude_blocks is None:
             exclude_blocks = []
         return [child for child in self.children if child.type not in exclude_blocks]
@@ -487,17 +487,17 @@ class CodeBlock(BaseModel):
         return self.belongs_to_span and self.belongs_to_span.visible
 
     def _to_string(self) -> str:
-        contents = ''
+        contents = ""
 
         if self.pre_lines:
-            contents += '\n' * (self.pre_lines - 1)
+            contents += "\n" * (self.pre_lines - 1)
             for i, line in enumerate(self.content_lines):
                 if i == 0 and line:
-                    contents += '\n' + self.indentation + line
+                    contents += "\n" + self.indentation + line
                 elif line:
-                    contents += '\n' + line
+                    contents += "\n" + line
                 else:
-                    contents += '\n'
+                    contents += "\n"
         else:
             contents += self.pre_code + self.content
 
@@ -513,7 +513,7 @@ class CodeBlock(BaseModel):
 
         for block_path in block_paths:
             if block_path:
-                path = block_path.split('.')
+                path = block_path.split(".")
                 if include_references:
                     block = self.find_by_path(path)
                     if block:
@@ -541,7 +541,7 @@ class CodeBlock(BaseModel):
                             path_tree.add_to_tree(ref.path)
 
                 path_tree.add_to_tree(path)
-            elif block_path == '':
+            elif block_path == "":
                 path_tree.show = True
 
         return path_tree
@@ -565,13 +565,13 @@ class CodeBlock(BaseModel):
         include_merge_history: bool = False,
     ):
         if not include_merge_history and self.type == CodeBlockType.BLOCK_DELIMITER:
-            return ''
+            return ""
 
-        indent_str = ' ' * indent
+        indent_str = " " * indent
 
         highlighted = False
 
-        child_tree = ''
+        child_tree = ""
         for i, child in enumerate(self.children):
             if child.belongs_to_span and (
                 not current_span
@@ -585,7 +585,7 @@ class CodeBlock(BaseModel):
 
                 if show_spans:
                     color = Colors.WHITE if highlighted else Colors.GRAY
-                    child_tree += f'{indent_str} {indent} {color}Span: {current_span}{Colors.RESET}\n'
+                    child_tree += f"{indent_str} {indent} {color}Span: {current_span}{Colors.RESET}\n"
 
             if (
                 exclude_not_highlighted
@@ -613,12 +613,12 @@ class CodeBlock(BaseModel):
             )
 
         is_visible = not highlight_spans or self.belongs_to_any_span(highlight_spans)
-        extra = ''
+        extra = ""
         if show_tokens:
-            extra += f' ({self.tokens} tokens)'
+            extra += f" ({self.tokens} tokens)"
 
         if include_references and self.relationships:
-            extra += ' references: ' + ', '.join(
+            extra += " references: " + ", ".join(
                 [str(ref) for ref in self.relationships]
             )
 
@@ -626,36 +626,36 @@ class CodeBlock(BaseModel):
             Colors.YELLOW
             if is_visible
             else Colors.GRAY
-            + (self.content.strip().replace('\n', '\\n') or '')
+            + (self.content.strip().replace("\n", "\\n") or "")
             + Colors.RESET
         )
 
         if self.identifier:
             if only_identifiers:
-                content = ''
+                content = ""
             content += Colors.GREEN if is_visible else Colors.GRAY
             if include_parameters and self.parameters:
                 content += f"{self.identifier}({', '.join([param.identifier for param in self.parameters])})"
             elif show_full_path:
-                content += f' ({self.path_string()})'
+                content += f" ({self.path_string()})"
             else:
-                content += f' ({self.identifier})'
+                content += f" ({self.identifier})"
 
             content += Colors.RESET
 
         if include_line_numbers:
-            extra += f' {self.start_line}-{self.end_line}'
+            extra += f" {self.start_line}-{self.end_line}"
 
         if debug and self.properties:
-            extra += f' properties: {self.properties}'
+            extra += f" properties: {self.properties}"
 
         if include_merge_history and self.merge_history:
-            extra += ' merge_history: ' + ', '.join(
+            extra += " merge_history: " + ", ".join(
                 [str(action) for action in self.merge_history]
             )
 
         type_color = Colors.BLUE if is_visible else Colors.GRAY
-        return f'{indent_str} {indent} {type_color}{self.type.value}{Colors.RESET} `{content}`{extra}{Colors.RESET}\n{child_tree}'
+        return f"{indent_str} {indent} {type_color}{self.type.value}{Colors.RESET} `{content}`{extra}{Colors.RESET}\n{child_tree}"
 
     def _to_prompt_string(
         self,
@@ -663,24 +663,24 @@ class CodeBlock(BaseModel):
         span_marker: SpanMarker = SpanMarker.COMMENT,
         show_line_numbers: bool = False,
     ) -> str:
-        contents = ''
+        contents = ""
 
         if show_span_id and self.belongs_to_span:
-            contents += '\n\n'
+            contents += "\n\n"
             if span_marker == SpanMarker.COMMENT:
                 span_comment = self.create_comment(
-                    f'span_id: {self.belongs_to_span.span_id}'
+                    f"span_id: {self.belongs_to_span.span_id}"
                 )
-                contents += f'{self.indentation}{span_comment}'
+                contents += f"{self.indentation}{span_comment}"
             elif span_marker == SpanMarker.TAG:
                 contents += f"\n<span id='{self.belongs_to_span.span_id}'>"
 
             if not self.pre_lines:
-                contents += '\n'
+                contents += "\n"
 
         def print_line(line_number):
             if not show_line_numbers:
-                return ''
+                return ""
             return str(line_number).ljust(6)
 
         # Just to write out the first line number when there are no pre_lines on first block
@@ -693,13 +693,13 @@ class CodeBlock(BaseModel):
 
         if self.pre_lines:
             for i in range(self.pre_lines):
-                contents += '\n'
+                contents += "\n"
                 contents += print_line(self.start_line - self.pre_lines + i + 1)
 
         contents += self.indentation + self.content_lines[0]
 
         for i, line in enumerate(self.content_lines[1:]):
-            contents += '\n'
+            contents += "\n"
             contents += print_line(self.start_line + i + 1)
             contents += line
 
@@ -711,14 +711,14 @@ class CodeBlock(BaseModel):
         start_line: Optional[int] = None,
         end_line: Optional[int] = None,
         show_outcommented_code: bool = True,
-        outcomment_code_comment: str = '...',
+        outcomment_code_comment: str = "...",
         show_span_id: bool = False,
         current_span_id: Optional[str] = None,
         show_line_numbers: bool = False,
         exclude_block_types: Optional[List[CodeBlockType]] = None,
         include_block_types: Optional[List[CodeBlockType]] = None,
     ):
-        contents = ''
+        contents = ""
 
         has_outcommented_code = False
         for i, child in enumerate(self.children):
@@ -791,11 +791,11 @@ class CodeBlock(BaseModel):
                 CodeBlockType.SPACE,
             ]
         ):
-            contents += '\n.    ' if show_line_numbers else '\n'
+            contents += "\n.    " if show_line_numbers else "\n"
             contents += child.create_commented_out_block(
                 outcomment_code_comment
             ).to_string()
-            contents += '\n'
+            contents += "\n"
 
         return contents
 
@@ -805,7 +805,7 @@ class CodeBlock(BaseModel):
 
         return self.full_path() == other.full_path()
 
-    def find_block_by_type(self, block_type: CodeBlockType) -> Optional['CodeBlock']:
+    def find_block_by_type(self, block_type: CodeBlockType) -> Optional["CodeBlock"]:
         if self.type == block_type:
             return self
 
@@ -816,7 +816,7 @@ class CodeBlock(BaseModel):
 
         return None
 
-    def find_type_in_parents(self, block_type: CodeBlockType) -> Optional['CodeBlock']:
+    def find_type_in_parents(self, block_type: CodeBlockType) -> Optional["CodeBlock"]:
         if not self.parent:
             return None
 
@@ -839,7 +839,7 @@ class CodeBlock(BaseModel):
 
     def find_type_group_in_parents(
         self, block_type_group: CodeBlockTypeGroup
-    ) -> Optional['CodeBlock']:
+    ) -> Optional["CodeBlock"]:
         if not self.parent:
             return None
 
@@ -884,10 +884,10 @@ class CodeBlock(BaseModel):
 
     def dict(self, **kwargs):
         # TODO: Add **kwargs to dict call
-        return super().dict(exclude={'parent', 'merge_history'})
+        return super().dict(exclude={"parent", "merge_history"})
 
     def path_string(self):
-        return '.'.join(self.full_path())
+        return ".".join(self.full_path())
 
     def full_path(self):
         path = []
@@ -905,13 +905,13 @@ class CodeBlock(BaseModel):
             return self.parent.root()
         return self
 
-    @deprecated('Use module()')
+    @deprecated("Use module()")
     def root(self):  # -> 'Module'
         return self.module
 
     def get_blocks(
         self, has_identifier: bool, include_types: Optional[List[CodeBlockType]] = None
-    ) -> List['CodeBlock']:
+    ) -> List["CodeBlock"]:
         blocks = [self]
 
         for child in self.children:
@@ -974,7 +974,7 @@ class CodeBlock(BaseModel):
                 return False
         return True
 
-    def find_errors(self) -> List['CodeBlock']:
+    def find_errors(self) -> List["CodeBlock"]:
         errors = []
 
         if self.children:
@@ -995,7 +995,7 @@ class CodeBlock(BaseModel):
 
         return errors
 
-    def create_commented_out_block(self, comment_out_str: str = '...'):
+    def create_commented_out_block(self, comment_out_str: str = "..."):
         return CodeBlock(
             type=CodeBlockType.COMMENTED_OUT_CODE,
             indentation=self.indentation,
@@ -1004,7 +1004,7 @@ class CodeBlock(BaseModel):
             content=self.create_comment(comment_out_str),
         )
 
-    def create_comment_block(self, comment: str = '...', pre_lines: int = 1):
+    def create_comment_block(self, comment: str = "...", pre_lines: int = 1):
         return CodeBlock(
             type=CodeBlockType.COMMENT,
             indentation=self.indentation,
@@ -1014,26 +1014,26 @@ class CodeBlock(BaseModel):
         )
 
     def create_comment(self, comment: str) -> str:
-        symbol = get_comment_symbol('python')  # FIXME: Derive language from Module
-        return f'{symbol} {comment}'
+        symbol = get_comment_symbol("python")  # FIXME: Derive language from Module
+        return f"{symbol} {comment}"
 
     def add_indentation(self, indentation: str):
         if self.pre_lines:
             self.indentation += indentation
 
         # TODO: Find a more graceful way to solve multi line blocks
-        if '\n' in self.content:
-            lines = self.content.split('\n')
+        if "\n" in self.content:
+            lines = self.content.split("\n")
             content = lines[0]
             for line in lines[1:]:
-                if line.startswith(' '):
-                    content += '\n' + indentation + line
+                if line.startswith(" "):
+                    content += "\n" + indentation + line
             self.content = content
 
         for child in self.children:
             child.add_indentation(indentation)
 
-    def find_by_path(self, path: Optional[List[str]] = None) -> Optional['CodeBlock']:
+    def find_by_path(self, path: Optional[List[str]] = None) -> Optional["CodeBlock"]:
         if path is None:
             return None
 
@@ -1049,7 +1049,7 @@ class CodeBlock(BaseModel):
 
         return None
 
-    def find_blocks_by_span_id(self, span_id: str) -> List['CodeBlock']:
+    def find_blocks_by_span_id(self, span_id: str) -> List["CodeBlock"]:
         blocks = []
         if self.belongs_to_span and self.belongs_to_span.span_id == span_id:
             blocks.append(self)
@@ -1061,8 +1061,8 @@ class CodeBlock(BaseModel):
         return blocks
 
     def find_last_before_span(
-        self, span_id: str, last_before_span: Optional['CodeBlock'] = None
-    ) -> Optional['CodeBlock']:
+        self, span_id: str, last_before_span: Optional["CodeBlock"] = None
+    ) -> Optional["CodeBlock"]:
         if self.belongs_to_span and self.belongs_to_span.span_id == span_id:
             return last_before_span
 
@@ -1079,7 +1079,7 @@ class CodeBlock(BaseModel):
 
         return None
 
-    def find_first_by_span_id(self, span_id: str) -> Optional['CodeBlock']:
+    def find_first_by_span_id(self, span_id: str) -> Optional["CodeBlock"]:
         if self.belongs_to_span and self.belongs_to_span.span_id == span_id:
             return self
 
@@ -1090,7 +1090,7 @@ class CodeBlock(BaseModel):
 
         return None
 
-    def find_last_by_span_id(self, span_id: str) -> Optional['CodeBlock']:
+    def find_last_by_span_id(self, span_id: str) -> Optional["CodeBlock"]:
         for child in reversed(self.children):
             if child.belongs_to_span and child.belongs_to_span.span_id == span_id:
                 return child
@@ -1101,7 +1101,7 @@ class CodeBlock(BaseModel):
 
         return None
 
-    def has_any_block(self, blocks: List['CodeBlock']) -> bool:
+    def has_any_block(self, blocks: List["CodeBlock"]) -> bool:
         for block in blocks:
             if block.full_path()[: len(self.full_path())] == self.full_path():
                 return True
@@ -1123,7 +1123,7 @@ class CodeBlock(BaseModel):
                     return found
         return None
 
-    def find_blocks_with_identifier(self, identifier: str) -> List['CodeBlock']:
+    def find_blocks_with_identifier(self, identifier: str) -> List["CodeBlock"]:
         blocks = []
         for child_block in self.children:
             if child_block.identifier == identifier:
@@ -1149,7 +1149,7 @@ class CodeBlock(BaseModel):
 
     def find_blocks_with_types(
         self, block_types: List[CodeBlockType]
-    ) -> List['CodeBlock']:
+    ) -> List["CodeBlock"]:
         matching_blocks = []
         if self.type in block_types:
             matching_blocks.append(self)
@@ -1167,10 +1167,10 @@ class CodeBlock(BaseModel):
                 return True
         return False
 
-    def find_blocks_with_type(self, block_type: CodeBlockType) -> List['CodeBlock']:
+    def find_blocks_with_type(self, block_type: CodeBlockType) -> List["CodeBlock"]:
         return self.find_blocks_with_types([block_type])
 
-    def find_first_by_start_line(self, start_line: int) -> Optional['CodeBlock']:
+    def find_first_by_start_line(self, start_line: int) -> Optional["CodeBlock"]:
         for child in self.children:
             if child.start_line >= start_line:
                 return child
@@ -1187,7 +1187,7 @@ class CodeBlock(BaseModel):
 
     def find_last_by_end_line(
         self, end_line: int, tokens: Optional[int] = None
-    ) -> Optional['CodeBlock']:
+    ) -> Optional["CodeBlock"]:
         last_child = None
         for child in self.children:
             if child.start_line > end_line or (tokens and child.tokens > tokens):
@@ -1205,7 +1205,7 @@ class CodeBlock(BaseModel):
 
         return None
 
-    def find_closest_indexed_parent(self) -> Optional['CodeBlock']:
+    def find_closest_indexed_parent(self) -> Optional["CodeBlock"]:
         if self.is_indexed:
             return self
 
@@ -1222,7 +1222,7 @@ class CodeBlock(BaseModel):
             indexed_blocks.extend(child.find_indexed_blocks())
         return indexed_blocks
 
-    def get_indexed_blocks(self) -> List['CodeBlock']:
+    def get_indexed_blocks(self) -> List["CodeBlock"]:
         blocks = []
         for child in self.children:
             if child.is_indexed:
@@ -1264,7 +1264,7 @@ class CodeBlock(BaseModel):
             previous_tokens = 0
         return self.tokens + previous_tokens
 
-    def last_block_until_line(self, line_number: int, tokens: int) -> 'CodeBlock':
+    def last_block_until_line(self, line_number: int, tokens: int) -> "CodeBlock":
         if self.end_line < line_number:
             if (
                 not self.next

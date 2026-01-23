@@ -106,7 +106,9 @@ def test_retrieve_documents_runs_pipeline(monkeypatch):
                 result = step(result)
             return result
 
-    fake_passthrough = types.SimpleNamespace(assign=lambda **kwargs: DummyChain(kwargs["docs"]))
+    fake_passthrough = types.SimpleNamespace(
+        assign=lambda **kwargs: DummyChain(kwargs["docs"])
+    )
 
     monkeypatch.setattr(rag_tools, "milvus_retriever", DummyRetriever())
     monkeypatch.setattr(rag_tools, "RunnablePassthrough", fake_passthrough)

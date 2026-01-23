@@ -5,11 +5,11 @@ from pydantic import BaseModel, Field
 
 class FileWithSpans(BaseModel):
     file_path: str = Field(
-        description='The file path where the relevant code is found.'
+        description="The file path where the relevant code is found."
     )
     span_ids: List[str] = Field(
         default_factory=list,
-        description='The span ids of the relevant code in the file',
+        description="The span ids of the relevant code in the file",
     )
 
     def add_span_id(self, span_id):
@@ -34,11 +34,11 @@ class EmptyRequest(ActionRequest):
 
 
 class Finish(ActionRequest):
-    thoughts: str = Field(..., description='The reason to finishing the request.')
+    thoughts: str = Field(..., description="The reason to finishing the request.")
 
 
 class Reject(ActionRequest):
-    thoughts: str = Field(..., description='The reason for rejecting the request.')
+    thoughts: str = Field(..., description="The reason for rejecting the request.")
 
 
 class Content(ActionRequest):
@@ -52,13 +52,13 @@ class Message(BaseModel):
 
 
 class AssistantMessage(Message):
-    role: str = 'assistant'
+    role: str = "assistant"
     content: Optional[str] = None
     action: Optional[ActionRequest] = Field(default=None)
 
 
 class UserMessage(Message):
-    role: str = 'user'
+    role: str = "user"
     content: Optional[str] = None
 
 
@@ -69,7 +69,7 @@ class ActionResponse(BaseModel):
 
     @classmethod
     def retry(cls, retry_message: str):
-        return cls(trigger='retry', retry_message=retry_message)
+        return cls(trigger="retry", retry_message=retry_message)
 
     @classmethod
     def transition(cls, trigger: str, output: Optional[dict[str, Any]] = None):

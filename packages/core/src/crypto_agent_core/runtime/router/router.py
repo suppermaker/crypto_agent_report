@@ -1,6 +1,5 @@
 from typing import Annotated
 
-from deepagents import CompiledSubAgent
 from langchain.agents import create_agent
 from langchain.agents.middleware import ModelRequest, dynamic_prompt
 from langchain_core.tools import tool
@@ -30,8 +29,9 @@ def get_targets_prompts(request: ModelRequest) -> str:
 
 """
 
+
 @tool
-def route_domain_agent(state:Annotated[dict, InjectedState]):
+def route_domain_agent(state: Annotated[dict, InjectedState]):
     """将任务转交给指定的领域智能体处理。"""
     # domain_agent_selector = CompiledSubAgent(
     #     name="domain_agent_selector",
@@ -43,17 +43,11 @@ def route_domain_agent(state:Annotated[dict, InjectedState]):
     #     )
     # )
     domain_agent_selector = create_agent(
-            model=qwen3_max,
-            tools=[],
-            middleware=[get_targets_prompts]
-        )
+        model=qwen3_max, tools=[], middleware=[get_targets_prompts]
+    )
     target_name = domain_agent_selector.invoke(input=state)["messages"][-1].content
-    print("正在将请求转发给",target_name,"处理。")
+    print("正在将请求转发给", target_name, "处理。")
     return Command(
         goto=[target_name],
         graph=Command.PARENT,
     )
-
-
-
-

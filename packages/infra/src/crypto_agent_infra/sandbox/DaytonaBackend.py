@@ -10,8 +10,12 @@ from typing import Generator
 from typing import List, Tuple
 
 from daytona import Sandbox
-from deepagents.backends.protocol import ExecuteResponse, FileDownloadResponse, FileUploadResponse, \
-    SandboxBackendProtocol
+from deepagents.backends.protocol import (
+    ExecuteResponse,
+    FileDownloadResponse,
+    FileUploadResponse,
+    SandboxBackendProtocol,
+)
 from deepagents.backends.sandbox import BaseSandbox
 
 
@@ -38,8 +42,8 @@ class DaytonaBackend(BaseSandbox):
         return self._sandbox.id
 
     def execute(
-            self,
-            command: str,
+        self,
+        command: str,
     ) -> ExecuteResponse:
         """Execute a command in the sandbox and return ExecuteResponse.
 
@@ -121,7 +125,9 @@ class DaytonaBackend(BaseSandbox):
         from daytona import FileUpload
 
         # Create batch upload request using Daytona's native batch API
-        upload_requests = [FileUpload(source=content, destination=path) for path, content in files]
+        upload_requests = [
+            FileUpload(source=content, destination=path) for path, content in files
+        ]
         self._sandbox.fs.upload_files(upload_requests)
 
         # TODO: Check if Daytona returns error info and map to FileOperationError codes
@@ -163,7 +169,7 @@ def _run_sandbox_setup(backend: SandboxBackendProtocol, setup_script_path: str) 
 
 @contextmanager
 def create_daytona_sandbox(
-        *, sandbox_id: str | None = None, setup_script_path: str | None = None
+    *, sandbox_id: str | None = None, setup_script_path: str | None = None
 ) -> Generator[SandboxBackendProtocol, None, None]:
     """Create Daytona sandbox.
 
@@ -179,6 +185,7 @@ def create_daytona_sandbox(
         If sandbox_id is provided, this will raise NotImplementedError.
     """
     from daytona import Daytona, DaytonaConfig, DaytonaError
+
     sandbox = None
 
     api_key = os.environ.get("DAYTONA_API_KEY")
@@ -232,8 +239,9 @@ def create_daytona_sandbox(
             print(f"[yellow]⚠ Cleanup failed: {e}[/yellow]")
 
 
-
-def upload_agent_skills(backend, local_skills_root: str, remote_skills_root: str = "/home/daytona/skills"):
+def upload_agent_skills(
+    backend, local_skills_root: str, remote_skills_root: str = "/home/daytona/skills"
+):
     """
     递归扫描本地 skills 目录并批量上传到 Daytona 沙箱。
 

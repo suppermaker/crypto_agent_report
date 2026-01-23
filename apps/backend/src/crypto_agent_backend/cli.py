@@ -15,7 +15,7 @@ def list_agents():
     """列出所有可用的智能体"""
     click.echo("可用智能体:")
     try:
-        eps = entry_points(group='crypto_agents.domain')
+        eps = entry_points(group="crypto_agents.domain")
         for ep in eps:
             click.echo(f"  - {ep.name}: {ep.value}")
     except Exception as e:
@@ -23,11 +23,11 @@ def list_agents():
 
 
 @cli.command()
-@click.argument('agent_name')
+@click.argument("agent_name")
 def run_agent(agent_name):
     """运行指定的智能体"""
     try:
-        eps = entry_points(group='crypto_agents.domain')
+        eps = entry_points(group="crypto_agents.domain")
         for ep in eps:
             if ep.name == agent_name:
                 agent_class = ep.load()
@@ -44,13 +44,14 @@ def run_agent(agent_name):
 
 
 @cli.command()
-@click.option('--host', default='0.0.0.0', help='服务器地址')
-@click.option('--port', default=8000, help='服务器端口')
+@click.option("--host", default="0.0.0.0", help="服务器地址")
+@click.option("--port", default=8000, help="服务器端口")
 def webui(host, port):
     """启动Web界面"""
     try:
         from crypto_agent_backend.src.server import app
         import uvicorn
+
         uvicorn.run(app, host=host, port=port)
     except ImportError:
         click.echo("WebUI后端未安装")
@@ -58,5 +59,5 @@ def webui(host, port):
         click.echo(f"启动WebUI时出错: {e}")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     cli()

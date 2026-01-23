@@ -105,22 +105,22 @@ class CodeIndex:
 
         settings = IndexSettings.from_persist_dir(persist_dir)
         embed_model = AzureOpenAIEmbedding(
-            model='text-embedding-3-small',
-            deployment_name='miblab-text-embed-small',
-            api_key=os.environ.get('AZURE_OPENAI_API_KEY_EMBED'),
-            azure_endpoint=os.environ.get('AZURE_OPENAI_ENDPOINT_EMBED'),
-            api_version='2024-06-01',
+            model="text-embedding-3-small",
+            deployment_name="miblab-text-embed-small",
+            api_key=os.environ.get("AZURE_OPENAI_API_KEY_EMBED"),
+            azure_endpoint=os.environ.get("AZURE_OPENAI_ENDPOINT_EMBED"),
+            api_version="2024-06-01",
         )
 
-        if os.path.exists(os.path.join(persist_dir, 'blocks_by_class_name.json')):
-            with open(os.path.join(persist_dir, 'blocks_by_class_name.json'), 'r') as f:
+        if os.path.exists(os.path.join(persist_dir, "blocks_by_class_name.json")):
+            with open(os.path.join(persist_dir, "blocks_by_class_name.json"), "r") as f:
                 blocks_by_class_name = json.load(f)
         else:
             blocks_by_class_name = {}
 
-        if os.path.exists(os.path.join(persist_dir, 'blocks_by_function_name.json')):
+        if os.path.exists(os.path.join(persist_dir, "blocks_by_function_name.json")):
             with open(
-                os.path.join(persist_dir, 'blocks_by_function_name.json'), 'r'
+                os.path.join(persist_dir, "blocks_by_function_name.json"), "r"
             ) as f:
                 blocks_by_function_name = json.load(f)
         else:
@@ -144,29 +144,29 @@ class CodeIndex:
             response.raise_for_status()
 
             with tempfile.TemporaryDirectory() as temp_dir:
-                temp_zip_file = os.path.join(temp_dir, url.split('/')[-1])
+                temp_zip_file = os.path.join(temp_dir, url.split("/")[-1])
 
-                with open(temp_zip_file, 'wb') as data:
+                with open(temp_zip_file, "wb") as data:
                     for chunk in response.iter_content(chunk_size=8192):
                         data.write(chunk)
 
                 shutil.unpack_archive(temp_zip_file, persist_dir)
 
         except requests.exceptions.HTTPError as e:
-            logger.exception(f'HTTP Error while fetching {url}')
+            logger.exception(f"HTTP Error while fetching {url}")
             raise e
         except Exception as e:
-            logger.exception(f'Failed to download {url}')
+            logger.exception(f"Failed to download {url}")
             raise e
 
-        logger.info(f'Downloaded existing index from {url}.')
+        logger.info(f"Downloaded existing index from {url}.")
 
         vector_store = SimpleFaissVectorStore.from_persist_dir(persist_dir)
         docstore = SimpleDocumentStore.from_persist_dir(persist_dir)
 
-        if not os.path.exists(os.path.join(persist_dir, 'settings.json')):
+        if not os.path.exists(os.path.join(persist_dir, "settings.json")):
             # TODO: Remove this when new indexes are uploaded
-            settings = IndexSettings(embed_model='voyage-code-2')
+            settings = IndexSettings(embed_model="voyage-code-2")
         else:
             settings = IndexSettings.from_persist_dir(persist_dir)
 
@@ -210,7 +210,7 @@ class CodeIndex:
 
                 if len(results) > 0 and len(results) <= max_results:
                     return SearchCodeResponse(
-                        message=f'Found {len(results)} hits.',
+                        message=f"Found {len(results)} hits.",
                         hits=results,
                     )
 
@@ -233,7 +233,7 @@ class CodeIndex:
         class_names: Optional[List[str]] = None,
         function_names: Optional[List[str]] = None,
         file_pattern: Optional[str] = None,
-        category: str = 'implementation',
+        category: str = "implementation",
         max_results: int = 25,
         max_hits_without_exact_match: int = 100,
         max_exact_results: int = 5,
@@ -241,18 +241,18 @@ class CodeIndex:
         exact_match_if_possible: bool = False,
     ) -> SearchCodeResponse:
         if query is None:
-            query = ''
+            query = ""
 
         if class_names:
-            query += f', class {class_names}'
+            query += f", class {class_names}"
 
         if function_names:
-            query += f', function {function_names}'
+            query += f", function {function_names}"
 
-        message = ''
+        message = ""
         if file_pattern:
-            if category != 'test':
-                exclude_files = self._file_repo.matching_files('**/test*/**')
+            if category != "test":
+                exclude_files = self._file_repo.matching_files("**/test*/**")
             else:
                 exclude_files = []
 
@@ -263,9 +263,9 @@ class CodeIndex:
 
             if not matching_files:
                 logger.info(
-                    f'semantic_search() No files found for file pattern {file_pattern}. Will search all files...'
+                    f"semantic_search() No files found for file pattern {file_pattern}. Will search all files..."
                 )
-                message += f'No files found for file pattern {file_pattern}. Will search all files.\n'
+                message += f"No files found for file pattern {file_pattern}. Will search all files.\n"
                 file_pattern = None
 
         search_results = self._vector_search(
@@ -284,7 +284,7 @@ class CodeIndex:
             file = self._file_repo.get_file(search_hit.file_path)
             if not file:
                 logger.warning(
-                    f'semantic_search() Could not find file {search_hit.file_path}.'
+                    f"semantic_search() Could not find file {search_hit.file_path}."
                 )
                 continue
 
@@ -296,7 +296,7 @@ class CodeIndex:
                     spans.append(span)
                 else:
                     logger.debug(
-                        f'semantic_search() Could not find span with id {span_id} in file {file.file_path}'
+                        f"semantic_search() Could not find span with id {span_id} in file {file.file_path}"
                     )
 
                     spans_by_line_number = file.module.find_spans_by_line_numbers(
@@ -371,19 +371,19 @@ class CodeIndex:
 
         if class_names or function_names:
             logger.info(
-                f'semantic_search() Filtered out {filtered_out} spans by class names {class_names} and function names {function_names}.'
+                f"semantic_search() Filtered out {filtered_out} spans by class names {class_names} and function names {function_names}."
             )
 
         if require_exact_query_match:
             logger.info(
-                f'semantic_search() Found {spans_with_exact_query_match} code spans with exact match out of {span_count} spans.'
+                f"semantic_search() Found {spans_with_exact_query_match} code spans with exact match out of {span_count} spans."
             )
-            message = f'Found {spans_with_exact_query_match} code spans with code that matches the exact query `{query}`.'
+            message = f"Found {spans_with_exact_query_match} code spans with code that matches the exact query `{query}`."
         else:
             logger.info(
-                f'semantic_search() Found {span_count} code spans in {len(files_with_spans.values())} files.'
+                f"semantic_search() Found {span_count} code spans in {len(files_with_spans.values())} files."
             )
-            message = f'Found {span_count} code spans.'
+            message = f"Found {span_count} code spans."
 
         return SearchCodeResponse(message=message, hits=list(files_with_spans.values()))
 
@@ -393,11 +393,11 @@ class CodeIndex:
         function_names: Optional[List[str]] = None,
         file_pattern: Optional[str] = None,
         include_functions_in_class: bool = True,
-        category: str = 'implementation',
+        category: str = "implementation",
     ) -> SearchCodeResponse:
         if not class_names and not function_names:
             raise ValueError(
-                'At least one of class_name or function_name must be provided.'
+                "At least one of class_name or function_name must be provided."
             )
 
         paths = []
@@ -411,21 +411,21 @@ class CodeIndex:
                 paths.extend(self._blocks_by_class_name.get(class_name, []))
 
         logger.info(
-            f'find_by_name(class_name={class_names}, function_name={function_names}, file_pattern={file_pattern}) {len(paths)} hits.'
+            f"find_by_name(class_name={class_names}, function_name={function_names}, file_pattern={file_pattern}) {len(paths)} hits."
         )
 
         if not paths:
             if function_names:
                 return SearchCodeResponse(
-                    message=f'No functions found with the name {function_names}.'
+                    message=f"No functions found with the name {function_names}."
                 )
             else:
                 return SearchCodeResponse(
-                    message=f'No classes found with the name {class_names}.'
+                    message=f"No classes found with the name {class_names}."
                 )
 
-        if category != 'test':
-            exclude_files = self._file_repo.matching_files('**/test*/**')
+        if category != "test":
+            exclude_files = self._file_repo.matching_files("**/test*/**")
 
             filtered_paths = []
             for file_path, block_path in paths:
@@ -435,7 +435,7 @@ class CodeIndex:
             filtered_out_test_files = len(paths) - len(filtered_paths)
             if filtered_out_test_files > 0:
                 logger.info(
-                    f'find_by_name() Filtered out {filtered_out_test_files} test files.'
+                    f"find_by_name() Filtered out {filtered_out_test_files} test files."
                 )
 
             paths = filtered_paths
@@ -453,12 +453,12 @@ class CodeIndex:
                 filtered_out_by_file_pattern = len(paths) - len(filtered_paths)
                 if filtered_paths:
                     logger.info(
-                        f'find_by_name() Filtered out {filtered_out_by_file_pattern} files by file pattern.'
+                        f"find_by_name() Filtered out {filtered_out_by_file_pattern} files by file pattern."
                     )
                     paths = filtered_paths
                 else:
                     logger.info(
-                        f'find_by_name() No files found for file pattern {file_pattern}. Will search all files...'
+                        f"find_by_name() No files found for file pattern {file_pattern}. Will search all files..."
                     )
                     check_all_files = True
 
@@ -504,26 +504,26 @@ class CodeIndex:
 
         if filtered_out_by_class_name > 0:
             logger.info(
-                f'find_by_function_name() Filtered out {filtered_out_by_class_name} functions by class name {class_name}.'
+                f"find_by_function_name() Filtered out {filtered_out_by_class_name} functions by class name {class_name}."
             )
 
         if invalid_blocks > 0:
             logger.info(
-                f'find_by_function_name() Ignored {invalid_blocks} invalid blocks.'
+                f"find_by_function_name() Ignored {invalid_blocks} invalid blocks."
             )
 
         if check_all_files and len(files_with_spans) > 0:
             message = f"The file pattern {file_pattern} didn't match any files. But I found {len(files_with_spans)} matches in other files."
         elif len(files_with_spans):
-            message = f'Found {len(files_with_spans)} hits.'
+            message = f"Found {len(files_with_spans)} hits."
         elif class_names and function_names:
-            message = f'No functions found with the names {function_names} in class {class_names}.'
+            message = f"No functions found with the names {function_names} in class {class_names}."
         elif class_names:
-            message = f'No classes found with the name {class_names}.'
+            message = f"No classes found with the name {class_names}."
         elif function_names:
-            message = f'No functions found with the names {function_names}.'
+            message = f"No functions found with the names {function_names}."
         else:
-            message = 'No results found.'
+            message = "No results found."
 
         file_paths = [file.file_path for file in files_with_spans.values()]
         if file_pattern:
@@ -557,32 +557,32 @@ class CodeIndex:
 
     def _vector_search(
         self,
-        query: str = '',
+        query: str = "",
         exact_query_match: bool = False,
-        category: str = 'implementation',
+        category: str = "implementation",
         file_pattern: Optional[str] = None,
         exact_content_match: Optional[str] = None,
     ):
         if file_pattern:
-            query += f' file:{file_pattern}'
+            query += f" file:{file_pattern}"
 
         if exact_content_match:
-            query += '\n' + exact_content_match
+            query += "\n" + exact_content_match
 
         if not query:
             raise ValueError(
-                'At least one of query, span_keywords or content_keywords must be provided.'
+                "At least one of query, span_keywords or content_keywords must be provided."
             )
 
         logger.info(
-            f'vector_search() Searching for query [{query[:50]}...] and file pattern [{file_pattern}].'
+            f"vector_search() Searching for query [{query[:50]}...] and file pattern [{file_pattern}]."
         )
 
         query_embedding = self._embed_model.get_query_embedding(query)
 
         filters = MetadataFilters(filters=[], condition=FilterCondition.AND)
         if category:
-            filters.filters.append(MetadataFilter(key='category', value=category))
+            filters.filters.append(MetadataFilter(key="category", value=category))
 
         query_bundle = VectorStoreQuery(
             query_str=query,
@@ -603,15 +603,15 @@ class CodeIndex:
             include_files = self._file_repo.matching_files(file_pattern)
             if len(include_files) == 0:
                 logger.info(
-                    f'vector_search() No files found for file pattern {file_pattern}, return empty result...'
+                    f"vector_search() No files found for file pattern {file_pattern}, return empty result..."
                 )
                 return []
         else:
             include_files = []
 
-        if category != 'test':
+        if category != "test":
             exclude_files = self._file_repo.find_files(
-                ['**/tests/**', 'tests*', '*_test.py', 'test_*.py']
+                ["**/tests/**", "tests*", "*_test.py", "test_*.py"]
             )
         else:
             exclude_files = set()
@@ -625,11 +625,11 @@ class CodeIndex:
                 # TODO: Retry to get top_k results
                 continue
 
-            if exclude_files and node_doc.metadata['file_path'] in exclude_files:
+            if exclude_files and node_doc.metadata["file_path"] in exclude_files:
                 filtered_out_snippets += 1
                 continue
 
-            if include_files and node_doc.metadata['file_path'] not in include_files:
+            if include_files and node_doc.metadata["file_path"] not in include_files:
                 filtered_out_snippets += 1
                 continue
 
@@ -642,23 +642,23 @@ class CodeIndex:
                     filtered_out_snippets += 1
                     continue
 
-            if node_doc.metadata['file_path'] not in sum_tokens_per_file:
-                sum_tokens_per_file[node_doc.metadata['file_path']] = 0
+            if node_doc.metadata["file_path"] not in sum_tokens_per_file:
+                sum_tokens_per_file[node_doc.metadata["file_path"]] = 0
 
-            sum_tokens += node_doc.metadata['tokens']
-            sum_tokens_per_file[node_doc.metadata['file_path']] += node_doc.metadata[
-                'tokens'
+            sum_tokens += node_doc.metadata["tokens"]
+            sum_tokens_per_file[node_doc.metadata["file_path"]] += node_doc.metadata[
+                "tokens"
             ]
 
             code_snippet = CodeSnippet(
                 id=node_doc.id_,
-                file_path=node_doc.metadata['file_path'],
+                file_path=node_doc.metadata["file_path"],
                 distance=distance,
                 content=node_doc.get_content(),
-                tokens=node_doc.metadata['tokens'],
-                span_ids=node_doc.metadata.get('span_ids', []),
-                start_line=node_doc.metadata.get('start_line', None),
-                end_line=node_doc.metadata.get('end_line', None),
+                tokens=node_doc.metadata["tokens"],
+                span_ids=node_doc.metadata.get("span_ids", []),
+                start_line=node_doc.metadata.get("start_line", None),
+                end_line=node_doc.metadata.get("end_line", None),
             )
 
             search_results.append(code_snippet)
@@ -666,9 +666,9 @@ class CodeIndex:
         # TODO: Rerank by file pattern if no exact matches on file pattern
 
         logger.info(
-            f'vector_search() Returning {len(search_results)} search results. '
-            f'(Ignored {ignored_removed_snippets} removed search results. '
-            f'Filtered out {filtered_out_snippets} search results.)'
+            f"vector_search() Returning {len(search_results)} search results. "
+            f"(Ignored {ignored_removed_snippets} removed search results. "
+            f"Filtered out {filtered_out_snippets} search results.)"
         )
 
         return search_results
@@ -683,27 +683,27 @@ class CodeIndex:
 
         # Only extract file name and type to not trigger unnecessary embedding jobs
         def file_metadata_func(file_path: str) -> Dict:
-            file_path = file_path.replace(repo_path, '')
-            if file_path.startswith('/'):
+            file_path = file_path.replace(repo_path, "")
+            if file_path.startswith("/"):
                 file_path = file_path[1:]
 
             test_patterns = [
-                '**/test/**',
-                '**/tests/**',
-                '**/test_*.py',
-                '**/*_test.py',
+                "**/test/**",
+                "**/tests/**",
+                "**/test_*.py",
+                "**/*_test.py",
             ]
             category = (
-                'test'
+                "test"
                 if any(fnmatch.fnmatch(file_path, pattern) for pattern in test_patterns)
-                else 'implementation'
+                else "implementation"
             )
 
             return {
-                'file_path': file_path,
-                'file_name': os.path.basename(file_path),
-                'file_type': mimetypes.guess_type(file_path)[0],
-                'category': category,
+                "file_path": file_path,
+                "file_name": os.path.basename(file_path),
+                "file_type": mimetypes.guess_type(file_path)[0],
+                "category": category,
             }
 
         reader = SimpleDirectoryReader(
@@ -712,7 +712,7 @@ class CodeIndex:
             input_files=input_files,
             filename_as_id=True,
             # required_exts=['.py'],  # TODO: Shouldn't be hardcoded and filtered
-            required_exts=['.py', '.sol'],
+            required_exts=[".py", ".sol"],
             recursive=True,
         )
 
@@ -724,7 +724,7 @@ class CodeIndex:
         )
 
         docs = reader.load_data()
-        logger.info(f'Read {len(docs)} documents')
+        logger.info(f"Read {len(docs)} documents")
 
         blocks_by_class_name: dict[str, list] = {}
         blocks_by_function_name: dict[str, list] = {}
@@ -765,7 +765,7 @@ class CodeIndex:
             ]
         )
         logger.info(
-            f'Prepared {len(prepared_nodes)} nodes and {prepared_tokens} tokens'
+            f"Prepared {len(prepared_nodes)} nodes and {prepared_tokens} tokens"
         )
 
         embedded_nodes = embed_pipeline.run(
@@ -778,7 +778,7 @@ class CodeIndex:
             ]
         )
         logger.info(
-            f'Embedded {len(embedded_nodes)} vectors with {embedded_tokens} tokens'
+            f"Embedded {len(embedded_nodes)} vectors with {embedded_tokens} tokens"
         )
 
         self._blocks_by_class_name = blocks_by_class_name
@@ -793,10 +793,10 @@ class CodeIndex:
         )
         self._settings.persist(persist_dir)
 
-        with open(os.path.join(persist_dir, 'blocks_by_class_name.json'), 'w') as f:
+        with open(os.path.join(persist_dir, "blocks_by_class_name.json"), "w") as f:
             f.write(json.dumps(self._blocks_by_class_name, indent=2))
 
-        with open(os.path.join(persist_dir, 'blocks_by_function_name.json'), 'w') as f:
+        with open(os.path.join(persist_dir, "blocks_by_function_name.json"), "w") as f:
             f.write(json.dumps(self._blocks_by_function_name, indent=2))
 
 
@@ -804,13 +804,13 @@ def _rerank_files(file_paths: List[str], file_pattern: str):
     if len(file_paths) < 2:
         return file_paths
 
-    tokenized_query = file_pattern.replace('.py', '').replace('*', '').split('/')
+    tokenized_query = file_pattern.replace(".py", "").replace("*", "").split("/")
     tokenized_query = [part for part in tokenized_query if part.strip()]
-    query = '/'.join(tokenized_query)
+    query = "/".join(tokenized_query)
 
     scored_files = []
     for file_path in file_paths:
-        cleaned_file_path = file_path.replace('.py', '')
+        cleaned_file_path = file_path.replace(".py", "")
         score = fuzz.partial_ratio(cleaned_file_path, query)
         scored_files.append((file_path, score))
 
@@ -819,14 +819,14 @@ def _rerank_files(file_paths: List[str], file_pattern: str):
     sorted_file_paths = [file for file, score in scored_files]
 
     logger.info(
-        f'rerank_files() Reranked {len(file_paths)} files with query {tokenized_query}. First hit {sorted_file_paths[0]}'
+        f"rerank_files() Reranked {len(file_paths)} files with query {tokenized_query}. First hit {sorted_file_paths[0]}"
     )
 
     return sorted_file_paths
 
 
 def is_string_in(s1, s2):
-    s1_clean = s1.replace(' ', '').replace('\t', '').replace('\n', '')
-    s2_clean = s2.replace(' ', '').replace('\t', '').replace('\n', '')
+    s1_clean = s1.replace(" ", "").replace("\t", "").replace("\n", "")
+    s2_clean = s2.replace(" ", "").replace("\t", "").replace("\n", "")
     found_in = s1_clean in s2_clean
     return found_in

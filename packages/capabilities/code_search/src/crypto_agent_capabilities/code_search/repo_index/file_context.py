@@ -40,7 +40,7 @@ class ContextSpan(BaseModel):
         return self.model_dump(**kwargs)
 
     def model_dump(self, **kwargs):
-        return {'span_id': self.span_id, 'tokens': self.tokens}
+        return {"span_id": self.span_id, "tokens": self.tokens}
 
 
 @dataclass
@@ -79,7 +79,7 @@ class ContextFile(BaseModel):
         show_line_numbers=False,
         exclude_comments=False,
         show_outcommented_code=False,
-        outcomment_code_comment: str = '...',
+        outcomment_code_comment: str = "...",
     ):
         if self.file.supports_codeblocks:
             if (
@@ -88,9 +88,9 @@ class ContextFile(BaseModel):
                 and len(self.span_ids) == 0
             ):
                 logger.warning(
-                    f'No span ids provided for {self.file_path}, return empty'
+                    f"No span ids provided for {self.file_path}, return empty"
                 )
-                return ''
+                return ""
 
             code = self._to_prompt(
                 code_block=self.module,
@@ -103,7 +103,7 @@ class ContextFile(BaseModel):
         else:
             code = self._to_prompt_with_line_spans(show_span_id=show_span_ids)
 
-        return f'{self.file_path}\n```\n{code}\n```\n'
+        return f"{self.file_path}\n```\n{code}\n```\n"
 
     def _find_span(self, codeblock: CodeBlock) -> Optional[ContextSpan]:
         if not codeblock.belongs_to_span:
@@ -126,12 +126,12 @@ class ContextFile(BaseModel):
         return None
 
     def _to_prompt_with_line_spans(self, show_span_id: bool = False) -> str:
-        content_lines = self.content.split('\n')
+        content_lines = self.content.split("\n")
 
         if not self.span_ids:
             return self.content
 
-        prompt_content = ''
+        prompt_content = ""
         outcommented = True
         for i, line in enumerate(content_lines):
             line_no = i + 1
@@ -139,12 +139,12 @@ class ContextFile(BaseModel):
             span = self._within_span(line_no)
             if span:
                 if outcommented and show_span_id:
-                    prompt_content += f'<span id={span.span_id}>\n'
+                    prompt_content += f"<span id={span.span_id}>\n"
 
-                prompt_content += line + '\n'
+                prompt_content += line + "\n"
                 outcommented = False
             elif not outcommented:
-                prompt_content += '... other code\n'
+                prompt_content += "... other code\n"
                 outcommented = True
 
         return prompt_content
@@ -154,12 +154,12 @@ class ContextFile(BaseModel):
         code_block: CodeBlock,
         current_span: CurrentPromptSpan | None = None,
         show_outcommented_code: bool = True,
-        outcomment_code_comment: str = '...',
+        outcomment_code_comment: str = "...",
         show_span_id: bool = False,
         show_line_numbers: bool = False,
         exclude_comments: bool = False,
     ):
-        contents = ''
+        contents = ""
         if current_span is None:
             current_span = CurrentPromptSpan()
         outcommented_block = None
@@ -287,13 +287,13 @@ class ContextFile(BaseModel):
                 self.spans.append(ContextSpan(span_id=span_id, tokens=tokens))
             else:
                 logger.info(
-                    f'Could not find span with id {span_id} in file {self.file_path}'
+                    f"Could not find span with id {span_id} in file {self.file_path}"
                 )
 
     def add_line_span(self, start_line: int, end_line: int):
         module = self.file.module
 
-        logger.info(f'Adding line span {start_line} - {end_line} to {self.file_path}')
+        logger.info(f"Adding line span {start_line} - {end_line} to {self.file_path}")
         if module:
             block = module.find_first_by_start_line(start_line)
             if block:
@@ -303,7 +303,7 @@ class ContextFile(BaseModel):
                         ContextSpan(span_id=structure_block.belongs_to_span.span_id)
                     )
         else:
-            logger.warning(f'Could not find module for file {self.file_path}')
+            logger.warning(f"Could not find module for file {self.file_path}")
 
     def remove_span(self, span_id: str):
         self.spans = [span for span in self.spans if span.span_id != span_id]
@@ -329,7 +329,7 @@ class ContextFile(BaseModel):
                     return block_span
                 else:
                     logger.warning(
-                        f'Could not find span with id {span_id} in file {self.file_path}'
+                        f"Could not find span with id {span_id} in file {self.file_path}"
                     )
         return None
 
@@ -394,7 +394,7 @@ class FileContext:
 
         for file_data in context_data:
             file_context.add_spans_to_context(
-                file_path=file_data['file_path'], span_ids=set(file_data['span_ids'])
+                file_path=file_data["file_path"], span_ids=set(file_data["span_ids"])
             )
 
         return file_context
@@ -464,7 +464,7 @@ class FileContext:
         if context_file:
             context_file.add_spans(span_ids, tokens)
         else:
-            logger.warning(f'Could not find file {file_path} in the repository')
+            logger.warning(f"Could not find file {file_path} in the repository")
 
     def add_span_to_context(
         self, file_path: str, span_id: str, tokens: Optional[int] = None
@@ -478,7 +478,7 @@ class FileContext:
         if context_file:
             context_file.add_line_span(start_line, end_line)
         else:
-            logger.warning(f'Could not find file {file_path} in the repository')
+            logger.warning(f"Could not find file {file_path} in the repository")
 
     def remove_span_from_context(
         self, file_path: str, span_id: str, remove_file: bool = False
@@ -521,13 +521,13 @@ class FileContext:
         min_tokens: int = 50,
     ):
         if not ranked_spans:
-            logger.info('No ranked spans provided')
+            logger.info("No ranked spans provided")
             return
 
         sum_tokens = sum(span.tokens for span in ranked_spans)
         if sum_tokens < self._max_tokens:
             logger.info(
-                f'Adding all {len(ranked_spans)} spans with {sum_tokens} tokens'
+                f"Adding all {len(ranked_spans)} spans with {sum_tokens} tokens"
             )
             for span in ranked_spans:
                 self.add_span_to_context(span.file_path, span.span_id)
@@ -546,7 +546,7 @@ class FileContext:
 
         if not ranked_spans:
             raise ValueError(
-                'Not enough tokens to meet the minimum token requirement for any span'
+                "Not enough tokens to meet the minimum token requirement for any span"
             )
 
         remaining_tokens = self._max_tokens - base_tokens_needed
@@ -585,7 +585,7 @@ class FileContext:
             sum_tokens += tokens
 
         logger.info(
-            f'Added {len(final_tokens_distribution)} spans with {sum_tokens} tokens'
+            f"Added {len(final_tokens_distribution)} spans with {sum_tokens} tokens"
         )
 
     def expand_context_with_init_spans(self):
@@ -656,10 +656,10 @@ class FileContext:
             if file.spans:
                 spans = []
                 for span in file.spans:
-                    spans.append({'span_id': span.span_id, 'tokens': span.tokens})
-                file_dict.append({'file_path': file_path, 'spans': spans})
+                    spans.append({"span_id": span.span_id, "tokens": span.tokens})
+                file_dict.append({"file_path": file_path, "spans": spans})
             else:
-                file_dict.append({'file_path': file_path})
+                file_dict.append({"file_path": file_path})
         return file_dict
 
     def reset(self):
@@ -671,9 +671,9 @@ class FileContext:
         show_line_numbers=False,
         exclude_comments=False,
         show_outcommented_code=False,
-        outcomment_code_comment: str = '...',
+        outcomment_code_comment: str = "...",
     ):
-        file_context_content = ''
+        file_context_content = ""
         for file in self._file_context.values():
             content = file.to_prompt(
                 show_span_ids,
@@ -682,5 +682,5 @@ class FileContext:
                 show_outcommented_code,
                 outcomment_code_comment,
             )
-            file_context_content += '\n\n' + content
+            file_context_content += "\n\n" + content
         return file_context_content

@@ -21,7 +21,7 @@ def download_with_modelscope(model_name: str):
         model_dir = snapshot_download(
             model_id=model_name,
             cache_dir=CACHE_DIR,
-            revision='master',  # 使用主分支
+            revision="master",  # 使用主分支
             ignore_file_pattern=[".*.md", "*.bin"],  # 过滤非必要文件
         )
         print(f"✅ 下载完成！模型保存到: {model_dir}")
@@ -43,13 +43,20 @@ if __name__ == "__main__":
                     from langchain_huggingface import HuggingFaceEmbeddings
 
                     embedding = HuggingFaceEmbeddings(
-                        model_name=model_path,
-                        model_kwargs={"device": "cpu"}
+                        model_name=model_path, model_kwargs={"device": "cpu"}
                     )
-                    print(f"嵌入模型测试结果: {len(embedding.embed_documents(['测试'])[0])}维")
+                    print(
+                        f"嵌入模型测试结果: {len(embedding.embed_documents(['测试'])[0])}维"
+                    )
                 else:
-                    tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=True)
-                    model = AutoModel.from_pretrained(model_path, trust_remote_code=True)
-                    print(f"重排序模型参数量: {sum(p.numel() for p in model.parameters()):,}")
+                    tokenizer = AutoTokenizer.from_pretrained(
+                        model_path, trust_remote_code=True
+                    )
+                    model = AutoModel.from_pretrained(
+                        model_path, trust_remote_code=True
+                    )
+                    print(
+                        f"重排序模型参数量: {sum(p.numel() for p in model.parameters()):,}"
+                    )
             except Exception as e:
                 print(f"⚠️ 模型验证失败: {str(e)}")

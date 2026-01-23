@@ -8,7 +8,7 @@ class CodeNode(TextNode):
     @property
     def hash(self):
         metadata = self.metadata.copy()
-        metadata.pop('start_line', None)
-        metadata.pop('end_line', None)
+        metadata.pop("start_line", None)
+        metadata.pop("end_line", None)
         doc_identity = str(self.text) + str(metadata)
-        return str(sha256(doc_identity.encode('utf-8', 'surrogatepass')).hexdigest())
+        return str(sha256(doc_identity.encode("utf-8", "surrogatepass")).hexdigest())

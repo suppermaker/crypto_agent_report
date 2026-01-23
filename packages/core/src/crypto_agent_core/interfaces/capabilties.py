@@ -7,6 +7,7 @@ class BaseCapability(ABC):
     所有 Capability 的基类。
     例如：CodeSearchCapability, WebResearchCapability
     """
+
     name: str
     description: str
 

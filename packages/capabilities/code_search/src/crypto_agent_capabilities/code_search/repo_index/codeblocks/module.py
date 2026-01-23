@@ -29,7 +29,7 @@ class Module(CodeBlock):
     _graph: DiGraph = None  # TODO: Move to central CodeGraph
 
     def __init__(self, **data):
-        data.setdefault('type', CodeBlockType.MODULE)
+        data.setdefault("type", CodeBlockType.MODULE)
         super().__init__(**data)
 
     def find_span_by_id(self, span_id: str) -> Optional[BlockSpan]:
@@ -56,16 +56,16 @@ class Module(CodeBlock):
             successors = list(self._graph.successors(block.path_string()))
             for succ in successors:
                 node_data = self._graph.nodes[succ]
-                if 'block' in node_data:
-                    span = node_data['block'].belongs_to_span
+                if "block" in node_data:
+                    span = node_data["block"].belongs_to_span
                     related_span_ids.add(span.span_id)
 
             # Find predecessors (incoming relationships)
             predecessors = list(self._graph.predecessors(block.path_string()))
             for pred in predecessors:
                 node_data = self._graph.nodes[pred]
-                if 'block' in node_data:
-                    span = node_data['block'].belongs_to_span
+                if "block" in node_data:
+                    span = node_data["block"].belongs_to_span
                     related_span_ids.add(span.span_id)
 
             # Always add parent class initation span
