@@ -10,13 +10,13 @@ from llama_index.core.node_parser.node_utils import logger
 from llama_index.core.schema import BaseNode, TextNode
 from llama_index.core.utils import get_tokenizer, get_tqdm_iterable
 
+from crypto_agent_capabilities.code_search.repo_index.codeblocks import (
+    get_parser_by_path,
+)
 from crypto_agent_capabilities.code_search.repo_index.codeblocks.codeblocks import (
     CodeBlock,
     CodeBlockType,
     PathTree,
-)
-from crypto_agent_capabilities.code_search.repo_index.codeblocks import (
-    get_parser_by_path,
 )
 from crypto_agent_capabilities.code_search.repo_index.codeblocks.parser.create import (
     create_parser,

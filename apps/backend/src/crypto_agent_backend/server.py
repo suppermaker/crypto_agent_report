@@ -1,13 +1,12 @@
-from typing import List, Dict
+import json
+from typing import Dict, List
+
+import uvicorn
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
-import uvicorn
 from langgraph.types import Command
-
 from pydantic import BaseModel
-import json
-
-from dotenv import load_dotenv
 
 from crypto_agent_core import agent
 

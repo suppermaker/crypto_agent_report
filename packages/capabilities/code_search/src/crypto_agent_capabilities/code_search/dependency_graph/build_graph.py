@@ -6,9 +6,8 @@ from collections import Counter, defaultdict
 from typing import List
 
 import matplotlib.pyplot as plt
-from matplotlib.lines import Line2D
 import networkx as nx
-
+from matplotlib.lines import Line2D
 from tree_sitter import Parser as TSParser
 from tree_sitter_language_pack import get_language as ts_get_language
 

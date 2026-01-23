@@ -18,12 +18,12 @@
 #         return None
 from typing import Optional
 
-from crypto_agent_capabilities.code_search.repo_index.codeblocks.parser.parser import (
-    CodeParser,
-)
 from crypto_agent_capabilities.code_search.repo_index.codeblocks.parser.create import (
     create_parser,
     is_supported,
+)
+from crypto_agent_capabilities.code_search.repo_index.codeblocks.parser.parser import (
+    CodeParser,
 )
 
 

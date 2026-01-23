@@ -6,8 +6,7 @@ import string
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Generator
-from typing import List, Tuple
+from typing import Generator, List, Tuple
 
 from daytona import Sandbox
 from deepagents.backends.protocol import (

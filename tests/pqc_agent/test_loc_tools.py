@@ -1,9 +1,8 @@
-from pathlib import Path
 import types
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-
 from crypto_agent_pqc import tools as loc_tools
 
 

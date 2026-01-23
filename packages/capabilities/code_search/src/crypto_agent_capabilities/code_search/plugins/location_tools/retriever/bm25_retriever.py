@@ -3,19 +3,18 @@ import mimetypes
 import os
 import pickle
 import warnings
-from typing import Dict, Optional, List
+from typing import Dict, List, Optional
 
 import Stemmer
-from llama_index.core import Document
-from llama_index.core import SimpleDirectoryReader
+from llama_index.core import Document, SimpleDirectoryReader
 from llama_index.core.node_parser import SimpleFileNodeParser
 from llama_index.retrievers.bm25 import BM25Retriever
 
 from crypto_agent_capabilities.code_search.dependency_graph import RepoEntitySearcher
 from crypto_agent_capabilities.code_search.dependency_graph.build_graph import (
+    NODE_TYPE_CLASS,
     NODE_TYPE_DIRECTORY,
     NODE_TYPE_FILE,
-    NODE_TYPE_CLASS,
     NODE_TYPE_FUNCTION,
 )
 from crypto_agent_capabilities.code_search.dependency_graph.traverse_graph import (

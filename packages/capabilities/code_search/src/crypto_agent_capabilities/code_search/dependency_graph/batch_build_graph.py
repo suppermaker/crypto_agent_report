@@ -11,8 +11,8 @@ import torch.multiprocessing as mp
 from datasets import load_dataset
 
 from crypto_agent_capabilities.code_search.dependency_graph.build_graph import (
-    build_graph,
     VERSION,
+    build_graph,
 )
 from crypto_agent_capabilities.code_search.plugins.location_tools.repo_ops.setup_repo import (
     setup_repo,

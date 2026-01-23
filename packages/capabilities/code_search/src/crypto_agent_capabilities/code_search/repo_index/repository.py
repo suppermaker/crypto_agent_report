@@ -11,8 +11,8 @@ from crypto_agent_capabilities.code_search.repo_index.codeblocks import (
     get_parser_by_path,
 )
 from crypto_agent_capabilities.code_search.repo_index.codeblocks.codeblocks import (
-    CodeBlockTypeGroup,
     CodeBlockType,
+    CodeBlockTypeGroup,
 )
 from crypto_agent_capabilities.code_search.repo_index.codeblocks.module import Module
 from crypto_agent_capabilities.code_search.repo_index.codeblocks.parser.python import (

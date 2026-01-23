@@ -1,4 +1,4 @@
-from langgraph.types import interrupt, StateUpdate
+from langgraph.types import StateUpdate, interrupt
 
 
 def human_in_the_loop_node(state) -> StateUpdate:

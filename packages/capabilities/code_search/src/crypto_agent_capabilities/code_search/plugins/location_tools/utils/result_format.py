@@ -1,9 +1,9 @@
 from typing import List, Optional
 
 from crypto_agent_capabilities.code_search.dependency_graph.build_graph import (
+    NODE_TYPE_CLASS,
     NODE_TYPE_DIRECTORY,
     NODE_TYPE_FILE,
-    NODE_TYPE_CLASS,
     NODE_TYPE_FUNCTION,
 )
 from crypto_agent_capabilities.code_search.plugins.location_tools.utils.compress_file import (

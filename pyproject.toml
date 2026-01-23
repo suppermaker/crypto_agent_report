@@ -142,3 +142,23 @@ explicit = true
 # === 工具配置 ===
 [tool.hatch.metadata]
 allow-direct-references = true
+
+[tool.ruff.lint]
+extend-select = ["I"]
+exclude = [
+    ".git",
+    ".venv",
+    "__pycache__",
+    "build",
+    "dist",
+    "migrations",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = [
+    "crypto_agent",
+    "crypto_agent_domain",
+    "crypto_agent_capabilities",
+    "crypto_agent_infra",
+    "crypto_agent_core",
+]

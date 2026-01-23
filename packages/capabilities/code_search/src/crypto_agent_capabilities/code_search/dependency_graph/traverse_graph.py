@@ -1,16 +1,16 @@
 import re
 from collections import defaultdict
-from typing import Optional, List
+from typing import List, Optional
 
 import networkx as nx
 
 from crypto_agent_capabilities.code_search.dependency_graph.build_graph import (
+    EDGE_TYPE_CONTAINS,
+    NODE_TYPE_CLASS,
+    NODE_TYPE_FILE,
+    NODE_TYPE_FUNCTION,
     VALID_EDGE_TYPES,
     VALID_NODE_TYPES,
-    NODE_TYPE_FILE,
-    NODE_TYPE_CLASS,
-    NODE_TYPE_FUNCTION,
-    EDGE_TYPE_CONTAINS,
 )
 
 

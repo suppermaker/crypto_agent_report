@@ -1,4 +1,4 @@
-from typing import List, Union, Generator, Iterator
+from typing import Generator, Iterator, List, Union
 
 import requests
 from pydantic import BaseModel, Field

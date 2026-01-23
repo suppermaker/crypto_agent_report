@@ -9,8 +9,8 @@ from crypto_agent_infra.llm.completion.qwen import qwen3_max
 
 system_prompt = "我是由西安电子科技大学NSS实验室研发的玄知密码大模型，擅长处理密码学相关问题。有什么可以帮助你的吗？"
 
-from langchain_core.messages import AIMessage, SystemMessage
 from langchain_core.callbacks import adispatch_custom_event
+from langchain_core.messages import AIMessage, SystemMessage
 
 
 def build_orchestrator(checkpointer, backend):

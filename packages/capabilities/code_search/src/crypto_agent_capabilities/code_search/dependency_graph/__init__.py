@@ -1,9 +1,9 @@
 # from dependency_graph.traverse_graph import RepoSearcher
 from crypto_agent_capabilities.code_search.dependency_graph.traverse_graph import (
-    RepoEntitySearcher,
     RepoDependencySearcher,
-    traverse_tree_structure,
+    RepoEntitySearcher,
     traverse_graph_structure,
+    traverse_tree_structure,
 )
 
 __all__ = [

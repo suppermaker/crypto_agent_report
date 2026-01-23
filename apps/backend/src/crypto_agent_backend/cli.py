@@ -1,6 +1,7 @@
 # crypto-domain/cli.py
-import click
 from importlib.metadata import entry_points
+
+import click
 
 
 @click.group()
@@ -49,8 +50,9 @@ def run_agent(agent_name):
 def webui(host, port):
     """启动Web界面"""
     try:
-        from crypto_agent_backend.src.server import app
         import uvicorn
+
+        from crypto_agent_backend.src.server import app
 
         uvicorn.run(app, host=host, port=port)
     except ImportError:

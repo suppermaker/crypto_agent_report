@@ -6,9 +6,8 @@ from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 from langgraph.types import Command
 
-from crypto_agent_infra.llm.completion.qwen import qwen3_max
-
 from crypto_agent_core.runtime.registry.registry import agent_description_mapping
+from crypto_agent_infra.llm.completion.qwen import qwen3_max
 
 
 @dynamic_prompt
