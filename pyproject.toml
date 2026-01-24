@@ -131,6 +131,11 @@ standard = [
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[dependency-groups]
+dev = [
+    "copier>=9.11.3",
+]
+
 [tool.hatch.build.targets.wheel]
 packages = []
 

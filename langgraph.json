@@ -1,7 +1,7 @@
 {
   "dependencies": ["."],
   "graphs": {
-    "agent": "./src/crypto_agent/graph.py:graph"
+    "agent": "./langsmith-studio/agent.py:graph"
   },
   "env": ".env",
   "image_distro": "wolfi"
