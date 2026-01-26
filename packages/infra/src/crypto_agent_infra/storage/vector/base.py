@@ -36,13 +36,13 @@ class CollectionConfig:
     name: str
     dimension: int
 
-    metric_type: VectorMetric = VectorMetric.COSINE #默认用余弦相似度
-    index_type: VectorIndexType = VectorIndexType.HNSW # 默认用HNSW索引
+    metric_type: str = VectorMetric.COSINE.value #默认用余弦相似度
+    index_type: str = VectorIndexType.HNSW.value # 默认用HNSW索引
 
     description: str = ""
     auto_id: bool = True
-    enable_dynamic_field: bool = True
-    shards_num: int = 2
+    enable_dynamic_field: bool = True #动态字段是否开启
+    # shards_num: int = 2 感觉用不上分片吧
 
 
 class VectorStore(ABC):

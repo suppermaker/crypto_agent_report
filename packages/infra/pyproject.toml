@@ -6,6 +6,7 @@ readme = "README.md"
 
 dependencies = [
     "daytona>=0.130.0",
+    "pymilvus==2.4.6"
 ]
 
 
