@@ -9,12 +9,11 @@ dependencies = [
     # Web框架
     "fastapi>=0.104.0",
     "uvicorn[standard]>=0.24.0",
-
     # 依赖核心框架
     "crypto-agent-core",
-
     # CORS
     "fastapi-cors",
+    "langchain-litellm>=0.3.5",
 ]
 
 [tool.uv.sources]
