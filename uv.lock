@@ -15,6 +15,7 @@ members = [
     "crypto-agent-backend",
     "crypto-agent-code-search",
     "crypto-agent-core",
+    "crypto-agent-image",
     "crypto-agent-infra",
     "crypto-agent-mpc",
     "crypto-agent-report",
@@ -661,6 +662,23 @@ requires-dist = [
     { name = "arxiv" },
     { name = "daytona", specifier = ">=0.130.0" },
     { name = "langgraph-checkpoint-postgres", specifier = ">=3.0.3" },
+]
+
+[[package]]
+name = "crypto-agent-image"
+version = "0.1.0"
+source = { editable = "packages/domain/image" }
+dependencies = [
+    { name = "deepagents" },
+    { name = "langchain" },
+    { name = "langgraph" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "deepagents", specifier = ">=0.3.8" },
+    { name = "langchain", specifier = ">=1.2.7" },
+    { name = "langgraph", specifier = ">=1.0.7" },
 ]
 
 [[package]]
