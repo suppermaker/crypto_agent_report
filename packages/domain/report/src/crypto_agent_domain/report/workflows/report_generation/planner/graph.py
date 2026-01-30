@@ -1,5 +1,5 @@
 from langgraph.graph import StateGraph, END
-from ....state import ReportState
+from crypto_agent_domain.report.state import ReportState
 from . import tools
 
 def node_plan(state: ReportState) -> dict:

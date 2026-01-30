@@ -1,7 +1,7 @@
 from typing import Dict, List
 # 引用配置层
-from ...rag.prompts.schema import get_schema
-from ...rag.prompts.config import REPORT_STRUCTURE
+from .config.schema import get_schema
+from .config.chapter import REPORT_STRUCTURE
 
 def slice_key_info(full_info: Dict, chapter_id: str) -> Dict:
     """根据 Schema 配置，只提取当前章节需要的 KeyInfo 字段"""
