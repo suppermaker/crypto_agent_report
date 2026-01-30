@@ -14,11 +14,11 @@ from docxtpl import DocxTemplate, InlineImage
 import jinja2
 from langchain_core.messages import AIMessage
 from langgraph.graph import StateGraph, END
-from crypto_agent.agents.report_agent.state import ReportState
+from ....state import ReportState
 from jinja2.exceptions import TemplateSyntaxError 
 from langchain_core.runnables import RunnableConfig
-from crypto_agent.agents.report_agent.sub_agents.renderer.tools import get_mock_context, process_images_in_context, pre_process_data
-from crypto_agent.agents.report_agent.sub_agents.renderer.tools import get_session_img_path, merge_up_one_layer
+from .tools import get_mock_context, process_images_in_context, pre_process_data
+from .tools import get_session_img_path, merge_up_one_layer
 from dotenv import load_dotenv
 
 load_dotenv()
