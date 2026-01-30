@@ -5,13 +5,18 @@ import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from langgraph.types import Command
 from pydantic import BaseModel
+import os
 
 from crypto_agent_core import agent
 
 load_dotenv()
 
+script_path = os.path.abspath(__file__)
+script_dir = os.path.dirname(script_path)
+STATIC_DIR = os.path.join(script_dir, "../../../../static/report_agent_static")
 
 # OpenAI兼容的数据模型
 class ChatCompletionMessage(BaseModel):
@@ -39,7 +44,8 @@ app = FastAPI(
     description="LangGraph Agent的OpenAI兼容接口",
     version="1.0.0",
 )
-
+#挂载报告文件静态目录
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 def convert_to_agent_messages(
     openai_messages: List[ChatCompletionMessage],
