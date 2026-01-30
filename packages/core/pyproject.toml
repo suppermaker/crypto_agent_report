@@ -5,8 +5,9 @@ description = "密码学智能体核心框架"
 readme = "README.md"
 
 dependencies = [
-    # TODO 拆依赖
-    "arxiv",
+    "langchain>=1.2.7",
+    "langgraph>=1.0.7",
+    "deepagents>=0.3.8",
     "daytona>=0.130.0",
     "langgraph-checkpoint-postgres>=3.0.3",
 ]
