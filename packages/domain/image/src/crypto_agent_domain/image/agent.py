@@ -24,7 +24,7 @@ class IMAGEAgent(DomainAgent):
         builder.set_entry_point("vision_processor")
         builder.add_edge("vision_processor", END)
 
-        agent = workflow.compile(
+        agent = builder.compile(
             checkpointer=checkpointer,  # 使用传入的checkpointer
             name="Image Analysis Agent"
         )
