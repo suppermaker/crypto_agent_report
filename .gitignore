@@ -190,3 +190,4 @@ wandb/
 *.db.lock
 apps/backend/me
 apps/backend/src/crypto_agent_backend/me.py
+apps/backend/src/crypto_agent_backend/server_wm.py
