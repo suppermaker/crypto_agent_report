@@ -8,7 +8,14 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Generator, List, Tuple
 
-from daytona import Sandbox
+from daytona import (
+    CreateSandboxFromSnapshotParams,
+    Daytona,
+    DaytonaConfig,
+    DaytonaNotFoundError,
+    Sandbox,
+)
+from daytona_api_client_async import SandboxState
 from deepagents.backends.protocol import (
     ExecuteResponse,
     FileDownloadResponse,
@@ -16,6 +23,8 @@ from deepagents.backends.protocol import (
     SandboxBackendProtocol,
 )
 from deepagents.backends.sandbox import BaseSandbox
+from langgraph.config import get_config
+from langgraph.prebuilt import ToolRuntime
 
 
 class DaytonaBackend(BaseSandbox):
@@ -275,3 +284,23 @@ def upload_agent_skills(
         print("技能同步完成。")
     else:
         print("未发现可上传的技能文件。")
+
+
+def init_sandbox_backend(runtime: ToolRuntime) -> DaytonaBackend:
+    daytona = Daytona(DaytonaConfig(api_key=os.environ.get("DAYTONA_API_KEY")))
+    thread_id = get_config()["configurable"]["thread_id"]
+    # snapshot = get_config() # todo: different agents use different snapshots
+    snapshot = None
+    try:
+        sandbox = daytona.get(thread_id)
+        if sandbox.state == SandboxState.STOPPED:
+            print(f"检测到沙箱 {sandbox.name} 处于关停状态，正在唤醒...")
+            daytona.start(sandbox)
+            sandbox = daytona.get(thread_id)
+    except DaytonaNotFoundError:
+        sandbox = daytona.create(
+            CreateSandboxFromSnapshotParams(name=thread_id, snapshot=snapshot)
+        )  # 默认15分钟关机 7天归档
+        print(f"沙箱 {sandbox.name} 初始化完成")
+    # upload_agent_skills(backend, "packages/core/src/crypto_agent_core/skills/")
+    return DaytonaBackend(sandbox)
