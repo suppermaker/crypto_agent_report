@@ -1,0 +1,52 @@
+{
+  "var_B_1_table_1": {
+    "text": {
+      "type": "",
+      "date": "",
+      "firm": "",
+      "money": "",
+      "unit_price": ""
+    },
+    "images": []
+  },
+  "var_B_2_1": {
+    "images": []
+  },
+  "var_B_2_table_2": {
+    "text": {
+      "date_in": "",
+      "date_out": "",
+      "firm": "",
+      "site": "",
+      "personnel": ""
+    },
+    "images": []
+  },
+  "var_B_3_table_1": {
+    "images": []
+  },
+  "var_B_3_table_2": {
+    "images": []
+  },
+  "var_B_3_table_3": {
+    "text": {
+      "name": "",
+      "date": ""
+    },
+    "images": []
+  },
+  "var_B_3_table_4": {
+    "text": {
+      "date": ""
+    },
+    "images": []
+  },
+  "var_B_4_1_images": [],
+  "var_B_5_table_1": {
+    "text": {
+      "name": "",
+      "date": ""
+    },
+    "images": []
+  }
+}
