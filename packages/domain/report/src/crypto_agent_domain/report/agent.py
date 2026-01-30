@@ -11,15 +11,18 @@ from .workflows.report_generation.planner.graph import agent as planner_agent
 from .workflows.report_generation.writer.graph import agent as writer_agent
 from .workflows.report_generation.renderer.graph import agent as renderer_agent
 from .workflows.report_generation.preprocessor.graph import agent as preprocessor_agent
+from langgraph.graph import StateGraph, add_messages, END
 
 
 class REPORTAgent(DomainAgent):
     name = "REPORT Agent"
     description = "密评报告生成专家"
     
-    def __init__(self):
+    def __init__(self, checkpointer = None, backend=None):
         super().__init__()
         self.model = qwen3_max
+        self.checkpointer = checkpointer
+        self.backend = backend
     
     def build_graph(self, checkpointer: BaseCheckpointSaver = None, backend=None):
         """构建报告生成的图结构"""
