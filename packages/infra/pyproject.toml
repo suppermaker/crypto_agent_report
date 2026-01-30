@@ -6,10 +6,7 @@ readme = "README.md"
 
 dependencies = [
     "daytona>=0.130.0",
-    "deepagents>=0.3.8",
-    "langchain>=1.2.7",
-    "langgraph>=1.0.7",
-    "pymilvus==2.4.6",
+    "pymilvus==2.4.6"
 ]
 
 
