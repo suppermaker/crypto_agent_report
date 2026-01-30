@@ -5,8 +5,8 @@ from litellm import embedding
 
 
 def qwen_text_embedding_v4(
-        text: List[str],
-        api_key: str | None = None,
+    text: List[str],
+    api_key: str | None = None,
 ) -> list | None:
     """Get text embeddings from Qwen V4 Embedding API.
     Args:
@@ -24,7 +24,7 @@ def qwen_text_embedding_v4(
         api_base=api_base,
         api_key=api_key,
     )
-    return [item['embedding'] for item in embedding_response.data]
+    return [item["embedding"] for item in embedding_response.data]
 
 
 if __name__ == "__main__":

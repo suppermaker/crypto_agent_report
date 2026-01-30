@@ -1,16 +1,16 @@
 import os
-from typing import List, Any, Optional, Dict
+from typing import Any, Dict, List, Optional
 
 import requests
 
 
 def qwen3_reranker(
-        query: str,
-        documents: List[str],
-        api_key: Optional[str] = None,
-        model: str = "qwen3-rerank",
-        top_n: Optional[int] = None,
-        instruct: str = "Given a web search query, retrieve relevant passages that answer the query."
+    query: str,
+    documents: List[str],
+    api_key: Optional[str] = None,
+    model: str = "qwen3-rerank",
+    top_n: Optional[int] = None,
+    instruct: str = "Given a web search query, retrieve relevant passages that answer the query.",
 ) -> List[Dict[str, Any]]:
     """
     阿里云百炼 Rerank 简单封装
@@ -41,8 +41,11 @@ def qwen3_reranker(
 
     resp = requests.post(
         "https://dashscope.aliyuncs.com/compatible-api/v1/reranks",
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-        json=payload
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        json=payload,
     )
     resp.raise_for_status()
 
@@ -54,7 +57,7 @@ if __name__ == "__main__":
     documents = [
         "Paris is the capital of France.",
         "Berlin is the capital of Germany.",
-        "Madrid is the capital of Spain."
+        "Madrid is the capital of Spain.",
     ]
     scores = qwen3_reranker(query, documents)
     print(scores)

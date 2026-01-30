@@ -23,6 +23,8 @@ def vector_search_with_format_output(
         query: 搜索查询语句
         vector_store: 指定使用的向量存储实例
         collection_name: 可选，指定搜索的集合名称
+        top_k: 可选，初始向量检索数量，默认15
+        rerank_top_n: 可选，重排序后返回的文档数量，默认10
         prompt_after: 可选，附加在结果后的提示信息
 
     Returns:
