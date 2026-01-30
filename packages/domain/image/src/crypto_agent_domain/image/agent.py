@@ -10,7 +10,6 @@ from typing_extensions import TypedDict
 from langgraph.graph import StateGraph, END
 from langgraph.graph.message import add_messages
 from .nodes.vision_node import vision_node
-from ...types import AgentCapability
 
 class VisionState(TypedDict):
     messages: Annotated[List[Any], add_messages]
@@ -25,7 +24,7 @@ class IMAGEAgent(DomainAgent):
         builder.set_entry_point("vision_processor")
         builder.add_edge("vision_processor", END)
 
-        agent = workflow.compile(
+        agent = builder.compile(
             checkpointer=checkpointer,  # 使用传入的checkpointer
             name="Image Analysis Agent"
         )
