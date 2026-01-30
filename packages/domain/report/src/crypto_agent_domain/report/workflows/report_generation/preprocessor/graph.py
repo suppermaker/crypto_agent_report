@@ -12,7 +12,8 @@ from langchain_core.messages import SystemMessage,HumanMessage,AIMessage
 from crypto_agent_domain.report.state import ReportState
 from .prompts import ask_prompt
 from .RAG.embedding import embedding, query
-from crypto_agent.agents.image_agent.nodes.vision_node import vision_node
+
+from crypto_agent_domain.image.nodes.vision_node import vision_node
 from .info import info_json
 load_dotenv()
 # openwebui上下文注入的模式匹配

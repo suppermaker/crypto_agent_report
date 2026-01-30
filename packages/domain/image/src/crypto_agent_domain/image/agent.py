@@ -10,7 +10,6 @@ from typing_extensions import TypedDict
 from langgraph.graph import StateGraph, END
 from langgraph.graph.message import add_messages
 from .nodes.vision_node import vision_node
-from ...types import AgentCapability
 
 class VisionState(TypedDict):
     messages: Annotated[List[Any], add_messages]
