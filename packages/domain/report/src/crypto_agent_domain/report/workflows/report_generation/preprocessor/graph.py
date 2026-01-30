@@ -9,11 +9,11 @@ from langgraph.graph import StateGraph, add_messages
 from langchain_openai import ChatOpenAI
 from langchain_core.runnables import RunnableConfig
 from langchain_core.messages import SystemMessage,HumanMessage,AIMessage
-from crypto_agent.agents.report_agent.state import ReportState
-from crypto_agent.agents.report_agent.sub_agents.preprocessor.prompts import ask_prompt
-from crypto_agent.agents.report_agent.sub_agents.preprocessor.RAG.embedding import embedding, query
+from crypto_agent_domain.report.state import ReportState
+from .prompts import ask_prompt
+from .RAG.embedding import embedding, query
 from crypto_agent.agents.image_agent.nodes.vision_node import vision_node
-from crypto_agent.agents.report_agent.sub_agents.preprocessor.info import info_json
+from .info import info_json
 load_dotenv()
 # openwebui上下文注入的模式匹配
 _OPENWEBUI_PATTERN = re.compile(
