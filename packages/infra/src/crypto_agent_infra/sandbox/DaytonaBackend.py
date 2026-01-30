@@ -5,13 +5,15 @@ import shlex
 import string
 import time
 from contextlib import contextmanager
+from functools import wraps
 from pathlib import Path
-from typing import Generator, List, Tuple
+from typing import Generator, List, Tuple, Callable, Any
 
 from daytona import (
     CreateSandboxFromSnapshotParams,
     Daytona,
     DaytonaConfig,
+    DaytonaError,
     DaytonaNotFoundError,
     Sandbox,
 )
@@ -25,6 +27,8 @@ from deepagents.backends.protocol import (
 from deepagents.backends.sandbox import BaseSandbox
 from langgraph.config import get_config
 from langgraph.prebuilt import ToolRuntime
+
+from crypto_agent_core.runtime.context import ThreadStateContext
 
 
 class DaytonaBackend(BaseSandbox):
@@ -50,8 +54,8 @@ class DaytonaBackend(BaseSandbox):
         return self._sandbox.id
 
     def execute(
-        self,
-        command: str,
+            self,
+            command: str,
     ) -> ExecuteResponse:
         """Execute a command in the sandbox and return ExecuteResponse.
 
@@ -177,7 +181,7 @@ def _run_sandbox_setup(backend: SandboxBackendProtocol, setup_script_path: str) 
 
 @contextmanager
 def create_daytona_sandbox(
-    *, sandbox_id: str | None = None, setup_script_path: str | None = None
+        *, sandbox_id: str | None = None, setup_script_path: str | None = None
 ) -> Generator[SandboxBackendProtocol, None, None]:
     """Create Daytona sandbox.
 
@@ -192,7 +196,7 @@ def create_daytona_sandbox(
         Connecting to existing Daytona sandbox by ID may not be supported yet.
         If sandbox_id is provided, this will raise NotImplementedError.
     """
-    from daytona import Daytona, DaytonaConfig, DaytonaError
+    from daytona import Daytona, DaytonaConfig
 
     sandbox = None
 
@@ -248,7 +252,7 @@ def create_daytona_sandbox(
 
 
 def upload_agent_skills(
-    backend, local_skills_root: str, remote_skills_root: str = "/home/daytona/skills"
+        backend, local_skills_root: str, remote_skills_root: str = "/home/daytona/skills"
 ):
     """
     递归扫描本地 skills 目录并批量上传到 Daytona 沙箱。
@@ -286,21 +290,57 @@ def upload_agent_skills(
         print("未发现可上传的技能文件。")
 
 
-def init_sandbox_backend(runtime: ToolRuntime) -> DaytonaBackend:
+def init_sandbox() -> Sandbox:
     daytona = Daytona(DaytonaConfig(api_key=os.environ.get("DAYTONA_API_KEY")))
     thread_id = get_config()["configurable"]["thread_id"]
-    # snapshot = get_config() # todo: different agents use different snapshots
-    snapshot = None
+    sandbox_name = thread_id
+    snapshot = ThreadStateContext().get("sandbox_snapshot")
+    if snapshot:
+        sandbox_name += f"-{snapshot}"
+    print(f"初始化 Daytona 沙箱: {sandbox_name} (快照: {snapshot})")
     try:
-        sandbox = daytona.get(thread_id)
+        sandbox = daytona.get(sandbox_name)
         if sandbox.state == SandboxState.STOPPED:
             print(f"检测到沙箱 {sandbox.name} 处于关停状态，正在唤醒...")
             daytona.start(sandbox)
-            sandbox = daytona.get(thread_id)
+            sandbox = daytona.get(sandbox_name)
     except DaytonaNotFoundError:
         sandbox = daytona.create(
-            CreateSandboxFromSnapshotParams(name=thread_id, snapshot=snapshot)
+            CreateSandboxFromSnapshotParams(name=sandbox_name, snapshot=snapshot)
         )  # 默认15分钟关机 7天归档
         print(f"沙箱 {sandbox.name} 初始化完成")
-    # upload_agent_skills(backend, "packages/core/src/crypto_agent_core/skills/")
-    return DaytonaBackend(sandbox)
+    return sandbox
+
+
+def init_sandbox_backend(runtime: ToolRuntime = None) -> DaytonaBackend:
+    return DaytonaBackend(init_sandbox())
+
+
+def set_current_snapshot(snapshot: str | None) -> None:
+    """
+    设置当前线程使用的沙箱快照名称，会在下一次调用沙箱时生效。需要手动恢复上一快照名称，易造成状态混乱。不推荐直接使用。
+    Args:
+        snapshot: Daytona服务中已存在的快照名称
+    """
+    ThreadStateContext().set("sandbox_snapshot", snapshot)
+
+
+@contextmanager
+def sandbox_snapshot(snapshot: str | None) -> Generator[Callable[[], Sandbox], None, None]:
+    """
+    上下文管理器，在其作用域内设置当前线程使用的沙箱快照名称。
+    Args:
+        snapshot: Daytona服务中已存在的快照名称
+    Yields:
+        init_sandbox: 函数，调用后返回使用指定快照的Sandbox实例
+    Usage:
+        with sandbox_snapshot("snapshot_name") as init_sandbox:
+            sandbox = init_sandbox()
+    """
+    previous_snapshot = ThreadStateContext().get("sandbox_snapshot")
+    set_current_snapshot(snapshot)
+    try:
+        yield init_sandbox
+    finally:
+        set_current_snapshot(previous_snapshot)
+
