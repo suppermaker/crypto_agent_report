@@ -37,3 +37,11 @@ def create_main_agent():
 
     agent = builder.compile(checkpointer=checkpointer)
     return agent
+
+
+def create_agent_by_name(agent_name: str):
+    domain_agent = agent_registry[agent_name]
+    domain_agent_instance = domain_agent(
+        checkpointer=checkpointer, backend=init_sandbox_backend
+    )
+    return domain_agent_instance.runnable
