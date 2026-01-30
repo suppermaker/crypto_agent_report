@@ -1,0 +1,24 @@
+[project]
+name = "crypto-agent-report"
+version = "0.1.0"
+description = "密评报告生成专家"
+readme = "README.md"
+authors = [
+    { name = "XidianNSSLab", email = "nss@xidian.edu.cn" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "deepagents>=0.3.8",
+    "langchain>=1.2.7",
+    "langgraph>=1.0.7",
+]
+
+[build-system]
+requires = ["uv_build>=0.9.26,<0.10.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "crypto_agent_domain.report"
+
+[project.entry-points."crypto_agent.domain"]
+report_agent = "crypto_agent_domain.report.agent:REPORTAgent"
