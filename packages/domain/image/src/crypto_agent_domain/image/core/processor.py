@@ -1,7 +1,14 @@
 from http import HTTPStatus
 import json
 import dashscope
-from .config import DASHSCOPE_API_KEY, MODEL_CONFIG
+from openai import OpenAI
+from .config import DASHSCOPE_API_KEY, MODEL_CONFIG, API_BASE_URL
+
+# 初始化 OpenAI 客户端 (兼容 vLLM, Ollama, 阿里云开源版)
+client = OpenAI(
+    api_key=DASHSCOPE_API_KEY,
+    base_url=API_BASE_URL
+)
 
 # --- 映射表：Model Category Code -> Variable Name ---
 SECTION_MAPPING = {
@@ -93,56 +100,74 @@ SYSTEM_PROMPT = """
 """
 
 
-def format_image_data(raw_base64: str) -> str:
-    if raw_base64.startswith("data:image"):
-        return raw_base64
-    return f"data:image/jpeg;base64,{raw_base64}"
+def format_image_url(base64_str: str) -> str:
+    """OpenAI 格式要求完整的 Data URI"""
+    if base64_str.startswith("data:image"):
+        return base64_str
+    # 默认假设是 jpeg，实际模型通常能自适应
+    return f"data:image/jpeg;base64,{base64_str}"
 
 
 def call_qwen_vl(base64_str: str) -> dict:
     try:
-        dashscope.api_key = DASHSCOPE_API_KEY
-        img_uri = format_image_data(base64_str)
+        # 1. 准备图片数据
+        image_url = format_image_url(base64_str)
 
-        prompt_text = (
-            f"请分析图片。JSON分类代码库: {list(SECTION_MAPPING.keys())}。\n"
-            f"如果是表格文档，请务必提取关键字段。"
-        )
-
+        # 2. 构造 OpenAI 格式的消息
         messages = [
-            {"role": "system", "content": [{"text": SYSTEM_PROMPT}]},
-            {"role": "user", "content": [{"image": img_uri}, {"text": prompt_text}]}
+            {
+                "role": "system",
+                "content": SYSTEM_PROMPT
+            },
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": f"请分析图片。JSON分类代码库: {list(SECTION_MAPPING.keys())}。"
+                    },
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": image_url}
+                    }
+                ]
+            }
         ]
 
-        # 复制配置并移除 stream
-        call_params = MODEL_CONFIG.copy()
-        call_params.pop('stream', None)
-
-        response = dashscope.MultiModalConversation.call(
+        # 3. 发起调用
+        response = client.chat.completions.create(
+            model=MODEL_CONFIG['model'],
             messages=messages,
-            stream=False,
-            **call_params
+            temperature=MODEL_CONFIG.get('temperature', 0.1),
+            top_p=MODEL_CONFIG.get('top_p', 0.1),
+            max_tokens=MODEL_CONFIG.get('max_tokens', 4096),
+            response_format={"type": "json_object"}  # Qwen2.5-VL 完美支持 JSON 模式
         )
 
-        if response.status_code == HTTPStatus.OK:
-            content = response.output.choices[0].message.content
-            raw_text = content[0]['text'] if isinstance(content, list) else str(content)
-            clean_json = raw_text.replace("```json", "").replace("```", "").strip()
+        # 4. 解析结果
+        content = response.choices[0].message.content
 
-            try:
-                data = json.loads(clean_json)
-                code = data.get('category_code', 'other')
+        # 清理可能存在的 markdown 标记 (虽然使用了 json_object 模式，还是保险一点)
+        clean_json = content.replace("```json", "").replace("```", "").strip()
 
-                return {
-                    'target_variable': SECTION_MAPPING.get(code, "var_attachments_images"),
-                    'description': data.get('description', '无描述'),
-                    'structured_data': data.get('structured_data', {}),
-                    'category_code': code
-                }
-            except:
-                return {"target_variable": "var_attachments_images", "description": raw_text[:50]}
-        else:
-            return {"error": f"API Error: {response.code}"}
+        try:
+            data = json.loads(clean_json)
+            code = data.get('category_code', 'other')
+
+            return {
+                'target_variable': SECTION_MAPPING.get(code, "var_attachments_images"),
+                'description': data.get('description', '无描述'),
+                'structured_data': data.get('structured_data', {}),
+                'category_code': code
+            }
+        except json.JSONDecodeError:
+            print(f"❌ JSON 解析失败: {content[:100]}...")
+            return {
+                "target_variable": "var_attachments_images",
+                "description": content[:200],  # 如果解析失败，把原始内容当描述
+                "structured_data": {}
+            }
 
     except Exception as e:
+        print(f"❌ API 调用异常: {str(e)}")
         return {"error": f"Exception: {str(e)}"}
