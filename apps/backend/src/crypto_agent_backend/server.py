@@ -70,6 +70,8 @@ async def chat_completions(request: ChatCompletionRequest):
         agent_input = {
             "messages": convert_to_agent_messages(request.messages),
         }
+    #=====================================显示设置为流式响应
+    request.stream = True
 
     if request.stream:
 
@@ -134,6 +136,25 @@ async def chat_completions(request: ChatCompletionRequest):
                             if thinking_flag:
                                 content += "</thinking>\n"
                                 thinking_flag = False
+                # 2. 捕获子图节点产生的状态消息
+                elif event["event"] == "on_chain_stream":
+                    chunk_data = event["data"].get("chunk")
+                    if isinstance(chunk_data, dict) and "messages" in chunk_data:
+                        raw_messages = chunk_data["messages"]
+
+                        # --- 核心修复逻辑：处理 Overwrite 对象或其他非列表类型 ---
+                        # 如果是列表，直接取最后一个
+                        if isinstance(raw_messages, list) and len(raw_messages) > 0:
+                            new_msg = raw_messages[-1]
+                        # 如果是 Overwrite 或其它包装对象，尝试获取其内部值
+                        elif hasattr(raw_messages, "value") and isinstance(raw_messages.value, list):
+                            new_msg = raw_messages.value[-1]
+                        else:
+                            # 如果依然无法解析，跳过本次循环
+                            continue
+
+                        if hasattr(new_msg, "content") and new_msg.content:
+                            content = new_msg.content
 
                 # 统一发送 SSE 数据包
                 if content:
