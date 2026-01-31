@@ -134,9 +134,10 @@ async def chat_completions(request: ChatCompletionRequest):
 
     """OpenAI兼容的聊天补全接口"""
     chat_id = request.metadata.chat_id
+    user_id = request.metadata.user_id
     agent_instance = agent.create_main_agent()
 
-    prev_state = agent_instance.get_state({"configurable": {"thread_id": chat_id}})
+    prev_state = agent_instance.get_state({"configurable": {"thread_id": chat_id, "user_id": user_id}})
 
     if prev_state.interrupts:
         agent_input = Command(
@@ -157,7 +158,7 @@ async def chat_completions(request: ChatCompletionRequest):
 
             async for event in agent_instance.astream_events(
                 input=agent_input,
-                config={"recursion_limit": 100, "configurable": {"thread_id": chat_id}},
+                config={"recursion_limit": 100, "configurable": {"thread_id": chat_id, "user_id": user_id}},
             ):
                 content = ""
                 custom_event_name = ["report_generation", "auditor_report"]
