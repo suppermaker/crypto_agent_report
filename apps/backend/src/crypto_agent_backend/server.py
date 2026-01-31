@@ -12,7 +12,7 @@ import os
 from crypto_agent_core import agent
 import time
 from langchain_openai import ChatOpenAI     
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
 
 load_dotenv()
 
@@ -114,6 +114,7 @@ async def chat_completions(request: ChatCompletionRequest):
     #处理标题生成请求
     if request.messages:
         last_msg = request.messages[-1]
+        print(f"消息{request.messages}")
         # OpenWebUI 默认的标题生成 Prompt 包含这些关键词
         if last_msg.role == "user" and \
            "Generate a concise" in last_msg.content and \
@@ -228,9 +229,10 @@ async def chat_completions(request: ChatCompletionRequest):
                             # 如果依然无法解析，跳过本次循环
                             continue
 
-                        if hasattr(new_msg, "content") and new_msg.content:
+                        # if hasattr(new_msg, "content") and new_msg.content:
+                        #     content = new_msg.content
+                        if new_msg and isinstance(new_msg, AIMessage) and new_msg.content:
                             content = new_msg.content
-
                 # 统一发送 SSE 数据包
                 if content:
                     data = {
