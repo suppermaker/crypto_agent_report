@@ -191,4 +191,13 @@ wandb/
 apps/backend/me
 apps/backend/src/crypto_agent_backend/me.py
 apps/backend/src/crypto_agent_backend/server_wm.py
+<<<<<<< HEAD
 apps/backend/src/crypto_agent_backend/server_wm_s.py
+=======
+<<<<<<< HEAD
+static/report_agent_static/
+packages/domain/report/src/crypto_agent_domain/report/workflows/report_generation/writer/output/
+=======
+apps/backend/src/crypto_agent_backend/server_wm_s.py
+>>>>>>> 63eb5d6 (思维链)
+>>>>>>> v3.x

@@ -14,6 +14,7 @@ from .prompts import ask_prompt
 from .RAG.embedding import embedding, query
 from crypto_agent_domain.image.nodes.vision_node import vision_node
 from .info import info_json
+from langchain_core.callbacks.manager import adispatch_custom_event
 load_dotenv()
 # openwebui上下文注入的模式匹配
 _OPENWEBUI_PATTERN = re.compile(
@@ -64,7 +65,9 @@ def get_files(state: ReportState):
 def vector_files(state: ReportState):
     print("向量化文件中...")
     # 通过代理获取用户解析后的文档内容
-    FILE_API = "http://172.18.12.6:8106/get_file_info"
+    openwebui_base_api = os.getenv("OPENWEBUI_BASE_API")
+    FILE_API = f"{openwebui_base_api}/get_file_info"
+    # "http://172.18.12.6:8106/get_file_info"
     file_content = state.get("file_content", [])
     uris = state.get("file_vector_uri", [])
     if state.get("current_files", []) != []:
@@ -164,8 +167,8 @@ def parse_user_info(state: ReportState):
         if key in state["key_info"]: # 允许用户更新之前的系统信息
             state["key_info"][key] = val
     return {"key_info": state["key_info"]}
-
-def update_state(state: ReportState, config: RunnableConfig):
+ 
+async def update_state(state: ReportState, config: RunnableConfig):
     # 检查修正数据，避免下次路由错误
     key_info = state.get("key_info")
     for k in key_info:
@@ -173,7 +176,7 @@ def update_state(state: ReportState, config: RunnableConfig):
             key_info[k] = ""
     thread_id = config.get("configurable", {}).get("thread_id")
     user_id = config.get("configurable", {}).get("user_id")
-    API_URL = "http://10.17.1.188:8081"
+    API_URL = os.getenv("ONLINE_EDIT_BASE_API")
     # 查询当前对话是否存在在线维护记录
     res = requests.get(f"{API_URL}/reportContent/getReportContent?chatId={thread_id}&userId={user_id}")
     res = res.json()
@@ -205,12 +208,21 @@ def update_state(state: ReportState, config: RunnableConfig):
         create_web = requests.post(f"{API_URL}/file/saveReport", json = j)
         print("创建接口发送消息：", j)
         print("创建接口返回结果：", create_web.json())
+        
         url = f"http://172.18.23.188/measurement/detail/1/{user_id}/{thread_id}"
-        return {"messages": [AIMessage(content = f"🔗 请[点击此处]({url})查看您的系统信息\n✅ 您可以在线检查并进行更新，如您无需修改，将立即为您生成报告。")], "key_info": key_info}
+        msg = f"🔗 请[点击此处]({url})查看您的系统信息\n✅ 您可以在线检查并进行更新，如您无需修改，将立即为您生成报告。"
+        await adispatch_custom_event(
+            "ask_user", # 事件名称
+            {"text": msg}, # 数据
+            config=config # 必须传入 config
+        )
+
+        return {"key_info": key_info}
     # 有记录 -> 获取接口数据，组装数据，info_end更新为true
     else:
         print("key_info_chapter is :", res.get("data"))
         return {"info_end": True, "key_info_chapter": res.get("data"), "key_info": key_info}
+    # return {"info_end": True, "key_info_chapter": {}, "key_info": {}}
 def ask_user(state: ReportState):
     print("询问用户")
     need_ask = []

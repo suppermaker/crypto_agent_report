@@ -20,17 +20,15 @@ from langchain_core.runnables import RunnableConfig
 from .tools import get_mock_context, process_images_in_context, pre_process_data
 from .tools import get_session_img_path, merge_up_one_layer
 from dotenv import load_dotenv
+from langchain_core.callbacks.manager import adispatch_custom_event
 
 load_dotenv()
 
-reports_dir_str = os.getenv(
-    "REPORTS_DIR",
-    "./output_reports"
-)
+current_dir = os.path.dirname(os.path.abspath(__file__))
+reports_dir_str = os.path.join(current_dir, "../../../../../../../../../static/report_agent_static")
 
 
-
-def node_render(state: ReportState, config: RunnableConfig) -> dict:
+async def node_render(state: ReportState, config: RunnableConfig) -> dict:
     """
     渲染节点：
     1. 读取 state["generated_content"] 作为数据源
@@ -102,22 +100,21 @@ def node_render(state: ReportState, config: RunnableConfig) -> dict:
     # -------------------------------------------------------
     # 5. 配置输出路径
     # -------------------------------------------------------
+
+    API_BASE_URL = os.getenv("PROXY_BASE_URL", "http://localhost:8080")
     output_base_dir = Path(reports_dir_str)
-    web_url_prefix = "/static/reports"
+    web_url_prefix = "/static/"
 
     try:
         if not output_base_dir.exists():
             output_base_dir.mkdir(parents=True, exist_ok=True)
     except (PermissionError, OSError):
         output_base_dir = Path("./output_reports")
-        output_base_dir.mkdir(parents=True, exist_ok=True)
-        web_url_prefix = f"file://{output_base_dir.absolute()}"
 
     timestamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
-    filename = f"Phy_Sec_Report_{timestamp}.docx"
+    filename = f"crypto_report_{timestamp}.docx"
+    download_link = f"{API_BASE_URL}{web_url_prefix}{filename}"
     output_path = output_base_dir / filename
-    download_link = f"{web_url_prefix}/{filename}"
-
     # -------------------------------------------------------
     # 5. 执行渲染
     # -------------------------------------------------------
@@ -162,12 +159,17 @@ def node_render(state: ReportState, config: RunnableConfig) -> dict:
         success_msg = (
             f"✅ **报告生成完毕**\n\n"
             f"📄 **文件名**: `{filename}`\n"
-            f"🔗 [点击此处下载报告]({download_link})"
+        )
+
+        await adispatch_custom_event(
+            "report_generation", # 事件名称
+            {"text": success_msg}, # 数据
+            config=config # 必须传入 config
         )
 
         return {
             "report_draft_path": str(output_path),
-            "messages": [AIMessage(content=success_msg)]
+            # "messages": [AIMessage(content=success_msg)]
         }
 
     except Exception as e:

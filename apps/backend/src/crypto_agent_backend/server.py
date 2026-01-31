@@ -4,13 +4,15 @@ from typing import Dict, List
 import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, Response, FileResponse
 from fastapi.staticfiles import StaticFiles
 from langgraph.types import Command
 from pydantic import BaseModel
 import os
-
 from crypto_agent_core import agent
+import time
+from langchain_openai import ChatOpenAI     
+from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
 
 load_dotenv()
 
@@ -22,6 +24,19 @@ node_titles = {
     "planner": "正在规划报告章节结构...",
     "writer": "正在生成报告正文内容..."
 }
+<<<<<<< HEAD
+=======
+
+class ForceDownloadStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope) -> Response:
+        # 获取原始文件响应
+        response = await super().get_response(path, scope)
+        if isinstance(response, FileResponse):
+            filename = os.path.basename(path)
+            response.headers["Content-Disposition"] = f"attachment; filename={filename}"
+        
+        return response
+>>>>>>> v3.x
 
 # OpenAI兼容的数据模型
 class ChatCompletionMessage(BaseModel):
@@ -50,7 +65,49 @@ app = FastAPI(
     version="1.0.0",
 )
 #挂载报告文件静态目录
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+print(f"静态文件目录: {STATIC_DIR}")
+app.mount("/static", ForceDownloadStaticFiles(directory=STATIC_DIR), name="static")
+
+
+# --- 新增：专门处理标题生成的辅助函数 ---
+async def generate_title_stream(messages: List[ChatCompletionMessage], model_name: str):
+    """
+    使用轻量级 LLM 生成标题，不经过 Agent 复杂逻辑。
+    """
+    prompt_content = "\n".join([msg.content for msg in messages[-2:]])
+    
+    # 2. 初始化一个简单的 LLM (使用环境变量中的 KEY)
+    # 你可以根据需要调整 model，比如用 gpt-3.5-turbo 或 gpt-4o-mini
+    llm = ChatOpenAI(
+        model="qwen-max", 
+        base_url=os.getenv("QWEN_BASE_URL", ""),
+        api_key=os.getenv("QWEN_API_KEY", ""),
+        temperature=0.5,
+        max_tokens=20
+    )
+    
+    # 3. 调用 LLM
+    try:
+        response = await llm.ainvoke([HumanMessage(content=prompt_content)])
+        title_content = response.content.strip().replace('"', '') # 去掉可能产生的引号
+    except Exception as e:
+        print(f"标题生成失败: {e}")
+        title_content = "New Chat"
+
+    # 4. 构造 OpenAI 兼容的流式响应
+    # 虽然只有一句话，但为了兼容性，我们伪造一个流
+    chunk_data = {
+        "id": f"chatcmpl-title-{int(time.time())}",
+        "object": "chat.completion.chunk",
+        "created": int(time.time()),
+        "model": model_name,
+        "choices": [
+            {"index": 0, "delta": {"content": title_content}, "finish_reason": None}
+        ]
+    }
+    yield f"data: {json.dumps(chunk_data)}\n\n"
+    
+
 
 def convert_to_agent_messages(
     openai_messages: List[ChatCompletionMessage],
@@ -61,11 +118,34 @@ def convert_to_agent_messages(
 
 @app.post("/v1/chat/completions")
 async def chat_completions(request: ChatCompletionRequest):
+
+    #处理标题生成请求
+    if request.messages:
+        last_msg = request.messages[-1]
+        print(f"消息{request.messages}")
+        # OpenWebUI 默认的标题生成 Prompt 包含这些关键词
+        if last_msg.role == "user" and \
+           "Generate a concise" in last_msg.content and \
+           "summarizing the chat history" in last_msg.content:
+            
+            print("🚫 检测到 OpenWebUI 标题生成请求，拦截并使用轻量级 LLM 处理...")
+            
+            return StreamingResponse(
+                generate_title_stream(request.messages, request.model),
+                media_type="text/event-stream",
+                headers={
+                    "Cache-Control": "no-cache",
+                    "Connection": "keep-alive",
+                },
+            )
+        
+
     """OpenAI兼容的聊天补全接口"""
     chat_id = request.metadata.chat_id
+    user_id = request.metadata.user_id
     agent_instance = agent.create_main_agent()
 
-    prev_state = agent_instance.get_state({"configurable": {"thread_id": chat_id}})
+    prev_state = agent_instance.get_state({"configurable": {"thread_id": chat_id, "user_id": user_id}})
 
     if prev_state.interrupts:
         agent_input = Command(
@@ -86,9 +166,13 @@ async def chat_completions(request: ChatCompletionRequest):
 
             async for event in agent_instance.astream_events(
                 input=agent_input,
-                config={"recursion_limit": 50, "configurable": {"thread_id": chat_id}},
+                config={"recursion_limit": 100, "configurable": {"thread_id": chat_id, "user_id": user_id}},
             ):
                 content = ""
+<<<<<<< HEAD
+=======
+                custom_event_name = ["report_generation", "auditor_report", "ask_user"]
+>>>>>>> v3.x
                 # 1. 处理节点开始 -> 自动开启思维链
                 node_name = event.get("metadata", {}).get("langgraph_node", "")
                 if event["event"] == "on_chain_start":
@@ -109,6 +193,10 @@ async def chat_completions(request: ChatCompletionRequest):
                     and thinking_flag
                 ):
                     # 这里的 data 是在 dispatch 时传的 {"text": "...", "node": "..."}
+                    progress_text = event["data"].get("text", "")
+                    content = f"\n{progress_text}\n"
+
+                elif event["event"] == "on_custom_event" and event["name"] in custom_event_name:
                     progress_text = event["data"].get("text", "")
                     content = f"\n{progress_text}\n"
 
@@ -164,6 +252,11 @@ async def chat_completions(request: ChatCompletionRequest):
                         elif hasattr(raw_messages, "value") and isinstance(raw_messages.value, list):
                             new_msg = raw_messages.value[-1]
 
+<<<<<<< HEAD
+=======
+                        # if new_msg and isinstance(new_msg, AIMessage) and new_msg.content:
+                        #     content = new_msg.content
+>>>>>>> v3.x
                         if new_msg and hasattr(new_msg, "content") and new_msg.content:
                             msg_content = new_msg.content
                             # 将子智能体返回的进度消息包装进思维链
