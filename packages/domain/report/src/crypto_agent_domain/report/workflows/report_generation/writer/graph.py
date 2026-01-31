@@ -157,7 +157,7 @@ async def node_write_chapter(state: ReportState, config: RunnableConfig) -> dict
             milestone_text = "所有章节内容生成完毕"
 
         # 格式：**进度更新 (当前/总数)** 阶段名称
-        progress_msg = f"\n**进度更新 ({current_idx + 1}/{len(plan)})**        {milestone_text}"
+        progress_msg = f"\n**进度更新 ({current_idx + 1}/{len(plan)})**      {milestone_text}"
 
         await adispatch_custom_event(
             "update", # 事件名称

@@ -1,5 +1,5 @@
 import json
-from typing import Dict, List
+from typing import Dict, List, Union
 
 import uvicorn
 from dotenv import load_dotenv
@@ -38,7 +38,7 @@ class ForceDownloadStaticFiles(StaticFiles):
 # OpenAI兼容的数据模型
 class ChatCompletionMessage(BaseModel):
     role: str  # "system", "user", "assistant"
-    content: str
+    content: Union[str, List[Dict]]
     name: str = None
 
 
@@ -116,6 +116,7 @@ def convert_to_agent_messages(
 @app.post("/v1/chat/completions")
 async def chat_completions(request: ChatCompletionRequest):
 
+    print(f"收到请求: 模型={request.model}, 消息数={len(request.messages)}")
     #处理标题生成请求
     if request.messages:
         last_msg = request.messages[-1]
