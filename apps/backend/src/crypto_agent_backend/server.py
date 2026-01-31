@@ -30,6 +30,35 @@ class ForceDownloadStaticFiles(StaticFiles):
         
         return response
 
+# OpenAI兼容的数据模型
+class ChatCompletionMessage(BaseModel):
+    role: str  # "system", "user", "assistant"
+    content: str
+    name: str = None
+
+
+class ChatCompletionMetadata(BaseModel):
+    chat_id: str = None
+    user_id: str = None
+
+
+class ChatCompletionRequest(BaseModel):
+    model: str = "langgraph-agent"
+    messages: List[ChatCompletionMessage]
+    stream: bool = False
+    temperature: float = 0.7
+    max_tokens: int = 2000
+    metadata: ChatCompletionMetadata = None
+
+
+app = FastAPI(
+    title="LangGraph Agent OpenAI API",
+    description="LangGraph Agent的OpenAI兼容接口",
+    version="1.0.0",
+)
+#挂载报告文件静态目录
+print(f"静态文件目录: {STATIC_DIR}")
+app.mount("/static", ForceDownloadStaticFiles(directory=STATIC_DIR), name="static")
 
 
 # --- 新增：专门处理标题生成的辅助函数 ---
@@ -71,35 +100,6 @@ async def generate_title_stream(messages: List[ChatCompletionMessage], model_nam
     yield f"data: {json.dumps(chunk_data)}\n\n"
     
 
-# OpenAI兼容的数据模型
-class ChatCompletionMessage(BaseModel):
-    role: str  # "system", "user", "assistant"
-    content: str
-    name: str = None
-
-
-class ChatCompletionMetadata(BaseModel):
-    chat_id: str = None
-    user_id: str = None
-
-
-class ChatCompletionRequest(BaseModel):
-    model: str = "langgraph-agent"
-    messages: List[ChatCompletionMessage]
-    stream: bool = False
-    temperature: float = 0.7
-    max_tokens: int = 2000
-    metadata: ChatCompletionMetadata = None
-
-
-app = FastAPI(
-    title="LangGraph Agent OpenAI API",
-    description="LangGraph Agent的OpenAI兼容接口",
-    version="1.0.0",
-)
-#挂载报告文件静态目录
-print(f"静态文件目录: {STATIC_DIR}")
-app.mount("/static", ForceDownloadStaticFiles(directory=STATIC_DIR), name="static")
 
 def convert_to_agent_messages(
     openai_messages: List[ChatCompletionMessage],
@@ -111,6 +111,7 @@ def convert_to_agent_messages(
 @app.post("/v1/chat/completions")
 async def chat_completions(request: ChatCompletionRequest):
 
+    #处理标题生成请求
     if request.messages:
         last_msg = request.messages[-1]
         # OpenWebUI 默认的标题生成 Prompt 包含这些关键词
@@ -155,7 +156,7 @@ async def chat_completions(request: ChatCompletionRequest):
 
             async for event in agent_instance.astream_events(
                 input=agent_input,
-                config={"recursion_limit": 50, "configurable": {"thread_id": chat_id}},
+                config={"recursion_limit": 100, "configurable": {"thread_id": chat_id}},
             ):
                 content = ""
 

@@ -191,3 +191,5 @@ wandb/
 apps/backend/me
 apps/backend/src/crypto_agent_backend/me.py
 apps/backend/src/crypto_agent_backend/server_wm.py
+static/report_agent_static/
+packages/domain/report/src/crypto_agent_domain/report/workflows/report_generation/writer/output/

@@ -13,6 +13,7 @@ def node_audit(state: ReportState) -> dict:
     print("\n[Agent 5: Auditor] 开始质检...")
     
     draft_path = state.get("report_draft_path")
+    file_name = draft_path and os.path.basename(draft_path)
     key_info = state.get("key_info", {})
     
     # 如果没有生成路径，直接报错
@@ -29,8 +30,9 @@ def node_audit(state: ReportState) -> dict:
     # 提取文件名用于显示
     file_name = os.path.basename(draft_path)
     # 假设 web 路径映射 (需与 renderer 保持一致或从 state 获取)
-    web_url = f"/static/reports/{file_name}" 
-    
+    API_BASE_URL = os.getenv("PROXY_BASE_URL", "http://localhost:8080")
+    web_url = f"{API_BASE_URL}/static/{file_name}"
+
     msg_lines = []
     audit_passed = integrity_res["passed"] and consistency_res["passed"]
 

@@ -111,7 +111,7 @@ def node_render(state: ReportState, config: RunnableConfig) -> dict:
         output_base_dir = Path("./output_reports")
 
     timestamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
-    filename = f"商用密码测评报告_{timestamp}.docx"
+    filename = f"crypto_report_{timestamp}.docx"
     download_link = f"{API_BASE_URL}{web_url_prefix}{filename}"
     output_path = output_base_dir / filename
     # -------------------------------------------------------
@@ -158,7 +158,6 @@ def node_render(state: ReportState, config: RunnableConfig) -> dict:
         success_msg = (
             f"✅ **报告生成完毕**\n\n"
             f"📄 **文件名**: `{filename}`\n"
-            f"🔗 [点击此处下载密测报告]({download_link})"
         )
 
         return {
