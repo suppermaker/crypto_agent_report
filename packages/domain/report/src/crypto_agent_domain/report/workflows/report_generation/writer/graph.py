@@ -34,7 +34,7 @@ MILESTONE_CONFIG = {
 }
 
 # --- 节点 1: 初始化节点 (只执行一次) ---
-def node_init_writer(state: ReportState, config: RunnableConfig) -> dict:
+async def node_init_writer(state: ReportState, config: RunnableConfig) -> dict:
     thread_id = config.get("configurable", {}).get("thread_id", "default_user")
     print(f"\n[Agent 3: Writer] 初始化...")
 
@@ -54,7 +54,7 @@ def node_init_writer(state: ReportState, config: RunnableConfig) -> dict:
     }
 
 # --- 节点 2: 生成单个章节 (循环执行) ---
-def node_write_chapter(state: ReportState, config: RunnableConfig) -> dict:
+async def node_write_chapter(state: ReportState, config: RunnableConfig) -> dict:
     """每次只生成一个章节，然后返回状态"""
     
     current_idx = state.get("writer_chapter_index", 0)
@@ -109,7 +109,7 @@ def node_write_chapter(state: ReportState, config: RunnableConfig) -> dict:
             
             strict_instruction = prompt_tpl + "\n\n【重要指令】\n1. 请直接输出 JSON 字符串，不要包含任何 Markdown 标记（如 ```json）。\n2. 不要输出任何解释、分析或思考过程。\n3. 确保 JSON 格式合法。"
             
-            res = llm.invoke([
+            res =await llm.ainvoke([
                 SystemMessage(content=strict_instruction),
                 HumanMessage(content=context)
             ],
