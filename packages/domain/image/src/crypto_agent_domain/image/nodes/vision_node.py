@@ -12,6 +12,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
 from ..core.processor import call_qwen_vl
 from ..utils.extractor import extract_all_images_from_message, extract_images_from_local_file
+from langchain_core.callbacks.manager import adispatch_custom_event
 
 # ================= 配置区域 =================
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -357,8 +358,14 @@ async def vision_node(state, config: RunnableConfig):
         if detail.get("struct"):
             msg_lines.append(f"> **提取数据**: {json.dumps(detail['struct'], ensure_ascii=False)}")
         msg_lines.append("")
+    msg = "\n".join(msg_lines)
+    await adispatch_custom_event(
+        "update", # 事件名称
+        {"text": msg}, # 数据
+        config=config # 必须传入 config
+    )
 
     return {
-        "messages": [AIMessage(content="\n".join(msg_lines))],
+        # "messages": [AIMessage(content="\n".join(msg_lines))],
         "report_images": current_storage
     }
