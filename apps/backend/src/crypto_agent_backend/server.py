@@ -24,8 +24,6 @@ node_titles = {
     "planner": "正在规划报告章节结构...",
     "writer": "正在生成报告正文内容..."
 }
-<<<<<<< HEAD
-=======
 
 class ForceDownloadStaticFiles(StaticFiles):
     async def get_response(self, path: str, scope) -> Response:
@@ -36,7 +34,6 @@ class ForceDownloadStaticFiles(StaticFiles):
             response.headers["Content-Disposition"] = f"attachment; filename={filename}"
         
         return response
->>>>>>> v3.x
 
 # OpenAI兼容的数据模型
 class ChatCompletionMessage(BaseModel):
@@ -169,10 +166,7 @@ async def chat_completions(request: ChatCompletionRequest):
                 config={"recursion_limit": 100, "configurable": {"thread_id": chat_id, "user_id": user_id}},
             ):
                 content = ""
-<<<<<<< HEAD
-=======
                 custom_event_name = ["report_generation", "auditor_report", "ask_user"]
->>>>>>> v3.x
                 # 1. 处理节点开始 -> 自动开启思维链
                 node_name = event.get("metadata", {}).get("langgraph_node", "")
                 if event["event"] == "on_chain_start":
@@ -252,12 +246,9 @@ async def chat_completions(request: ChatCompletionRequest):
                         elif hasattr(raw_messages, "value") and isinstance(raw_messages.value, list):
                             new_msg = raw_messages.value[-1]
 
-<<<<<<< HEAD
-=======
-                        # if new_msg and isinstance(new_msg, AIMessage) and new_msg.content:
-                        #     content = new_msg.content
->>>>>>> v3.x
-                        if new_msg and hasattr(new_msg, "content") and new_msg.content:
+                        if new_msg and isinstance(new_msg, AIMessage) and new_msg.content:
+                            content = new_msg.content
+                        # if new_msg and hasattr(new_msg, "content") and new_msg.content:
                             msg_content = new_msg.content
                             # 将子智能体返回的进度消息包装进思维链
                             if thinking_flag:
