@@ -1,8 +1,10 @@
 from langgraph.graph import StateGraph, END
 from crypto_agent_domain.report.state import ReportState
 from . import tools
+from langchain_core.callbacks.manager import adispatch_custom_event
+from langchain_core.runnables import RunnableConfig
 
-def node_plan(state: ReportState) -> dict:
+async  def node_plan(state: ReportState, config: RunnableConfig) -> dict:
     print("\n[Agent 2: Planner] 生成执行计划...")
     
     # 获取 Config 中的静态计划
@@ -10,6 +12,13 @@ def node_plan(state: ReportState) -> dict:
     
     print(f"计划加载完成: 共 {len(plan)} 个章节待生成。")
     print(plan)
+    msg = f"<thinking>\n  【当前阶段】规划生成计划\n  计划加载完成: 共 {len(plan)} 个章节待生成。\n"
+    await adispatch_custom_event(
+        "update", # 事件名称
+        {"text": msg}, # 数据
+        config=config # 必须传入 config
+    )
+    
     return {"report_plan": plan}
 
 workflow = StateGraph(ReportState)

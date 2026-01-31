@@ -12,6 +12,7 @@ from ..planner.config.schema import get_schema
 from .prompts import prompt as prompt_lib
 from ..planner import tools as planner_tools
 from . import tools as writer_tools
+from langchain_core.callbacks.manager import adispatch_custom_event
 
 llm = ChatOpenAI(
     model="qwen-max",
@@ -46,11 +47,16 @@ async def node_init_writer(state: ReportState, config: RunnableConfig) -> dict:
     # 初始化索引，如果不存在则设为0 (支持断点续传)
     current_idx = state.get("writer_chapter_index", 0)
 
+    await adispatch_custom_event(
+        "update", # 事件名称
+        {"text": "【当前阶段】初始化写作模块\n  初始化完成，准备开始生成报告内容。\n"}, # 数据
+        config=config # 必须传入 config
+    )
     # 发送一条消息告诉用户开始了
     return {
         "generated_data_path": data_path,
         "writer_chapter_index": current_idx,
-        "messages": [AIMessage(content="\n**开始生成报告内容**...\n")] 
+        # "messages": [AIMessage(content="\n**开始生成报告内容**...\n")] 
     }
 
 # --- 节点 2: 生成单个章节 (循环执行) ---
@@ -153,8 +159,14 @@ async def node_write_chapter(state: ReportState, config: RunnableConfig) -> dict
 
         # 格式：**进度更新 (当前/总数)** 阶段名称
         progress_msg = f"\n**进度更新 ({current_idx + 1}/{len(plan)})**        {milestone_text}"
+
+        await adispatch_custom_event(
+            "update", # 事件名称
+            {"text": progress_msg}, # 数据
+            config=config # 必须传入 config
+        )
         
-        next_state["messages"] = [AIMessage(content=progress_msg)]
+        # next_state["messages"] = [AIMessage(content=progress_msg)]
     
     # 非配置节点，只返回 index 更新，不返回 messages
     return next_state

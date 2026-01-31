@@ -7,7 +7,6 @@ from langgraph.constants import END
 from langgraph.graph import StateGraph, add_messages
 # from langchain.agents import create_agent
 from langchain_openai import ChatOpenAI
-from langchain_core.runnables import RunnableConfig
 from langchain_core.messages import SystemMessage,HumanMessage,AIMessage
 from crypto_agent_domain.report.state import ReportState
 from .prompts import ask_prompt
@@ -15,6 +14,7 @@ from .RAG.embedding import embedding, query
 from crypto_agent_domain.image.nodes.vision_node import vision_node
 from .info import info_json
 from langchain_core.callbacks.manager import adispatch_custom_event
+from langchain_core.runnables import RunnableConfig
 load_dotenv()
 # openwebui上下文注入的模式匹配
 _OPENWEBUI_PATTERN = re.compile(
@@ -169,60 +169,60 @@ def parse_user_info(state: ReportState):
     return {"key_info": state["key_info"]}
  
 async def update_state(state: ReportState, config: RunnableConfig):
-    # 检查修正数据，避免下次路由错误
-    key_info = state.get("key_info")
-    for k in key_info:
-        if key_info.get(k) == None:
-            key_info[k] = ""
-    thread_id = config.get("configurable", {}).get("thread_id")
-    user_id = config.get("configurable", {}).get("user_id")
-    API_URL = os.getenv("ONLINE_EDIT_BASE_API")
-    # 查询当前对话是否存在在线维护记录
-    res = requests.get(f"{API_URL}/reportContent/getReportContent?chatId={thread_id}&userId={user_id}")
-    res = res.json()
-    have_data = False
-    for section, data_json in res.get("data", None).items():
-        for key, v in data_json.items():
-            if v :
-                have_data = True
+#     # 检查修正数据，避免下次路由错误
+#     key_info = state.get("key_info")
+#     for k in key_info:
+#         if key_info.get(k) == None:
+#             key_info[k] = ""
+#     thread_id = config.get("configurable", {}).get("thread_id")
+#     user_id = config.get("configurable", {}).get("user_id")
+#     API_URL = os.getenv("ONLINE_EDIT_BASE_API")
+#     # 查询当前对话是否存在在线维护记录
+#     res = requests.get(f"{API_URL}/reportContent/getReportContent?chatId={thread_id}&userId={user_id}")
+#     res = res.json()
+#     have_data = False
+#     for section, data_json in res.get("data", None).items():
+#         for key, v in data_json.items():
+#             if v :
+#                 have_data = True
 
-    # 无记录 -> 发送初始化数据，获取返回值，引导用户在线维护，不更新info_end
-    if not have_data:
-        # 发送
-        key_info = state.get("key_info", {})
-        key_info_chapter = {}
-        for section, fields in info_json.items():
-            # section 对应的 dict
-            section_dict: Dict[str, Any] = {}
-            for field in fields:
-                section_dict[field] = key_info.get(field, None)
-            key_info_chapter[section] = section_dict
-        j ={ 
-            "projectId": "3", 
-            "fileId": "1", 
-            "versionId": "1",
-            "chatId" : thread_id, 
-            "createBy": user_id, 
-            "mapData": key_info_chapter
-        }
-        create_web = requests.post(f"{API_URL}/file/saveReport", json = j)
-        print("创建接口发送消息：", j)
-        print("创建接口返回结果：", create_web.json())
+#     # 无记录 -> 发送初始化数据，获取返回值，引导用户在线维护，不更新info_end
+#     if not have_data:
+#         # 发送
+#         key_info = state.get("key_info", {})
+#         key_info_chapter = {}
+#         for section, fields in info_json.items():
+#             # section 对应的 dict
+#             section_dict: Dict[str, Any] = {}
+#             for field in fields:
+#                 section_dict[field] = key_info.get(field, None)
+#             key_info_chapter[section] = section_dict
+#         j ={ 
+#             "projectId": "3", 
+#             "fileId": "1", 
+#             "versionId": "1",
+#             "chatId" : thread_id, 
+#             "createBy": user_id, 
+#             "mapData": key_info_chapter
+#         }
+#         create_web = requests.post(f"{API_URL}/file/saveReport", json = j)
+#         print("创建接口发送消息：", j)
+#         print("创建接口返回结果：", create_web.json())
         
-        url = f"http://172.18.23.188/measurement/detail/1/{user_id}/{thread_id}"
-        msg = f"🔗 请[点击此处]({url})查看您的系统信息\n✅ 您可以在线检查并进行更新，如您无需修改，将立即为您生成报告。"
-        await adispatch_custom_event(
-            "ask_user", # 事件名称
-            {"text": msg}, # 数据
-            config=config # 必须传入 config
-        )
+#         url = f"http://172.18.23.188/measurement/detail/1/{user_id}/{thread_id}"
+#         msg = f"🔗 请[点击此处]({url})查看您的系统信息\n✅ 您可以在线检查并进行更新，如您无需修改，将立即为您生成报告。"
+#         await adispatch_custom_event(
+#             "ask_user", # 事件名称
+#             {"text": msg}, # 数据
+#             config=config # 必须传入 config
+#         )
 
-        return {"key_info": key_info}
-    # 有记录 -> 获取接口数据，组装数据，info_end更新为true
-    else:
-        print("key_info_chapter is :", res.get("data"))
-        return {"info_end": True, "key_info_chapter": res.get("data"), "key_info": key_info}
-    # return {"info_end": True, "key_info_chapter": {}, "key_info": {}}
+#         return {"key_info": key_info}
+#     # 有记录 -> 获取接口数据，组装数据，info_end更新为true
+#     else:
+#         print("key_info_chapter is :", res.get("data"))
+#         return {"info_end": True, "key_info_chapter": res.get("data"), "key_info": key_info}
+    return {"info_end": True, "key_info_chapter": {}, "key_info": {}}
 def ask_user(state: ReportState):
     print("询问用户")
     need_ask = []

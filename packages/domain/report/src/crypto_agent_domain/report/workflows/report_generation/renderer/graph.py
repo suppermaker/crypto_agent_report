@@ -35,6 +35,11 @@ async def node_render(state: ReportState, config: RunnableConfig) -> dict:
     2. 自动识别并转换 Base64 图片
     3. 生成 Word 文档
     """
+    await adispatch_custom_event(
+        "update", # 事件名称
+        {"text": "\n 内部处理逻辑已完成，准备渲染报告...\n</thinking>\n"}, # 数据
+        config=config # 必须传入 config
+    )
     print("\n[Agent 4: Renderer] 开始渲染文档...")
 
     # -------------------------------------------------------
