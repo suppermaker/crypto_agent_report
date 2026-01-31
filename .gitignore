@@ -187,6 +187,8 @@ config.toml
 unsloth_compiled_cache/
 wandb/
 
+sessions_data/
+
 *.db.lock
 apps/backend/me
 apps/backend/src/crypto_agent_backend/me.py
