@@ -160,7 +160,7 @@ async def chat_completions(request: ChatCompletionRequest):
                 config={"recursion_limit": 100, "configurable": {"thread_id": chat_id}},
             ):
                 content = ""
-
+                custom_event_name = ["report_generation", "auditor_report"]
                 # 处理自定义进度事件 (on_custom_event)
                 if (
                     event["event"] == "on_custom_event"
@@ -168,6 +168,10 @@ async def chat_completions(request: ChatCompletionRequest):
                     and thinking_flag
                 ):
                     # 这里的 data 是在 dispatch 时传的 {"text": "...", "node": "..."}
+                    progress_text = event["data"].get("text", "")
+                    content = f"\n{progress_text}\n"
+
+                elif event["event"] == "on_custom_event" and event["name"] in custom_event_name:
                     progress_text = event["data"].get("text", "")
                     content = f"\n{progress_text}\n"
 

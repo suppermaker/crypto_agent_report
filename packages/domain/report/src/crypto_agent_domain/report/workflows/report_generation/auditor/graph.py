@@ -5,8 +5,10 @@ from langchain_core.messages import AIMessage
 from ....state import ReportState
 from . import tools
 import os
+from langchain_core.callbacks.manager import adispatch_custom_event
+from langchain_core.runnables import RunnableConfig
 
-def node_audit(state: ReportState) -> dict:
+async def node_audit(state: ReportState, config: RunnableConfig) -> dict:
     """
     审核节点：调用工具检查生成的报告，并生成最终反馈
     """
@@ -65,10 +67,13 @@ def node_audit(state: ReportState) -> dict:
 
     # 此时 draft 实际上就是 final (除非你有专门的重命名/归档逻辑)
     # 如果通过审核，可以考虑复制一份到 final 目录，这里简化处理直接使用
+    await adispatch_custom_event(
+        "auditor_report", # 事件名称
+        {"text": final_message}, # 数据
+        config=config # 必须传入 config
+    )
     return {
         "final_report_path": draft_path,
-        "final_message": final_message,
-        "messages": [AIMessage(content=final_message)]
     }
 
 # --- 构建图 ---
