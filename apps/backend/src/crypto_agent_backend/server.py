@@ -4,19 +4,72 @@ from typing import Dict, List
 import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, Response, FileResponse
 from fastapi.staticfiles import StaticFiles
 from langgraph.types import Command
 from pydantic import BaseModel
 import os
-
 from crypto_agent_core import agent
+import time
+from langchain_openai import ChatOpenAI     
+from langchain_core.messages import HumanMessage, SystemMessage
 
 load_dotenv()
 
 script_path = os.path.abspath(__file__)
 script_dir = os.path.dirname(script_path)
 STATIC_DIR = os.path.join(script_dir, "../../../../static/report_agent_static")
+
+class ForceDownloadStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope) -> Response:
+        # 获取原始文件响应
+        response = await super().get_response(path, scope)
+        if isinstance(response, FileResponse):
+            filename = os.path.basename(path)
+            response.headers["Content-Disposition"] = f"attachment; filename={filename}"
+        
+        return response
+
+
+
+# --- 新增：专门处理标题生成的辅助函数 ---
+async def generate_title_stream(messages: List[ChatCompletionMessage], model_name: str):
+    """
+    使用轻量级 LLM 生成标题，不经过 Agent 复杂逻辑。
+    """
+    prompt_content = "\n".join([msg.content for msg in messages[-2:]])
+    
+    # 2. 初始化一个简单的 LLM (使用环境变量中的 KEY)
+    # 你可以根据需要调整 model，比如用 gpt-3.5-turbo 或 gpt-4o-mini
+    llm = ChatOpenAI(
+        model="qwen-max", 
+        base_url=os.getenv("QWEN_BASE_URL", ""),
+        api_key=os.getenv("QWEN_API_KEY", ""),
+        temperature=0.5,
+        max_tokens=20
+    )
+    
+    # 3. 调用 LLM
+    try:
+        response = await llm.ainvoke([HumanMessage(content=prompt_content)])
+        title_content = response.content.strip().replace('"', '') # 去掉可能产生的引号
+    except Exception as e:
+        print(f"标题生成失败: {e}")
+        title_content = "New Chat"
+
+    # 4. 构造 OpenAI 兼容的流式响应
+    # 虽然只有一句话，但为了兼容性，我们伪造一个流
+    chunk_data = {
+        "id": f"chatcmpl-title-{int(time.time())}",
+        "object": "chat.completion.chunk",
+        "created": int(time.time()),
+        "model": model_name,
+        "choices": [
+            {"index": 0, "delta": {"content": title_content}, "finish_reason": None}
+        ]
+    }
+    yield f"data: {json.dumps(chunk_data)}\n\n"
+    
 
 # OpenAI兼容的数据模型
 class ChatCompletionMessage(BaseModel):
@@ -45,7 +98,8 @@ app = FastAPI(
     version="1.0.0",
 )
 #挂载报告文件静态目录
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+print(f"静态文件目录: {STATIC_DIR}")
+app.mount("/static", ForceDownloadStaticFiles(directory=STATIC_DIR), name="static")
 
 def convert_to_agent_messages(
     openai_messages: List[ChatCompletionMessage],
@@ -56,6 +110,26 @@ def convert_to_agent_messages(
 
 @app.post("/v1/chat/completions")
 async def chat_completions(request: ChatCompletionRequest):
+
+    if request.messages:
+        last_msg = request.messages[-1]
+        # OpenWebUI 默认的标题生成 Prompt 包含这些关键词
+        if last_msg.role == "user" and \
+           "Generate a concise" in last_msg.content and \
+           "summarizing the chat history" in last_msg.content:
+            
+            print("🚫 检测到 OpenWebUI 标题生成请求，拦截并使用轻量级 LLM 处理...")
+            
+            return StreamingResponse(
+                generate_title_stream(request.messages, request.model),
+                media_type="text/event-stream",
+                headers={
+                    "Cache-Control": "no-cache",
+                    "Connection": "keep-alive",
+                },
+            )
+        
+
     """OpenAI兼容的聊天补全接口"""
     chat_id = request.metadata.chat_id
     agent_instance = agent.create_main_agent()
@@ -70,7 +144,7 @@ async def chat_completions(request: ChatCompletionRequest):
         agent_input = {
             "messages": convert_to_agent_messages(request.messages),
         }
-
+    request.stream = True
     if request.stream:
 
         async def stream_generator():

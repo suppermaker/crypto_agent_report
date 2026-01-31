@@ -166,51 +166,52 @@ def parse_user_info(state: ReportState):
     return {"key_info": state["key_info"]}
 
 def update_state(state: ReportState, config: RunnableConfig):
-    # 检查修正数据，避免下次路由错误
-    key_info = state.get("key_info")
-    for k in key_info:
-        if key_info.get(k) == None:
-            key_info[k] = ""
-    thread_id = config.get("configurable", {}).get("thread_id")
-    user_id = config.get("configurable", {}).get("user_id")
-    API_URL = "http://10.17.1.188:8081"
-    # 查询当前对话是否存在在线维护记录
-    res = requests.get(f"{API_URL}/reportContent/getReportContent?chatId={thread_id}&userId={user_id}")
-    res = res.json()
-    have_data = False
-    for section, data_json in res.get("data", None).items():
-        for key, v in data_json.items():
-            if v :
-                have_data = True
+    # # 检查修正数据，避免下次路由错误
+    # key_info = state.get("key_info")
+    # for k in key_info:
+    #     if key_info.get(k) == None:
+    #         key_info[k] = ""
+    # thread_id = config.get("configurable", {}).get("thread_id")
+    # user_id = config.get("configurable", {}).get("user_id")
+    # API_URL = "http://10.17.1.188:8081"
+    # # 查询当前对话是否存在在线维护记录
+    # res = requests.get(f"{API_URL}/reportContent/getReportContent?chatId={thread_id}&userId={user_id}")
+    # res = res.json()
+    # have_data = False
+    # for section, data_json in res.get("data", None).items():
+    #     for key, v in data_json.items():
+    #         if v :
+    #             have_data = True
 
-    # 无记录 -> 发送初始化数据，获取返回值，引导用户在线维护，不更新info_end
-    if not have_data:
-        # 发送
-        key_info = state.get("key_info", {})
-        key_info_chapter = {}
-        for section, fields in info_json.items():
-            # section 对应的 dict
-            section_dict: Dict[str, Any] = {}
-            for field in fields:
-                section_dict[field] = key_info.get(field, None)
-            key_info_chapter[section] = section_dict
-        j ={ 
-            "projectId": "3", 
-            "fileId": "1", 
-            "versionId": "1",
-            "chatId" : thread_id, 
-            "createBy": user_id, 
-            "mapData": key_info_chapter
-        }
-        create_web = requests.post(f"{API_URL}/file/saveReport", json = j)
-        print("创建接口发送消息：", j)
-        print("创建接口返回结果：", create_web.json())
-        url = f"http://172.18.23.188/measurement/detail/1/{user_id}/{thread_id}"
-        return {"messages": [AIMessage(content = f"🔗 请[点击此处]({url})查看您的系统信息\n✅ 您可以在线检查并进行更新，如您无需修改，将立即为您生成报告。")], "key_info": key_info}
-    # 有记录 -> 获取接口数据，组装数据，info_end更新为true
-    else:
-        print("key_info_chapter is :", res.get("data"))
-        return {"info_end": True, "key_info_chapter": res.get("data"), "key_info": key_info}
+    # # 无记录 -> 发送初始化数据，获取返回值，引导用户在线维护，不更新info_end
+    # if not have_data:
+    #     # 发送
+    #     key_info = state.get("key_info", {})
+    #     key_info_chapter = {}
+    #     for section, fields in info_json.items():
+    #         # section 对应的 dict
+    #         section_dict: Dict[str, Any] = {}
+    #         for field in fields:
+    #             section_dict[field] = key_info.get(field, None)
+    #         key_info_chapter[section] = section_dict
+    #     j ={ 
+    #         "projectId": "3", 
+    #         "fileId": "1", 
+    #         "versionId": "1",
+    #         "chatId" : thread_id, 
+    #         "createBy": user_id, 
+    #         "mapData": key_info_chapter
+    #     }
+    #     create_web = requests.post(f"{API_URL}/file/saveReport", json = j)
+    #     print("创建接口发送消息：", j)
+    #     print("创建接口返回结果：", create_web.json())
+    #     url = f"http://172.18.23.188/measurement/detail/1/{user_id}/{thread_id}"
+    #     return {"messages": [AIMessage(content = f"🔗 请[点击此处]({url})查看您的系统信息\n✅ 您可以在线检查并进行更新，如您无需修改，将立即为您生成报告。")], "key_info": key_info}
+    # # 有记录 -> 获取接口数据，组装数据，info_end更新为true
+    # else:
+    #     print("key_info_chapter is :", res.get("data"))
+        # return {"info_end": True, "key_info_chapter": res.get("data"), "key_info": key_info}
+    return {"info_end": True, "key_info_chapter": {}, "key_info": {}}
 def ask_user(state: ReportState):
     print("询问用户")
     need_ask = []
