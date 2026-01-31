@@ -615,8 +615,8 @@ def pre_process_data(conetxt: dict) -> dict:
 def get_session_img_path(thread_id: str) -> str:
     """根据 thread_id 生成独立的文件路径"""
 
-    current_dir = Path(__file__).resolve().parent
-    target_path = current_dir / "../../../image_agent/nodes/sessions_data"
+    current_dir = os.path.dirname(os.path.abspath(__file__))
+    target_path = current_dir / "../../../../../../../image/src/crypto_agent_domain/image/nodes/sessions_data"
     STORAGE_DIR = target_path.resolve()
     # 清洗文件名，防止非法字符 (比如有人传了 '../../hack')
     safe_id = re.sub(r'[^a-zA-Z0-9_\-]', '_', thread_id)
