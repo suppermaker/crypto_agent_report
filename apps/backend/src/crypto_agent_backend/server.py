@@ -17,6 +17,11 @@ load_dotenv()
 script_path = os.path.abspath(__file__)
 script_dir = os.path.dirname(script_path)
 STATIC_DIR = os.path.join(script_dir, "../../../../static/report_agent_static")
+node_titles = {
+    # "preprocessor": "正在预处理系统信息...",
+    "planner": "正在规划报告章节结构...",
+    "writer": "正在生成报告正文内容..."
+}
 
 # OpenAI兼容的数据模型
 class ChatCompletionMessage(BaseModel):
@@ -84,9 +89,21 @@ async def chat_completions(request: ChatCompletionRequest):
                 config={"recursion_limit": 50, "configurable": {"thread_id": chat_id}},
             ):
                 content = ""
+                # 1. 处理节点开始 -> 自动开启思维链
+                node_name = event.get("metadata", {}).get("langgraph_node", "")
+                if event["event"] == "on_chain_start":
+                    if node_name in node_titles:
+                        if not thinking_flag:
+                            thinking_flag = True
+                            content = "<thinking>\n"
+                        content += f"【当前阶段】{node_titles[node_name]}\n"
+                    elif node_name == "renderer" or node_name == "auditor":
+                        if thinking_flag:
+                            content = "\n 内部处理逻辑已完成，准备渲染报告...\n</thinking>\n"
+                            thinking_flag = False
 
                 # 处理自定义进度事件 (on_custom_event)
-                if (
+                elif (
                     event["event"] == "on_custom_event"
                     and event["name"] == "progress_update"
                     and thinking_flag
@@ -136,25 +153,24 @@ async def chat_completions(request: ChatCompletionRequest):
                             if thinking_flag:
                                 content += "</thinking>\n"
                                 thinking_flag = False
-                # 2. 捕获子图节点产生的状态消息
+                #  捕获子图节点产生的状态消息
                 elif event["event"] == "on_chain_stream":
                     chunk_data = event["data"].get("chunk")
                     if isinstance(chunk_data, dict) and "messages" in chunk_data:
                         raw_messages = chunk_data["messages"]
-
-                        # --- 核心修复逻辑：处理 Overwrite 对象或其他非列表类型 ---
-                        # 如果是列表，直接取最后一个
+                        new_msg = None
                         if isinstance(raw_messages, list) and len(raw_messages) > 0:
                             new_msg = raw_messages[-1]
-                        # 如果是 Overwrite 或其它包装对象，尝试获取其内部值
                         elif hasattr(raw_messages, "value") and isinstance(raw_messages.value, list):
                             new_msg = raw_messages.value[-1]
-                        else:
-                            # 如果依然无法解析，跳过本次循环
-                            continue
 
-                        if hasattr(new_msg, "content") and new_msg.content:
-                            content = new_msg.content
+                        if new_msg and hasattr(new_msg, "content") and new_msg.content:
+                            msg_content = new_msg.content
+                            # 将子智能体返回的进度消息包装进思维链
+                            if thinking_flag:
+                                content = f"  > {msg_content.strip()}\n"
+                            else:
+                                content = msg_content
 
                 # 统一发送 SSE 数据包
                 if content:
@@ -172,6 +188,13 @@ async def chat_completions(request: ChatCompletionRequest):
                         ],
                     }
                     yield f"data: {json.dumps(data)}\n\n"
+            if thinking_flag:
+                data = {
+                    "id": "final",
+                    "object": "chat.completion.chunk",
+                    "choices": [{"index": 0, "delta": {"content": "\n</thinking>\n"}, "finish_reason": None}]
+                }
+                yield f"data: {json.dumps(data)}\n\n"
 
             yield "data: [DONE]\n\n"
 

@@ -191,3 +191,4 @@ wandb/
 apps/backend/me
 apps/backend/src/crypto_agent_backend/me.py
 apps/backend/src/crypto_agent_backend/server_wm.py
+apps/backend/src/crypto_agent_backend/server_wm_s.py
