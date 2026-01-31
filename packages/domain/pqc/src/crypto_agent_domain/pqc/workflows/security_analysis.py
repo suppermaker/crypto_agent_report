@@ -1,0 +1,435 @@
+import asyncio
+import difflib
+import json
+import logging
+import os
+from contextlib import asynccontextmanager
+from typing import Annotated, Any, AsyncGenerator
+
+from daytona import (
+    AsyncDaytona,
+    CreateSandboxFromSnapshotParams,
+    DaytonaConfig,
+    DaytonaNotFoundError,
+)
+from langchain.messages import AIMessage, AnyMessage
+from langgraph.config import RunnableConfig, get_config
+from langgraph.graph import StateGraph, add_messages
+from langgraph.types import StateUpdate, interrupt
+from opencode_ai import AsyncOpencode
+from pydantic import BaseModel, Field
+
+from ..utils import send_custom_content
+
+logger = logging.getLogger(__name__)
+
+# --- Constants ---
+
+KNOWN_TOOLS = [
+    "bash",
+    "write",
+    "edit",
+    "read",
+    "list",
+    "glob",
+    "todowrite",
+    "skill",
+    "invalid",
+    "websearch",
+    "codesearch",
+]
+
+# --- Models ---
+
+
+class AgentState(BaseModel):
+    session_id: str = Field(default="")
+    messages: Annotated[list[AnyMessage], add_messages] = Field(default_factory=list)
+
+
+# --- Utilities ---
+
+
+def extract_content(content: Any) -> str:
+    """Helper to extract string content from message."""
+    if isinstance(content, list):
+        return "".join(
+            block.get("text", "")
+            if isinstance(block, dict) and block.get("type") == "text"
+            else str(block)
+            if isinstance(block, (str, int, float))
+            else ""
+            for block in content
+        )
+    return str(content) if content is not None else ""
+
+
+# --- Tool Formatting ---
+
+
+def format_tool_input(tool_name: str, input_args: Any) -> str:
+    """Format tool input based on tool name and arguments."""
+    if not input_args:
+        return "*(无参数)*"
+
+    # Normalize input_args to a dict if it's a string
+    if isinstance(input_args, str):
+        try:
+            input_args = json.loads(input_args)
+        except json.JSONDecodeError:
+            pass
+
+    if not isinstance(input_args, dict):
+        return f"```json\n{input_args}\n```"
+
+    if tool_name not in KNOWN_TOOLS:
+        return f"🛠️ **调用工具:** `{tool_name}`"
+
+    match tool_name:
+        case "bash":
+            cmd = input_args.get("command", "")
+            desc = input_args.get("description", "")
+            msg = f"💻 **执行命令:** `{cmd}`"
+            if desc:
+                msg = f"💡 *{desc}*\n" + msg
+            return msg
+        case "write":
+            path = input_args.get("filePath", "")
+            content = input_args.get("content", "")
+            return f"📝 **写入文件:** `{path}`\n\n```python\n{content}\n```"
+        case "edit":
+            path = input_args.get("filePath", "")
+            old_str = input_args.get("oldString", "")
+            new_str = input_args.get("newString", "")
+            
+            # Generate human-readable diff
+            diff = difflib.unified_diff(
+                old_str.splitlines(),
+                new_str.splitlines(),
+                fromfile="之前 (old)",
+                tofile="之后 (new)",
+                lineterm=""
+            )
+            diff_text = "\n".join(diff)
+            return f"✏️ **编辑文件:** `{path}`\n\n```diff\n{diff_text}\n```"
+        case "read":
+            path = input_args.get("filePath", "")
+            return f"📖 **读取文件:** `{path}`"
+        case "list":
+            path = input_args.get("directoryPath", ".")
+            return f"📁 **列出目录:** `{path}`"
+        case "glob":
+            pattern = input_args.get("pattern", "")
+            return f"🔍 **搜索模式:** `{pattern}`"
+        case "websearch":
+            query = input_args.get("query", "")
+            return f"🌐 **网络搜索:** `{query}`"
+        case "codesearch":
+            query = input_args.get("query", "")
+            return f"💻 **代码搜索:** `{query}`"
+        case "todowrite":
+            todos = input_args.get("todos", [])
+            lines = ["📋 **任务板更新:**"]
+            for todo in todos:
+                status = todo.get("status")
+                icon = (
+                    "✅"
+                    if status == "completed"
+                    else "⏳"
+                    if status == "in_progress"
+                    else "▫️"
+                )
+                lines.append(f"- {icon} {todo.get('content')}")
+            return "\n".join(lines)
+        case "skill":
+            # Suppress skill content, only show name
+            skill_name = input_args.get("name", "unknown")
+            return f"🧰 **调用技能:** `{skill_name}`"
+        case "invalid":
+            tool_tried = input_args.get("tool", "unknown")
+            error_msg = input_args.get("error", "unknown error")
+            return f"🚫 **无效工具调用:** `{tool_tried}`\n⚠️ **错误信息:** {error_msg}"
+        case _:
+            return f"⚙️ **参数:**\n```json\n{json.dumps(input_args, indent=2, ensure_ascii=False)}\n```"
+
+
+def format_tool_output(tool_name: str, output: str) -> str:
+    """Format tool output."""
+    if not output:
+        return ""
+
+    clean_output = output.strip()
+    
+    # Reorganize: handle invalid and unknown tools at the top
+    if tool_name == "invalid":
+        return f"⚠️ **系统反馈:**\n{clean_output}"
+
+    if tool_name not in KNOWN_TOOLS:
+        return f"✅ **{tool_name} 调用成功**"
+
+    # Suppress duplicate/noisy tool output
+    if tool_name in ["todowrite", "edit", "write"]:
+        return ""
+
+    if tool_name == "glob":
+        file_count = len([line for line in clean_output.splitlines() if line.strip()])
+        return f"✅ **找到 {file_count} 个匹配文件**"
+    
+    if tool_name == "websearch":
+        return "✅ **网络搜索完成**"
+    
+    if tool_name == "codesearch":
+        return "✅ **代码搜索完成**"
+
+    # Handle read tool output parsing to remove line numbers and tags
+    if tool_name == "read" and ("<file>" in clean_output or "|" in clean_output):
+        lines = clean_output.splitlines()
+        content_lines = []
+        for line in lines:
+            if line.strip() in ["<file>", "</file>"] or "(End of file" in line:
+                continue
+            if "|" in line:
+                parts = line.split("|", 1)
+                if len(parts) > 1:
+                    # Remove the first space if present (tool formatting artifact)
+                    content = parts[1]
+                    if content.startswith(" "):
+                        content = content[1:]
+                    content_lines.append(content)
+        if content_lines:
+            clean_output = "\n".join(content_lines)
+
+    # Skip noisy generic success messages
+    if clean_output in [
+        "Wrote file successfully.",
+        "File read successfully.",
+        "success",
+    ]:
+        return f"*{clean_output}*"
+
+    return f"**结果:**\n\n```\n{clean_output}\n```"
+
+
+# --- Event Handlers ---
+
+
+async def handle_text_part(part: Any, state: dict):
+    text = getattr(part, "text", "")
+    last_len = state["last_text_len"]
+    if len(text) > last_len:
+        chunk = text[last_len:]
+        await send_custom_content(chunk)
+        state["last_text_len"] = len(text)
+
+
+async def handle_tool_part(part: Any, state: dict):
+    tool_state = getattr(part, "state", None)
+    status = getattr(tool_state, "status", None)
+    if status == state["status"]:
+        return
+
+    tool_name = getattr(part, "tool", "unknown")
+    match status:
+        case "running":
+            input_args = getattr(tool_state, "input", None)
+            msg = f"\n\n---\n\n### 🛠️ {tool_name.upper()}\n{format_tool_input(tool_name, input_args)}\n"
+            await send_custom_content(msg)
+        case "completed":
+            output = getattr(tool_state, "output", "")
+            # Only print separator if there is content to show
+            formatted_output = format_tool_output(tool_name, output)
+            if formatted_output:
+                msg = f"\n{formatted_output}\n\n---\n\n"
+                await send_custom_content(msg)
+            else:
+                # If output suppressed (e.g. todowrite), just close the block
+                await send_custom_content("\n\n---\n\n")
+        case "error":
+            error = getattr(tool_state, "error", "unknown error")
+            msg = f"\n❌ **{tool_name.upper()} 错误**:\n```\n{error}\n```\n\n---\n\n"
+            await send_custom_content(msg)
+
+    state["status"] = status
+
+
+async def handle_patch_part(part: Any, state: dict):
+    files = getattr(part, "files", [])
+    if files and state.get("files") != files:
+        msg = f"\n📦 **应用补丁:** `{', '.join(files)}`\n"
+        await send_custom_content(msg)
+        state["files"] = files
+
+
+PART_HANDLERS = {
+    "text": handle_text_part,
+    "tool": handle_tool_part,
+    "patch": handle_patch_part,
+}
+
+
+async def handle_message_part_updated(
+    props: Any,
+    part_states: dict,
+):
+    part = getattr(props, "part", None)
+    if not part:
+        return
+
+    part_id = getattr(part, "id", None)
+    if not part_id:
+        return
+
+    part_type = getattr(part, "type", None)
+    if part_id not in part_states:
+        part_states[part_id] = {"type": part_type, "last_text_len": 0, "status": None}
+
+    handler = PART_HANDLERS.get(part_type)
+    if handler:
+        await handler(part, part_states[part_id])
+
+
+async def handle_file_edited(props: Any, part_states: dict):
+    file_path = getattr(props, "file", "")
+    await send_custom_content(f"\n✏️ **文件编辑:** `{file_path}`\n")
+
+
+EVENT_HANDLERS = {
+    "message.part.updated": handle_message_part_updated,
+    "file.edited": handle_file_edited,
+}
+
+# --- Main Workflow Logic ---
+
+
+@asynccontextmanager
+async def get_opencode_client(
+    config: RunnableConfig,
+) -> AsyncGenerator[AsyncOpencode, None]:
+    """Provides an AsyncOpencode client, switching between Daytona and local."""
+    use_daytona = os.getenv("USE_DAYTONA", "true").lower() == "true"
+
+    if use_daytona:
+        async with AsyncDaytona(
+            config=DaytonaConfig(api_key=os.getenv("DAYTONA_API_KEY"))
+        ) as daytona:
+            await send_custom_content("\n🖥️ **正在准备沙箱环境...**\n")
+            sandbox_name = (
+                config.get("thread_id", "default") + "-pqc-security-analysis-sandbox"
+            )
+
+            try:
+                sandbox = await daytona.get(sandbox_name)
+                if sandbox.state == "Stopped":
+                    await daytona.start(sandbox)
+                    sandbox = await daytona.get(sandbox_name)
+            except DaytonaNotFoundError:
+                snapshot_name = os.getenv("PQC_SECURITY_ANALYSIS_SANDBOX_SNAPSHOT")
+                sandbox = await daytona.create(
+                    CreateSandboxFromSnapshotParams(
+                        name=sandbox_name, snapshot=snapshot_name
+                    )
+                )
+
+            preview_url = await sandbox.get_preview_link(4096)
+            yield AsyncOpencode(
+                base_url=preview_url.url,
+                default_headers={"x-daytona-preview-token": preview_url.token},
+                timeout=480,
+                max_retries=10,
+            )
+    else:
+        url = "http://127.0.0.1:4096"
+        logger.info(f"Using local connection: {url}")
+        yield AsyncOpencode(base_url=url, timeout=480, max_retries=10)
+
+
+async def opencode_node(state: AgentState):
+    config = get_config()["configurable"]
+    session_id = state.session_id
+
+    opencode_model = "qwen3-coder-plus"
+    opencode_api_base = os.getenv("QWEN_BASE_URL")
+    opencode_api_key = os.getenv("QWEN_API_KEY")
+
+    async with get_opencode_client(config) as opencode_client:
+        await send_custom_content("\n🔗 **正在检查连接状态...**\n")
+
+        if session_id:
+            try:
+                await opencode_client.session.messages(session_id)
+            except Exception:
+                session_id = None
+
+        if not session_id:
+            session = await opencode_client.session.create(extra_body={})
+            session_id = session.id
+
+        await send_custom_content("\n🤖 **连接成功。正在处理请求...**\n")
+
+        # Event listener for real-time feedback
+        part_states = {}
+
+        async def event_listener():
+            try:
+                stream = await opencode_client.event.list()
+                async for event in stream:
+                    props = getattr(event, "properties", None)
+                    # Filter for relevant events
+                    e_session_id = getattr(props, "session_id", None)
+                    if not e_session_id or e_session_id == session_id:
+                        handler = EVENT_HANDLERS.get(event.type)
+                        if handler:
+                            await handler(props, part_states)
+            except asyncio.CancelledError:
+                pass
+            except Exception as e:
+                logger.error(f"Event listener error: {e}")
+
+        listener_task = asyncio.create_task(event_listener())
+
+        try:
+            content_str = extract_content(state.messages[-1].content)
+            # Pass the model and provider from env if available
+            response = await opencode_client.session.chat(
+                id=session_id,
+                model_id=opencode_model,
+                provider_id="openai",
+                parts=[{"type": "text", "text": content_str}],
+                extra_body={
+                    "provider_config": {
+                        "openai": {
+                            "base_url": opencode_api_base,
+                            "api_key": opencode_api_key,
+                        }
+                    }
+                },
+            )
+        finally:
+            listener_task.cancel()
+            await asyncio.gather(listener_task, return_exceptions=True)
+
+        # Collect final text response
+        final_text = "".join(
+            getattr(p, "text", "") if getattr(p, "type", None) == "text" else ""
+            for p in response.parts
+        )
+
+        return {
+            "session_id": session_id,
+            "messages": [AIMessage(content=final_text)],
+        }
+
+
+def human_in_the_loop_node(state) -> StateUpdate:
+    answer = interrupt("")
+    return {"messages": answer}
+
+
+def create_security_analysis_workflow():
+    builder = StateGraph(AgentState)
+    builder.add_node("opencode", opencode_node)
+    builder.add_node("hitl", human_in_the_loop_node)
+    builder.add_edge("opencode", "hitl")
+    builder.add_edge("hitl", "opencode")
+    builder.set_entry_point("opencode")
+    return builder.compile()
