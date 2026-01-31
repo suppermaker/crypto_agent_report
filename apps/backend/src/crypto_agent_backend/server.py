@@ -246,9 +246,9 @@ async def chat_completions(request: ChatCompletionRequest):
                         elif hasattr(raw_messages, "value") and isinstance(raw_messages.value, list):
                             new_msg = raw_messages.value[-1]
 
-                        # if new_msg and isinstance(new_msg, AIMessage) and new_msg.content:
-                        #     content = new_msg.content
-                        if new_msg and hasattr(new_msg, "content") and new_msg.content:
+                        if new_msg and isinstance(new_msg, AIMessage) and new_msg.content:
+                            content = new_msg.content
+                        # if new_msg and hasattr(new_msg, "content") and new_msg.content:
                             msg_content = new_msg.content
                             # 将子智能体返回的进度消息包装进思维链
                             if thinking_flag:
