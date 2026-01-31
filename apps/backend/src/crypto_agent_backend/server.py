@@ -12,7 +12,7 @@ import os
 from crypto_agent_core import agent
 import time
 from langchain_openai import ChatOpenAI     
-from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
+from langchain_core.messages import HumanMessage, SystemMessage, AIMessage, BaseMessage
 
 load_dotenv()
 
@@ -106,11 +106,24 @@ async def generate_title_stream(messages: List[ChatCompletionMessage], model_nam
     
 
 
-def convert_to_agent_messages(
-    openai_messages: List[ChatCompletionMessage],
-) -> List[Dict]:
-    """将OpenAI格式消息转换为Agent格式"""
-    return [{"role": msg.role, "content": msg.content} for msg in openai_messages]
+# def convert_to_agent_messages(
+#     openai_messages: List[ChatCompletionMessage],
+# ) -> List[Dict]:
+#     """将OpenAI格式消息转换为Agent格式"""
+#     return [{"role": msg.role, "content": msg.content} for msg in openai_messages]
+
+def convert_to_agent_messages(openai_messages: List[ChatCompletionMessage]) -> List[BaseMessage]:
+    lc_messages = []
+    for msg in openai_messages:
+        if msg.role == "user":
+            lc_messages.append(HumanMessage(content=msg.content))
+        elif msg.role == "assistant":
+            # 确保 content 不为空，否则 add_messages 也会报错
+            content = msg.content if msg.content else ""
+            lc_messages.append(AIMessage(content=content))
+        elif msg.role == "system":
+            lc_messages.append(SystemMessage(content=msg.content))
+    return lc_messages
 
 
 @app.post("/v1/chat/completions")
@@ -147,7 +160,7 @@ async def chat_completions(request: ChatCompletionRequest):
 
     if prev_state.interrupts:
         agent_input = Command(
-            resume=convert_to_agent_messages(request.messages)[-1]["content"]
+            resume=convert_to_agent_messages(request.messages)[-1].content
         )
     else:
         agent_input = {
