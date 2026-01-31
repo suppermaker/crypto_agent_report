@@ -1,0 +1,44 @@
+# 沙箱环境依赖配置（仅用于安装依赖，不构建包）
+
+
+[project]
+name = "cryptoagent"
+version = "0.1.0"
+description = "Add your description here"
+requires-python = ">=3.11"  #基础镜像 daytonaio/sandbox:0.5.0-slim 使用的是 Python 3.11
+dependencies = [
+    # 核心 ML 框架
+    "torch>=2.6.0",
+    "numpy>=1.26.4",
+    "scipy>=1.14.1",
+    
+    # LLM 相关
+    "litellm==1.73.0",
+    "openai>=1.54.3",
+    "sentence-transformers>=5.0.0",
+    "transformers>=4.53.3",
+    "numba",
+    "flask",
+    "flask_cors",
+    "pyswarms",
+    "opacus>=1.4.0",
+    "pandas",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4.2",
+]
+
+[tool.uv.sources]
+torch = [
+  { index = "pytorch-cu128", marker = "sys_platform == 'linux'" },
+]
+torchvision = [
+  { index = "pytorch-cu128", marker = "sys_platform == 'linux'" },
+]
+
+[[tool.uv.index]]
+name="pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
