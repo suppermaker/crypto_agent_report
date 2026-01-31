@@ -318,7 +318,7 @@ async def list_models():
     return {
         "object": "list",
         "data": [
-            {"id": "v3", "object": "model", "created": 1677610602, "owned_by": "custom"}
+            {"id": "v3-wm", "object": "model", "created": 1677610602, "owned_by": "custom"}
         ],
     }
 
@@ -352,7 +352,7 @@ def main():
        ========================================
        """)
 
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="0.0.0.0", port=8012)
 
 
 if __name__ == "__main__":
