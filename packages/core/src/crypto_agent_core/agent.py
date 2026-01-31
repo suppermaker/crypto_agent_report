@@ -12,7 +12,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.config import get_config
 from langgraph.graph import StateGraph, add_messages
 from langgraph.prebuilt import ToolRuntime
-
+from typing import Annotated, Optional
 from crypto_agent_core.runtime.nodes import human_in_the_loop_node
 from crypto_agent_core.runtime.orchestrator.orchestrator import build_orchestrator
 from crypto_agent_core.runtime.registry.registry import agent_registry
@@ -24,6 +24,11 @@ checkpointer = MemorySaver()
 class AgentState(TypedDict):
     messages: Annotated[list[AnyMessage], add_messages]
     internal_messages: Annotated[list[AnyMessage], add_messages]
+    # 各子Agent需要持久化维护的信息
+    key_info: Optional[dict] = None
+    file_list: Optional[list] = None
+    file_content: Optional[list] = None
+    file_vector_uri: Optional[list] = None
 
 
 def create_main_agent():
