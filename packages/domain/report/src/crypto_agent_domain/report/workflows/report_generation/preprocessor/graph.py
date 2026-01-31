@@ -14,6 +14,7 @@ from .prompts import ask_prompt
 from .RAG.embedding import embedding, query
 from crypto_agent_domain.image.nodes.vision_node import vision_node
 from .info import info_json
+from langchain_core.callbacks.manager import adispatch_custom_event
 load_dotenv()
 # openwebui上下文注入的模式匹配
 _OPENWEBUI_PATTERN = re.compile(
@@ -166,8 +167,8 @@ def parse_user_info(state: ReportState):
         if key in state["key_info"]: # 允许用户更新之前的系统信息
             state["key_info"][key] = val
     return {"key_info": state["key_info"]}
-
-def update_state(state: ReportState, config: RunnableConfig):
+ 
+async def update_state(state: ReportState, config: RunnableConfig):
     # 检查修正数据，避免下次路由错误
     key_info = state.get("key_info")
     for k in key_info:
@@ -209,7 +210,14 @@ def update_state(state: ReportState, config: RunnableConfig):
         print("创建接口返回结果：", create_web.json())
         
         url = f"http://172.18.23.188/measurement/detail/1/{user_id}/{thread_id}"
-        return {"messages": [AIMessage(content = f"🔗 请[点击此处]({url})查看您的系统信息\n✅ 您可以在线检查并进行更新，如您无需修改，将立即为您生成报告。")], "key_info": key_info}
+        msg = f"🔗 请[点击此处]({url})查看您的系统信息\n✅ 您可以在线检查并进行更新，如您无需修改，将立即为您生成报告。"
+        await adispatch_custom_event(
+            "ask_user", # 事件名称
+            {"text": msg}, # 数据
+            config=config # 必须传入 config
+        )
+
+        return {"key_info": key_info}
     # 有记录 -> 获取接口数据，组装数据，info_end更新为true
     else:
         print("key_info_chapter is :", res.get("data"))
