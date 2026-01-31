@@ -23,6 +23,7 @@ dependencies = [
     "openpyxl>=3.1.5",
     "pillow>=12.1.0",
     "pydantic>=2.12.5",
+    "pymilvus[milvus-lite]>=2.6.8",
     "python-docx>=1.2.0",
     "python-dotenv>=1.2.1",
     "tools>=1.0.23",
