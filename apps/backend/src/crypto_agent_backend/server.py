@@ -161,7 +161,7 @@ async def chat_completions(request: ChatCompletionRequest):
                 config={"recursion_limit": 100, "configurable": {"thread_id": chat_id, "user_id": user_id}},
             ):
                 content = ""
-                custom_event_name = ["report_generation", "auditor_report"]
+                custom_event_name = ["report_generation", "auditor_report", "ask_user"]
                 # 处理自定义进度事件 (on_custom_event)
                 if (
                     event["event"] == "on_custom_event"
