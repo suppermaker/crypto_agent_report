@@ -16,6 +16,7 @@ from langchain_core.messages import HumanMessage, SystemMessage, AIMessage, Base
 
 load_dotenv()
 
+##-------------静态文件目录-------begin
 script_path = os.path.abspath(__file__)
 script_dir = os.path.dirname(script_path)
 STATIC_DIR = os.path.join(script_dir, "../../../../static/report_agent_static")
@@ -29,10 +30,12 @@ class ForceDownloadStaticFiles(StaticFiles):
             response.headers["Content-Disposition"] = f"attachment; filename={filename}"
         
         return response
+##-------------静态文件目录-------end
 
 # OpenAI兼容的数据模型
 class ChatCompletionMessage(BaseModel):
     role: str  # "system", "user", "assistant"
+    #增加多模态支持
     content: Union[str, List[Dict]]
     name: str = None
 
@@ -61,7 +64,7 @@ print(f"静态文件目录: {STATIC_DIR}")
 app.mount("/static", ForceDownloadStaticFiles(directory=STATIC_DIR), name="static")
 
 
-# --- 新增：专门处理标题生成的辅助函数 ---
+# --- 专门处理标题生成的辅助函数 ---
 async def generate_title_stream(messages: List[ChatCompletionMessage], model_name: str):
     """
     使用轻量级 LLM 生成标题，不经过 Agent 复杂逻辑。
@@ -162,6 +165,7 @@ async def chat_completions(request: ChatCompletionRequest):
                 config={"recursion_limit": 100, "configurable": {"thread_id": chat_id, "user_id": user_id}},
             ):
                 content = ""
+                #增加了自定义事件
                 custom_event_name = ["report_generation", "auditor_report", "ask_user", "update"]
 
                 # 处理自定义进度事件 (on_custom_event)
