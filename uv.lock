@@ -15,11 +15,11 @@ members = [
     "crypto-agent-backend",
     "crypto-agent-code-search",
     "crypto-agent-core",
+    "crypto-agent-dp",
     "crypto-agent-infra",
     "crypto-agent-mpc",
     "crypto-agent-pqc",
     "crypto-agent-vector-search",
-    "crypto-agent-xxx",
 ]
 overrides = [{ name = "environs", specifier = ">=10.0.0" }]
 
@@ -620,6 +620,23 @@ requires-dist = [
 ]
 
 [[package]]
+name = "crypto-agent-dp"
+version = "0.1.0"
+source = { editable = "packages/domain/dp" }
+dependencies = [
+    { name = "crypto-agent-code-search" },
+    { name = "crypto-agent-core" },
+    { name = "crypto-agent-infra" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "crypto-agent-code-search", editable = "packages/capabilities/code_search" },
+    { name = "crypto-agent-core", editable = "packages/core" },
+    { name = "crypto-agent-infra", editable = "packages/infra" },
+]
+
+[[package]]
 name = "crypto-agent-infra"
 version = "0.1.0"
 source = { editable = "packages/infra" }
@@ -691,21 +708,6 @@ requires-dist = [
     { name = "crypto-agent-core", editable = "packages/core" },
     { name = "crypto-agent-infra", editable = "packages/infra" },
     { name = "langchain-core" },
-]
-
-[[package]]
-name = "crypto-agent-xxx"
-version = "0.1.0"
-source = { editable = "packages/domain/xxx" }
-dependencies = [
-    { name = "crypto-agent-core" },
-    { name = "crypto-agent-infra" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "crypto-agent-core", editable = "packages/core" },
-    { name = "crypto-agent-infra", editable = "packages/infra" },
 ]
 
 [[package]]
