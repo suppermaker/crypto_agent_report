@@ -19,7 +19,7 @@ uv sync --all-extras
 激活虚拟环境:
 
 ```
-source ./venv/bin/activate
+source .venv/bin/activate
 ```
 
 ### 配置环境变量
@@ -56,8 +56,8 @@ langgraph dev --allow-blocking
 uv run backend-start
 ```
 
-Open WebUI 部署/配置方式可参考 [Wiki](https://gitee.com/xdnss/CryptoAgent/wikis)。
+Open WebUI 部署/配置方式可参考 [Wiki](https://gitee.com/xdnss/CryptoAgent/wikis/%E7%8E%84%E7%9F%A5v3/%E8%BF%90%E8%A1%8C%20Open%20WebUI)。
 
 ## 子智能体开发集成说明
 
-参考 [Wiki](https://gitee.com/xdnss/CryptoAgent/wikis/%E7%8E%84%E7%9F%A5v3/%E9%A2%86%E5%9F%9FAgent%E9%9B%86%E6%88%90%E6%8C%87%E5%8D%97)
+参考 [Wiki](https://gitee.com/xdnss/CryptoAgent/wikis/%E7%8E%84%E7%9F%A5v3/%E9%A2%86%E5%9F%9FAgent%E9%9B%86%E6%88%90%E6%8C%87%E5%8D%97)。
