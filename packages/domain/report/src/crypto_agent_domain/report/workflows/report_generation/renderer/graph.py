@@ -1,5 +1,6 @@
 import os
 import datetime
+from types import SimpleNamespace
 import zipfile
 import traceback
 import re
@@ -36,8 +37,13 @@ async def node_render(state: ReportState, config: RunnableConfig) -> dict:
     3. 生成 Word 文档
     """
     await adispatch_custom_event(
-        "update", # 事件名称
-        {"text": "\n 内部处理逻辑已完成，准备渲染报告...\n</thinking>\n"}, # 数据
+        "content::custom", # 事件名称
+        {"chunk": SimpleNamespace(content="\n 内部处理逻辑已完成，准备渲染报告...\n")}, # 数据
+        config=config # 必须传入 config
+    )
+    await adispatch_custom_event(
+        "thinking::ending", # 事件名称
+        {"chunk": None}, # 数据
         config=config # 必须传入 config
     )
     print("\n[Agent 4: Renderer] 开始渲染文档...")
@@ -167,8 +173,8 @@ async def node_render(state: ReportState, config: RunnableConfig) -> dict:
         )
 
         await adispatch_custom_event(
-            "report_generation", # 事件名称
-            {"text": success_msg}, # 数据
+            "content::custom", # 事件名称
+            {"chunk": SimpleNamespace(content=success_msg)}, # 数据
             config=config # 必须传入 config
         )
 

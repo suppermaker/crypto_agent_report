@@ -13,6 +13,8 @@ from langgraph.config import get_config
 from langgraph.graph import StateGraph, add_messages
 from langgraph.prebuilt import ToolRuntime
 
+from crypto_agent_core.runtime.context import global_checkpointer
+from crypto_agent_core.runtime.nodes import human_in_the_loop_node
 from crypto_agent_core.runtime.orchestrator.orchestrator import build_orchestrator
 from crypto_agent_core.runtime.registry.registry import agent_registry
 from crypto_agent_infra.sandbox.DaytonaBackend import DaytonaBackend
@@ -49,14 +51,16 @@ builder.add_node(
     "orchestrator",
     build_orchestrator(checkpointer=checkpointer, backend=init_sandbox_backend),
 )
+builder.add_node("HITL", human_in_the_loop_node)
 
 for name, domain_agent in agent_registry.items():
     domain_agent_instance = domain_agent(
         checkpointer=checkpointer, backend=init_sandbox_backend
     )
     builder.add_node(name, domain_agent_instance.runnable)
-    builder.add_edge(name, name)  # TODO: 为什么不生效?
+    builder.add_edge(name, "HITL")
+    builder.add_edge("HITL", name)
 
 builder.set_entry_point("orchestrator")
 
-graph = builder.compile(interrupt_after=list(agent_registry.keys()))
+graph = builder.compile()

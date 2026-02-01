@@ -9,19 +9,11 @@ dependencies = [
     "deepagents>=0.3.8",
     "langchain>=1.2.7",
     "langgraph>=1.0.7",
-    "pymilvus>=2.5.7",
+    "pymilvus==2.6.6",
+    "langchain-milvus==0.3.3",
+    "milvus-lite"
 ]
 
-
-## 入口点 - 插件系统
-#[project.entry-points."crypto_agents.core.capabilities"]
-#code_search = "crypto_agent_core.capabilities.code_search:CodeSearchCapability"
-#web_search = "crypto_agent_core.capabilities.web_search:WebSearchCapability"
-#
-#[project.entry-points."crypto_agents.core.llm_providers"]
-#openai = "crypto_agent_core.infra.llm.completion.chatgpt:OpenAIProvider"
-#claude = "crypto_agent_core.infra.llm.completion.claude:ClaudeProvider"
-#qwen = "crypto_agent_core.infra.llm.completion.qwen:QwenProvider"
 
 [build-system]
 requires = ["hatchling"]

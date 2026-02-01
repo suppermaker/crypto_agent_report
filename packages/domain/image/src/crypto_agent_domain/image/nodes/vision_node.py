@@ -6,6 +6,7 @@ import re
 import base64
 import io
 import hashlib
+from types import SimpleNamespace
 from typing import List, Dict, Any, Tuple
 from PIL import Image
 from langchain_core.messages import AIMessage
@@ -360,8 +361,10 @@ async def vision_node(state, config: RunnableConfig):
         msg_lines.append("")
     msg = "\n".join(msg_lines)
     await adispatch_custom_event(
-        "update", # 事件名称
-        {"text": msg}, # 数据
+        "content::custom", # 事件名称
+        {
+            "chunk": SimpleNamespace(content=msg)
+        }, # 数据
         config=config # 必须传入 config
     )
 

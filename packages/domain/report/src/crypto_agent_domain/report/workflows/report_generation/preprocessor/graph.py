@@ -1,6 +1,6 @@
 from typing import TypedDict, Annotated
 import os,json,re,requests
-import logging
+from types import SimpleNamespace
 from dotenv import load_dotenv
 import os
 from langgraph.constants import END
@@ -212,8 +212,10 @@ async def update_state(state: ReportState, config: RunnableConfig):
         url = f"http://172.18.23.188/measurement/detail/1/{user_id}/{thread_id}"
         msg = f"🔗 请[点击此处]({url})查看您的系统信息\n✅ 您可以在线检查并进行更新，如您无需修改，将立即为您生成报告。"
         await adispatch_custom_event(
-            "ask_user", # 事件名称
-            {"text": msg}, # 数据
+            "content::custom", # 事件名称
+            {
+                "chunk": SimpleNamespace(content=msg)
+            },
             config=config # 必须传入 config
         )
 

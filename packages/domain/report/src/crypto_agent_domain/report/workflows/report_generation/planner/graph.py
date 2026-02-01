@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from langgraph.graph import StateGraph, END
 from crypto_agent_domain.report.state import ReportState
 from . import tools
@@ -12,10 +13,17 @@ async  def node_plan(state: ReportState, config: RunnableConfig) -> dict:
     
     print(f"计划加载完成: 共 {len(plan)} 个章节待生成。")
     print(plan)
-    msg = f"<thinking>\n  【当前阶段】规划生成计划\n  计划加载完成: 共 {len(plan)} 个章节待生成。\n"
+    msg = f"【当前阶段】规划生成计划\n  计划加载完成: 共 {len(plan)} 个章节待生成。\n"
+
     await adispatch_custom_event(
-        "update", # 事件名称
-        {"text": msg}, # 数据
+        "thinking::beginning", # 事件名称
+        {"chunk": None}, # 数据
+        config=config # 必须传入 config
+    )
+
+    await adispatch_custom_event(
+        "content::custom", # 事件名称
+        {"chunk": SimpleNamespace(content=msg)}, # 数据
         config=config # 必须传入 config
     )
     

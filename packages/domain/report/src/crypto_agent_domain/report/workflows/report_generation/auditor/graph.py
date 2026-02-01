@@ -1,5 +1,6 @@
 # crypto_agent/agents/report_agent/sub_agents/auditor/graph.py
 
+from types import SimpleNamespace
 from langgraph.graph import StateGraph, END
 from langchain_core.messages import AIMessage
 from ....state import ReportState
@@ -68,8 +69,8 @@ async def node_audit(state: ReportState, config: RunnableConfig) -> dict:
     # 此时 draft 实际上就是 final (除非你有专门的重命名/归档逻辑)
     # 如果通过审核，可以考虑复制一份到 final 目录，这里简化处理直接使用
     await adispatch_custom_event(
-        "auditor_report", # 事件名称
-        {"text": final_message}, # 数据
+        "content::custom", # 事件名称
+        {"chunk": SimpleNamespace(content=final_message)}, # 数据
         config=config # 必须传入 config
     )
     return {

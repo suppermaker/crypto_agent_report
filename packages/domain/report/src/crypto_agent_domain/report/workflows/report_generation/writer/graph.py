@@ -1,6 +1,7 @@
 import os
 import json
 import logging
+from types import SimpleNamespace
 from langgraph.graph import StateGraph, END
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
@@ -48,8 +49,8 @@ async def node_init_writer(state: ReportState, config: RunnableConfig) -> dict:
     current_idx = state.get("writer_chapter_index", 0)
 
     await adispatch_custom_event(
-        "update", # 事件名称
-        {"text": "【当前阶段】初始化写作模块\n  初始化完成，准备开始生成报告内容。\n"}, # 数据
+        "content::custom", # 事件名称
+        {"chunk": SimpleNamespace(content="【当前阶段】初始化写作模块\n  初始化完成，准备开始生成报告内容。\n")}, # 数据
         config=config # 必须传入 config
     )
     # 发送一条消息告诉用户开始了
@@ -160,8 +161,8 @@ async def node_write_chapter(state: ReportState, config: RunnableConfig) -> dict
         progress_msg = f"\n**进度更新 ({current_idx + 1}/{len(plan)})**      {milestone_text}"
 
         await adispatch_custom_event(
-            "update", # 事件名称
-            {"text": progress_msg}, # 数据
+            "content::custom", # 事件名称
+            {"chunk": SimpleNamespace(content=progress_msg)}, # 数据
             config=config # 必须传入 config
         )
         

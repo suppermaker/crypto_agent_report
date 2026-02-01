@@ -1,0 +1,63 @@
+from typing import Annotated, List, TypedDict
+
+from langchain_core.messages import AnyMessage
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.graph import END, START, StateGraph, add_messages
+
+from crypto_agent_core.interfaces.agents import DomainAgent
+
+from .router import create_router_node
+from .workflows.default import create_general_pqc_agent
+from .workflows.security_analysis import create_security_analysis_workflow
+
+
+class AgentState(TypedDict):
+    messages: Annotated[List[AnyMessage], add_messages]
+    session_id: str
+    next: str
+
+
+class PQCAgent(DomainAgent):
+    name = "PQC Agent"
+    description = "此智能体专精于后量子密码学（PQC）领域，负责评估系统在量子计算威胁下的安全性，提供从传统加密向后量子加密（如 Kyber, Dilithium 等算法）迁移的策略指导与实施建议，并自动生成符合 NIST 标准的合规性与安全性审计报告。当用户涉及抗量子攻击评估、PQC 算法替换或加密合规性文档编写时，请调用此智能体。"
+
+    def build_graph(self, checkpointer: BaseCheckpointSaver = None, backend=None):
+        if checkpointer is None:
+            checkpointer = MemorySaver()
+        security_workflow = create_security_analysis_workflow()
+        general_workflow = create_general_pqc_agent()
+
+        candidates = [
+            {
+                "name": "security_analysis",
+                "description": "后量子密码学安全分析工作流",
+            },
+            {
+                "name": "general_pqc",
+                "description": "General Post-Quantum Cryptography Agent that answers general questions.",
+            },
+        ]
+
+        router_node = create_router_node(candidates)
+
+        workflow = StateGraph(AgentState)
+        workflow.add_node("router", router_node)
+        workflow.add_node("security_analysis", security_workflow)
+        workflow.add_node("general_pqc", general_workflow)
+
+        workflow.add_edge(START, "router")
+
+        def route_condition(state):
+            return state["next"]
+
+        workflow.add_conditional_edges(
+            "router",
+            route_condition,
+        )
+
+        workflow.add_edge("security_analysis", END)
+        workflow.add_edge("general_pqc", END)
+        workflow.set_entry_point("router")
+
+        return workflow.compile(checkpointer=checkpointer)
