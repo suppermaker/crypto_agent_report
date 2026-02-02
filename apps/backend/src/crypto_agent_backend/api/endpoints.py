@@ -147,7 +147,7 @@ async def list_models():
                 "created": 1677610602,
                 "owned_by": "custom",
             }
-            for model in models
+            for model in models if model["id"] == "report_agent"
         ],
     }
 
