@@ -16,6 +16,10 @@ API_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1" # 阿里云�
 if not DASHSCOPE_API_KEY:
     raise ValueError("请在 .env 文件中设置 DASHSCOPE_API_KEY 环境变量")
 
+# --- 新增配置：OpenWebUI API ---
+OPENWEBUI_BASE_URL = os.getenv('OPENWEBUI_BASE_URL', 'http://172.18.12.3:3081')
+OPENWEBUI_API_KEY = os.getenv('OPENWEBUI_API_KEY')
+
 # 模型配置
 MODEL_CONFIG = {
     'model': 'qwen2.5-vl-72b-instruct',
