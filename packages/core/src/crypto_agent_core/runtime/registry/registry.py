@@ -6,7 +6,7 @@ agent_description_mapping: dict[str, str] = {}
 
 blacklisted_agents = set(filter(None, map(str.strip, os.getenv("BLACKLISTED_AGENTS", "").split(","))))
 
-class PluginRegistry(UserDict):
+class AgentRegistry(UserDict):
     def __init__(self, group: str):
         super().__init__()
         eps = entry_points().select(group=group)
@@ -14,10 +14,10 @@ class PluginRegistry(UserDict):
             if ep.name in blacklisted_agents:
                 continue
             plugin_class = ep.load()
-            self.data[ep.name] = plugin_class
+            self.data[plugin_class.name] = plugin_class
 
 
-agent_registry = PluginRegistry("crypto_agent.domain")
+agent_registry = AgentRegistry("crypto_agent.domain")
 
 print("Registered Agents:", agent_registry)
 

@@ -36,7 +36,9 @@ class AgentChatService:
         """获取或创建 Agent 实例（可加入缓存逻辑）"""
         if model == "玄知大模型":
             return agent.create_main_agent()
-        return agent.create_agent_by_name(model)
+        elif model in agent_registry.keys():
+            return agent.create_agent_by_name(model)
+        return agent.create_default_agent()
 
     async def stream_chat(
         self, messages: List[Dict], model: str, chat_id: str
@@ -59,7 +61,7 @@ class AgentChatService:
 
         async for event in agent_instance.astream_events(
             input=agent_input,
-            config={"recursion_limit": 50, "configurable": {"thread_id": chat_id}},
+            config={"recursion_limit": 80, "configurable": {"thread_id": chat_id}},
         ):
             run_id = event.get("run_id", "")
 
