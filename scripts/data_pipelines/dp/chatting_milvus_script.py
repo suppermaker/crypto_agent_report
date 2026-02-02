@@ -9,7 +9,7 @@ from crypto_agent_infra.llm.embedding.qwen import qwen_text_embedding_v4
 
 
 # 调试可以先用本地的milvus-lite数据库，正式上线部署前完成数据入库，换成部署的milvus数据库uri
-MILVUS_URI = os.getenv("MILVUS_URI", "https://milvus.db.cryptollm.net")
+MILVUS_URI = os.getenv("MILVUS_URI", "workspace/db_crypto_dp2.db")
 # MILVUS_URI = str((Path(__file__).resolve().parent /
 #                  "dp_milvus_lite2.db").resolve())
 # 与入库时的collection名称保持一致

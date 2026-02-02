@@ -8,9 +8,9 @@ requires-python = ">=3.11"
 dependencies = [
     # 依赖核心框架
     "crypto-agent-core",
-    "llama-index>=0.12.0",
-    "llama-index-embeddings-azure-openai>=0.2.5",
-    "llama-index-retrievers-bm25>=0.4.0",
+    "llama-index==0.11.22",
+    "llama-index-embeddings-azure-openai==0.2.5",
+    "llama-index-retrievers-bm25==0.4.0",
     "faiss-cpu==1.8.0",
     "datasets>=4.5.0",
     "libcst>=1.8.6",
