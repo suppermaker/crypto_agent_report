@@ -14,15 +14,15 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "crypto-agent-abe",
     "crypto-agent-backend",
     "crypto-agent-code-search",
     "crypto-agent-core",
     "crypto-agent-dp",
     "crypto-agent-infra",
     "crypto-agent-mpc",
-    "crypto-agent-open-code",
     "crypto-agent-pqc",
-    "crypto-agent-protocol-check",
+    "crypto-agent-tc",
     "crypto-agent-vector-search",
 ]
 overrides = [{ name = "environs", specifier = ">=10.0.0" }]
@@ -33,6 +33,8 @@ dev = [
     { name = "deptry", specifier = ">=0.24.0" },
     { name = "langgraph-cli", extras = ["inmem"], specifier = ">=0.4.12" },
     { name = "pytest", specifier = ">=9.0.2" },
+    { name = "questionary", specifier = ">=2.1.1" },
+    { name = "rich", specifier = ">=14.3.2" },
 ]
 
 [[package]]
@@ -585,6 +587,23 @@ wheels = [
 ]
 
 [[package]]
+name = "crypto-agent-abe"
+version = "0.1.0"
+source = { editable = "packages/domain/abe" }
+dependencies = [
+    { name = "crypto-agent-code-search" },
+    { name = "crypto-agent-core" },
+    { name = "crypto-agent-infra" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "crypto-agent-code-search", editable = "packages/capabilities/code_search" },
+    { name = "crypto-agent-core", editable = "packages/core" },
+    { name = "crypto-agent-infra", editable = "packages/infra" },
+]
+
+[[package]]
 name = "crypto-agent-backend"
 version = "0.1.0"
 source = { editable = "apps/backend" }
@@ -722,27 +741,6 @@ requires-dist = [
 ]
 
 [[package]]
-name = "crypto-agent-open-code"
-version = "0.1.0"
-source = { editable = "packages/capabilities/open_code" }
-dependencies = [
-    { name = "crypto-agent-core" },
-    { name = "deepagents" },
-    { name = "langchain" },
-    { name = "langgraph" },
-    { name = "opencode-ai" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "crypto-agent-core", editable = "packages/core" },
-    { name = "deepagents", specifier = ">=0.3.8" },
-    { name = "langchain", specifier = ">=1.2.7" },
-    { name = "langgraph", specifier = ">=1.0.7" },
-    { name = "opencode-ai", specifier = ">=0.1.0a36" },
-]
-
-[[package]]
 name = "crypto-agent-pqc"
 version = "0.1.0"
 source = { editable = "packages/domain/pqc" }
@@ -764,20 +762,22 @@ requires-dist = [
 ]
 
 [[package]]
-name = "crypto-agent-protocol-check"
+name = "crypto-agent-tc"
 version = "0.1.0"
-source = { editable = "packages/domain/protocol_check" }
+source = { editable = "packages/domain/tc" }
 dependencies = [
-    { name = "deepagents" },
-    { name = "langchain" },
-    { name = "langgraph" },
+    { name = "crypto-agent-code-search" },
+    { name = "crypto-agent-core" },
+    { name = "crypto-agent-infra" },
+    { name = "crypto-agent-vector-search" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "deepagents", specifier = ">=0.3.8" },
-    { name = "langchain", specifier = ">=1.2.7" },
-    { name = "langgraph", specifier = ">=1.0.7" },
+    { name = "crypto-agent-code-search", editable = "packages/capabilities/code_search" },
+    { name = "crypto-agent-core", editable = "packages/core" },
+    { name = "crypto-agent-infra", editable = "packages/infra" },
+    { name = "crypto-agent-vector-search", editable = "packages/capabilities/vector_search" },
 ]
 
 [[package]]
@@ -2573,6 +2573,18 @@ wheels = [
 ]
 
 [[package]]
+name = "markdown-it-py"
+version = "4.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "mdurl" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/5b/f5/4ec618ed16cc4f8fb3b701563655a69816155e79e24a17b651541804721d/markdown_it_py-4.0.0.tar.gz", hash = "sha256:cb0a2b4aa34f932c007117b194e945bd74e0ec24133ceb5bac59009cda1cb9f3", size = 73070, upload-time = "2025-08-11T12:57:52.854Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/94/54/e7d793b573f298e1c9013b8c4dade17d481164aa517d1d7148619c2cedbf/markdown_it_py-4.0.0-py3-none-any.whl", hash = "sha256:87327c59b172c5011896038353a81343b6754500a08cd7a4973bb48c6d578147", size = 87321, upload-time = "2025-08-11T12:57:51.923Z" },
+]
+
+[[package]]
 name = "markupsafe"
 version = "3.0.3"
 source = { registry = "https://pypi.org/simple" }
@@ -2699,6 +2711,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/4d/4b/e7beb6bbd49f6bae727a12b270a2654d13c397576d25bd6786e47033300f/matplotlib-3.10.8-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:595ba4d8fe983b88f0eec8c26a241e16d6376fe1979086232f481f8f3f67494c", size = 9614011, upload-time = "2025-12-10T22:56:33.85Z" },
     { url = "https://files.pythonhosted.org/packages/7c/e6/76f2813d31f032e65f6f797e3f2f6e4aab95b65015924b1c51370395c28a/matplotlib-3.10.8-cp314-cp314t-win_amd64.whl", hash = "sha256:25d380fe8b1dc32cf8f0b1b448470a77afb195438bafdf1d858bfb876f3edf7b", size = 8362801, upload-time = "2025-12-10T22:56:36.107Z" },
     { url = "https://files.pythonhosted.org/packages/5d/49/d651878698a0b67f23aa28e17f45a6d6dd3d3f933fa29087fa4ce5947b5a/matplotlib-3.10.8-cp314-cp314t-win_arm64.whl", hash = "sha256:113bb52413ea508ce954a02c10ffd0d565f9c3bc7f2eddc27dfe1731e71c7b5f", size = 8192560, upload-time = "2025-12-10T22:56:38.008Z" },
+]
+
+[[package]]
+name = "mdurl"
+version = "0.1.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/d6/54/cfe61301667036ec958cb99bd3efefba235e65cdeb9c84d24a8293ba1d90/mdurl-0.1.2.tar.gz", hash = "sha256:bb413d29f5eea38f31dd4754dd7377d4465116fb207585f97bf925588687c1ba", size = 8729, upload-time = "2022-08-14T12:40:10.846Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl", hash = "sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8", size = 9979, upload-time = "2022-08-14T12:40:09.779Z" },
 ]
 
 [[package]]
@@ -4125,6 +4146,19 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/95/96/fb6dbfebb524d5601d359a47c78fe7ba1eef90fc4096404aa60c9a906fbb/requirements_parser-0.13.0.tar.gz", hash = "sha256:0843119ca2cb2331de4eb31b10d70462e39ace698fd660a915c247d2301a4418", size = 22630, upload-time = "2025-05-21T13:42:05.464Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/bd/60/50fbb6ffb35f733654466f1a90d162bcbea358adc3b0871339254fbc37b2/requirements_parser-0.13.0-py3-none-any.whl", hash = "sha256:2b3173faecf19ec5501971b7222d38f04cb45bb9d87d0ad629ca71e2e62ded14", size = 14782, upload-time = "2025-05-21T13:42:04.007Z" },
+]
+
+[[package]]
+name = "rich"
+version = "14.3.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "markdown-it-py" },
+    { name = "pygments" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/74/99/a4cab2acbb884f80e558b0771e97e21e939c5dfb460f488d19df485e8298/rich-14.3.2.tar.gz", hash = "sha256:e712f11c1a562a11843306f5ed999475f09ac31ffb64281f73ab29ffdda8b3b8", size = 230143, upload-time = "2026-02-01T16:20:47.908Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ef/45/615f5babd880b4bd7d405cc0dc348234c5ffb6ed1ea33e152ede08b2072d/rich-14.3.2-py3-none-any.whl", hash = "sha256:08e67c3e90884651da3239ea668222d19bea7b589149d8014a21c633420dbb69", size = 309963, upload-time = "2026-02-01T16:20:46.078Z" },
 ]
 
 [[package]]
