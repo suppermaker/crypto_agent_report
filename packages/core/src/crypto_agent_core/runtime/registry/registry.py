@@ -1,15 +1,17 @@
+from collections import UserDict
 from importlib.metadata import entry_points
 
 agent_description_mapping: dict[str, str] = {}
 
-from collections import UserDict
-
+excluded_agents = set()
 
 class PluginRegistry(UserDict):
     def __init__(self, group: str):
         super().__init__()
         eps = entry_points().select(group=group)
         for ep in eps:
+            if ep.name in excluded_agents:
+                continue
             plugin_class = ep.load()
             self.data[ep.name] = plugin_class
 

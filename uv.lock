@@ -15,13 +15,12 @@ members = [
     "crypto-agent-backend",
     "crypto-agent-code-search",
     "crypto-agent-core",
-    "crypto-agent-image",
+    "crypto-agent-dp",
     "crypto-agent-infra",
     "crypto-agent-mpc",
     "crypto-agent-report",
     "crypto-agent-pqc",
     "crypto-agent-vector-search",
-    "crypto-agent-xxx",
 ]
 overrides = [{ name = "environs", specifier = ">=10.0.0" }]
 
@@ -694,20 +693,20 @@ requires-dist = [
 ]
 
 [[package]]
-name = "crypto-agent-image"
+name = "crypto-agent-dp"
 version = "0.1.0"
-source = { editable = "packages/domain/image" }
+source = { editable = "packages/domain/dp" }
 dependencies = [
-    { name = "deepagents" },
-    { name = "langchain" },
-    { name = "langgraph" },
+    { name = "crypto-agent-code-search" },
+    { name = "crypto-agent-core" },
+    { name = "crypto-agent-infra" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "deepagents", specifier = ">=0.3.8" },
-    { name = "langchain", specifier = ">=1.2.7" },
-    { name = "langgraph", specifier = ">=1.0.7" },
+    { name = "crypto-agent-code-search", editable = "packages/capabilities/code_search" },
+    { name = "crypto-agent-core", editable = "packages/core" },
+    { name = "crypto-agent-infra", editable = "packages/infra" },
 ]
 
 [[package]]
@@ -834,21 +833,6 @@ requires-dist = [
     { name = "crypto-agent-infra", editable = "packages/infra" },
     { name = "langchain-core" },
 >>>>>>> 94b43234c9d2e0555c7247e539101a01d0f4c566
-]
-
-[[package]]
-name = "crypto-agent-xxx"
-version = "0.1.0"
-source = { editable = "packages/domain/xxx" }
-dependencies = [
-    { name = "crypto-agent-core" },
-    { name = "crypto-agent-infra" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "crypto-agent-core", editable = "packages/core" },
-    { name = "crypto-agent-infra", editable = "packages/infra" },
 ]
 
 [[package]]
