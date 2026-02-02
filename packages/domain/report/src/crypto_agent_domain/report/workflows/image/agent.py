@@ -10,16 +10,14 @@ from typing_extensions import TypedDict
 from langgraph.graph import StateGraph, END
 from langgraph.graph.message import add_messages
 from .nodes.vision_node import vision_node
-
-class VisionState(TypedDict):
-    messages: Annotated[List[Any], add_messages]
+from ...state import ReportState
 
 class IMAGEAgent(DomainAgent):
     name = "IMAGE Agent"
     description = "Image Analysis Agent"
 
     def build_graph(self, checkpointer: BaseCheckpointSaver = None, backend=None):
-        builder = StateGraph(VisionState)
+        builder = StateGraph(ReportState)
         builder.add_node("vision_processor", vision_node)
         builder.set_entry_point("vision_processor")
         builder.add_edge("vision_processor", END)
@@ -29,3 +27,5 @@ class IMAGEAgent(DomainAgent):
             name="Image Analysis Agent"
         )
         return agent
+_temp_agent_instance = IMAGEAgent() 
+image_subgraph = _temp_agent_instance.build_graph()

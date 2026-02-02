@@ -1,7 +1,8 @@
 from typing import List, Dict, Any, TypedDict, Annotated
 from langchain_core.messages import AnyMessage, AIMessage
 from pydantic import BaseModel, Field
-import operator
+from langgraph.graph.message import add_messages
+
 
 class SystemKeyInfo(BaseModel):
     """系统密测关键信息表"""
@@ -15,7 +16,7 @@ class SystemKeyInfo(BaseModel):
 class ReportState(TypedDict):
     """全局共享状态"""
     # 消息历史 
-    messages: Annotated[List[AnyMessage], operator.add]
+    messages: Annotated[List[AnyMessage], add_messages]
     
     # 原始输入
     user_input: str

@@ -1,5 +1,5 @@
 import json
-from typing import List, Optional
+from typing import Dict, List, Optional, Union
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
@@ -12,7 +12,7 @@ from crypto_agent_core.runtime.services.chat import chat_service
 
 class ChatCompletionMessage(BaseModel):
     role: str = Field(..., description="system | user | assistant | tool")
-    content: str
+    content: Union[str, List[Dict]] #支持多模态
     name: Optional[str] = None
 
 

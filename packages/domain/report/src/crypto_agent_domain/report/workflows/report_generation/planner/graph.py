@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 from langgraph.graph import StateGraph, END
-from crypto_agent_domain.report.state import ReportState
+from packages.domain.report.src.crypto_agent_domain.report.state import ReportState
 from . import tools
 from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.runnables import RunnableConfig
