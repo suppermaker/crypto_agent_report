@@ -8,6 +8,7 @@ import os
 TEMPLATE_PATH = "./report_template_no_system_info.docx"
 # 搜索关键词列表 (可以是多个)
 SEARCH_TERMS = [
+    "var_0_table_1",
     # "var_0_context_1",
     # "var_0_context_2",
     # "var_0_table_2",
@@ -71,7 +72,7 @@ SEARCH_TERMS = [
 	# "var_4_1_4_1_table_3",
 	# "var_4_1_4_1_table_4",
 	# "var_4_2_1_1_table_1",
-    "var_4_2_1_2_content_1",
+    # "var_4_2_1_2_content_1",
 	# "var_4_2_2_1_table_1",
 	# "var_4_2_3_1_table_1",
     # "var_4_2_4_1_table_1",

@@ -548,6 +548,12 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         key_info_filter=["系统名称"], 
         dep_chapters=["section_5_2","section_6"]
     ),
+    ## 系统信息表
+    "system_info_table": ChapterSchema(
+        prompts=["prompt_system_info_table"], 
+        key_info_filter=["系统信息表"],
+        dep_chapters=[]
+    ),
 
     # --- 前置摘要 ---
     "front_statement": ChapterSchema(

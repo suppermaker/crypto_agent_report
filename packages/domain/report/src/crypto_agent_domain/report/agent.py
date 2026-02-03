@@ -89,7 +89,7 @@ class REPORTAgent(DomainAgent):
         # 添加节点
         agent.add_node("router", self.router_node)
         agent.add_node("image_agent", image_subgraph)
-        agent.add_node("report_agent", report_subgraph)
+        agent.add_node("report_agent", report_subgraph.with_config({"recursion_limit": 100}))
 
         # 定义入口
         agent.add_edge(START, "router")

@@ -5448,7 +5448,7 @@ prompt_3_3_2_1_table_4 = """你是一个专业的商用密码应用安全性评�
     }
   }
 """
-
+prompt_system_info_table = ""
 
 
 

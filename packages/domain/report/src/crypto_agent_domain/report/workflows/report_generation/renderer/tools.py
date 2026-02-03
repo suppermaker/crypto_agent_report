@@ -94,9 +94,9 @@ def get_mock_context():
     # 一个 1x1 像素蓝色点的 PNG Base64 字符串
     BLUE_DOT_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
     return {
-        "var_0_table":{
+        "var_0_table_1":{
             "firm":{
-                "name": "",
+                "name": "xxx科技有限公司",
                 "address": "",
                 "code": "",
                 "department": "",
@@ -194,7 +194,7 @@ def get_mock_context():
                 },
             },
             "cloud_platform": {
-                "v1": "",
+                "v1": False,
                 "v2": "",
                 "v3": "",
                 "v4": "",
@@ -247,55 +247,6 @@ def get_mock_context():
         },
         "var_0_context_2": {
             "v1": "",
-        },
-        "var_0_table_1": {
-            "firm": {
-                "name": "",
-                "address": "",
-                "code": "",
-                "department": "",
-                "linkman": {
-                    "name": "",
-                    "post": "",
-                    "department": "",
-                    "number": "",
-                    "phone": "",
-                    "email": "",
-                },
-            },
-            "system": {
-                "name": "",
-                "key": {
-                    "is_assertion_yes": False,
-                    "is_assertion_no": False,
-                    "department": "",
-                },
-                "class": {
-                    "is_assertion_yes": False,
-                    "is_assertion_no": False,
-                    "class_num": "",
-                    "class_key": "",
-                    "number": "",
-                    "isconsistent_yes": False,
-                    "isconsistent_no": False,
-                    "explain": "",
-                    "now_class_num": "",
-                },
-                "network": {
-                    "is_assertion_done": {
-                        "is_assertion": False,
-                        "date": "",
-                        "conclusion": "",
-                    },
-                    "is_assertion_doing": {
-                        "is_assertion": False,
-                        "name": "",
-                    },
-                    "is_assertion_dont": {
-                        "is_assertion": False
-                    }
-                },
-            },
         },
         "var_0_table_2": {
             "system_name": "",
