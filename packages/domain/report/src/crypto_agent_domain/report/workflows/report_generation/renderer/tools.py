@@ -94,6 +94,151 @@ def get_mock_context():
     # 一个 1x1 像素蓝色点的 PNG Base64 字符串
     BLUE_DOT_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
     return {
+        "var_0_table":{
+            "firm":{
+                "name": "",
+                "address": "",
+                "code": "",
+                "department": "",
+                "linkman": {
+                    "name": "",
+                    "post": "",
+                    "department": "",
+                    "number": "",
+                    "phone": "",
+                    "email": "",
+                },
+            },
+            "system": {
+                "name": "",
+                "key": {
+                    "is_assertion_yes": False,
+                    "department": "",
+                },
+                "class": {
+                    "is_assertion_yes": False,
+                    "is_assertion_no": False,
+                    "class_num": "",
+                    "class_key": "",
+                    "class_num": "",
+                    "class_key": "", 
+                    "number": "",
+                    "is_consistent_yes": False,
+                    "is_consistent_no": False,
+                    "explain": "",
+                    "now_class_num": "三",
+                },
+                "network": {
+                    "is_assertion_done": {
+                        "is_assertion": False,
+                        "name": "",
+                        "date": "",
+                        "conclusion": "",
+                    },
+                    "is_assertion_doing": {
+                        "is_assertion": False,
+                        "name": "",
+                    },
+                    "is_assertion_dont": {
+                        "is_assertion": False
+                    },
+                },
+                "service": {
+                    "scope": {
+                        "v1": "",
+                        "v2": "",
+                        "v2_number": "",
+                        "v3": "",
+                        "v4": "",
+                        "v4_number": "",
+                        "v5": "",
+                        "v5_number": "",
+                        "v6": "",
+                        "v6_number": "",
+                    },
+                    "domain": "",
+                    "people": {
+                        "v1": "",
+                        "v2": "",
+                        "v3": "",
+                        "v4": "",
+                        "other_name": ""
+                    },
+                    "object": {
+                        "v1": "",
+                        "v2": "",
+                        "v3": "",
+                        "v4": "",
+                        "other_name": ""
+                    },
+                    "network": {
+                        "v1": "",
+                        "v2": "",
+                        "v3": "",
+                        "other_name": ""
+                    },
+                    "amount": "",
+                },
+                "work": {
+                    "v1": "",
+                    "v2": "",
+                    "now_situation": "",
+                },
+                "link": {
+                    "v1": "",
+                    "v2": "",
+                    "v3": "",
+                    "v4": "",
+                    "other_name": "",
+                    "system_name": "",
+                },
+            },
+            "cloud_platform": {
+                "v1": "",
+                "v2": "",
+                "v3": "",
+                "v4": "",
+                "v5": "",
+                "v6": "",
+                "v7": "",
+                "v8": "",
+                "name": "",
+            },
+            "password_use": {
+                "v1": "",
+                "v2": "",
+                "v3": "",
+                "v4": "",
+                "v5": "",
+                "v6": "",
+            },
+            "password_product": {
+                "v1": "",
+                "v2": "",
+                "v3": "",
+                "v4": "",
+                "v5": "",
+                "v6": "",
+                "v7": "",
+                "v8": "",
+            },
+            "password_algorithm": "",
+            "institution": {
+                "name": "",
+                "address": "",
+                "code": "",
+                "name": "",
+                "linkman": {
+                    "name": "",
+                    "post": "",
+                    "department": "",
+                    "fixed_phone": "",
+                    "phone": "",
+                    "email": "",
+                },
+
+            }
+        },
         "var_0_context_1": {
             "v1": "",
             "v2": "",
@@ -584,6 +729,18 @@ def get_mock_context():
 
     }
 
+#递归拷贝，只处理系统信息表中的布尔值
+def convert_bool_to_str(data):
+
+    if isinstance(data, dict):
+        return {k: convert_bool_to_str(v) for k, v in data.items()}
+    elif isinstance(data, list):
+        return [convert_bool_to_str(i) for i in data]
+    
+    elif isinstance(data, bool):
+        return "☑" if data else "☐"
+    
+    return data
 
 def pre_process_data(conetxt: dict) -> dict:
     """
@@ -597,6 +754,10 @@ def pre_process_data(conetxt: dict) -> dict:
     pattern = re.compile(r'table_\d+$')
     # 遍历最外层的每一个变量 (例如: var_4_xxx_table_1, var_5_xxx_table_2)
     for key, value in conetxt.items():
+
+        if key == "var_0_table_1":
+            conetxt[key] = convert_bool_to_str(conetxt[key])
+            continue
         if not pattern.search(key):
             continue  #如果不匹配，直接跳过
         if 'rooms' not in value or not isinstance(value['rooms'], list):

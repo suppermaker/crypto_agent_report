@@ -9,6 +9,16 @@ import os
 from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.runnables import RunnableConfig
 
+
+minio_config = {
+        "endpoint": "play.min.io",      # MinIO 服务地址 (不带 http/https)
+        "access_key": "minioadmin",     # 账号
+        "secret_key": "minioadmin",     # 密码
+        "bucket_name": "test-bucket",   # 你的存储桶名称
+        "secure": True                  # 如果是 https 则为 True，http 为 False
+    }
+
+
 async def node_audit(state: ReportState, config: RunnableConfig) -> dict:
     """
     审核节点：调用工具检查生成的报告，并生成最终反馈
