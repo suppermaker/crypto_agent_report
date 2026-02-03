@@ -15,7 +15,9 @@ def generate_prompts(schema, target_depth, prompt_template):
                 lines.extend(flatten_leaves(v, new_path))
         else:
             note = str(node).replace('\n', ' ')
-            line = f'字段：{current_path}；备注："{note}"。'
+            if note == "":
+                note = "如用户提供信息中未解析到此字段，不允许将此字段加入到你的输出JSON中，直接忽略输出该字段"
+            line = f'字段："{current_path}"；备注：{note}。'
             lines.append(line)
         return lines
     def traverse_to_depth(node, current_level, current_path_prefix):
