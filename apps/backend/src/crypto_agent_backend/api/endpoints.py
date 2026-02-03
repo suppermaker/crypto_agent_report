@@ -63,6 +63,7 @@ async def chat_completions(request: ChatCompletionRequest):
     """
     OpenAI 兼容的聊天补全接口
     """
+    request.model = "REPORT Agent"
     chat_id = request.metadata.chat_id if request.metadata else None
     user_id = request.metadata.user_id if request.metadata else None
     if not chat_id:
@@ -143,12 +144,12 @@ async def list_models():
         "object": "list",
         "data": [
             {
-                "id": model["id"],
+                "id": "ykw",
                 "object": "model",
                 "created": 1677610602,
                 "owned_by": "custom",
             }
-            for model in models
+            for model in models if model["id"] == "REPORT Agent"
         ],
     }
 

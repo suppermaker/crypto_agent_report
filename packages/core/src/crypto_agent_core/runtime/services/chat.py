@@ -61,11 +61,7 @@ class AgentChatService:
 
         async for event in agent_instance.astream_events(
             input=agent_input,
-<<<<<<< HEAD
-            config={"recursion_limit": 50, "configurable": {"thread_id": chat_id, "user_id": user_id}},
-=======
             config={"recursion_limit": 80, "configurable": {"thread_id": chat_id}},
->>>>>>> upstream/v3.x
         ):
             run_id = event.get("run_id", "")
 
