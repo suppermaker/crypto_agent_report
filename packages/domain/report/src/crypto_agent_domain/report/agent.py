@@ -10,8 +10,8 @@ from langgraph.graph import StateGraph, START, END
 from langchain_core.messages import SystemMessage, ToolMessage
 
 # 假设你已经有了这两个编译好的子图
-from .workflows.image.agent import image_subgraph
-from .workflows.report_generation.agent import report_subgraph
+from .workflows.image.agent import agent as image_subgraph
+from .workflows.report_generation.agent import agent as report_subgraph
 from .state import ReportState
 from langgraph.checkpoint.memory import MemorySaver
 
@@ -52,15 +52,6 @@ class REPORTAgent(DomainAgent):
     name = "REPORT Agent"
     description = "密评报告生成专家"
     
-    def __init__(self, checkpointer=None, backend=None):
-        super().__init__()
-        self.model = qwen3_max
-        # 绑定路由工具到模型
-        self.tools = [route_to_image_agent, route_to_report_agent, finish_task]
-        self.model_with_tools = self.model.bind_tools(self.tools)
-        self.checkpointer = checkpointer
-        self.backend = backend
-
     def router_node(self, state: ReportState):
         """
         路由器节点：单纯调用 LLM，LLM 会决定调用哪个工具。
@@ -71,7 +62,8 @@ class REPORTAgent(DomainAgent):
         system_prompt = "你是密测报告生成以及图像解析的路由助手。根据用户意图选择合适的工具跳转。如果涉及图片解析去image，涉及报告生成去report。"
         
         # 1. 调用 LLM
-        response = self.model_with_tools.invoke([SystemMessage(content=system_prompt)] + messages)
+        model_tool = qwen3_max.bind_tools([route_to_image_agent, route_to_report_agent, finish_task])
+        response = model_tool.invoke([SystemMessage(content=system_prompt)] + messages)
         
         # 2. 检查是否有工具调用
         if response.tool_calls:
@@ -91,8 +83,6 @@ class REPORTAgent(DomainAgent):
 
     def build_graph(self, checkpointer: BaseCheckpointSaver = None, backend=None):
 
-        if checkpointer is None:
-            checkpointer = MemorySaver()
 
         agent = StateGraph(ReportState)
 
@@ -104,15 +94,12 @@ class REPORTAgent(DomainAgent):
         # 定义入口
         agent.add_edge(START, "router")
 
-        # --- 关键区别 ---
-        # 这里的 add_conditional_edges 消失了！
-        # 因为 router 节点返回的 Command 对象会自动处理跳转。
         
         # 定义闭环：子智能体结束后，回到 router 继续听候差遣
         agent.add_edge("image_agent", END)
         agent.add_edge("report_agent", END)
 
         return agent.compile(
-            checkpointer=checkpointer,  # 使用传入的checkpointer
+            checkpointer=checkpointer,
             name="Report Generation Expert"
             )
