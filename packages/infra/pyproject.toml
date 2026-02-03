@@ -5,7 +5,7 @@ description = "密码学智能体基础设施"
 readme = "README.md"
 
 dependencies = [
-    "daytona>=0.130.0",
+    "daytona==0.130.0",
     "pymilvus==2.6.6",
     "langchain-milvus==0.3.3",
     "milvus-lite",
