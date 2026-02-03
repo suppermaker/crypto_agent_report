@@ -1,6 +1,6 @@
 import fitz  # PyMuPDF
 import docx
-import openpyxl  # 新增: 用于处理 Excel
+import openpyxl  # 处理 Excel
 import base64
 import os
 import io
@@ -43,121 +43,85 @@ def _bytes_to_base64_data_uri(image_bytes, mime_type="image/jpeg"):
     return f"data:{mime_type};base64,{b64_str}"
 
 
-def extract_images_from_pdf(file_path: str) -> List[str]:
-    """从 PDF 提取所有图片"""
-    images = []
-    try:
-        doc = fitz.open(file_path)
-        for page_index in range(len(doc)):
-            page = doc[page_index]
-            image_list = page.get_images()
-
-            for img_index, img in enumerate(image_list):
-                xref = img[0]
-                base_image = doc.extract_image(xref)
-                image_bytes = base_image["image"]
-                ext = base_image["ext"]  # e.g., 'jpeg', 'png'
-
-                # 过滤太小的图标（可选，例如小于1KB的忽略）
-                if len(image_bytes) < 1024:
-                    continue
-
-                mime = f"image/{ext}"
-                data_uri = _bytes_to_base64_data_uri(image_bytes, mime)
-                images.append(data_uri)
-                print(
-                    f"📄 [PDF] 提取图片: Page {page_index + 1}, Image {img_index + 1}, Size {len(image_bytes) // 1024}KB")
-    except Exception as e:
-        print(f"❌ PDF 解析失败: {e}")
-    return images
-
-
-def extract_images_from_docx(file_path: str) -> List[str]:
-    """从 Word (.docx) 提取所有图片"""
-    images = []
-    try:
-        doc = docx.Document(file_path)
-        # Word 中的图片存储在 relationships 中
-        for rel in doc.part.rels.values():
-            if "image" in rel.target_ref:
-                image_bytes = rel.target_part.blob
-                content_type = rel.target_part.content_type  # e.g. image/png
-
-                if len(image_bytes) < 1024: continue
-
-                data_uri = _bytes_to_base64_data_uri(image_bytes, content_type)
-                images.append(data_uri)
-        print(f"📄 [Docx] 提取图片: 共 {len(images)} 张")
-    except Exception as e:
-        print(f"❌ Docx 解析失败: {e}")
-    return images
-
-
-def extract_images_from_excel(file_path: str) -> List[str]:
-    """从 Excel (.xlsx) 提取所有图片"""
-    images = []
-    try:
-        # data_only=True 有助于读取值，但对图片读取影响不大，这里保持默认
-        wb = openpyxl.load_workbook(file_path)
-
-        count = 0
-        for sheet in wb.worksheets:
-            # openpyxl 将浮动图片存储在 _images 私有属性列表中
-            # 注意：这包含插入的图片，但不一定包含图表(Charts)
-            if hasattr(sheet, '_images'):
-                for img in sheet._images:
-                    # 获取图片格式 (e.g., 'png', 'jpeg')
-                    # 有些版本 img.format 可能为 None，设个默认值
-                    ext = img.format.lower() if img.format else 'png'
-                    mime_type = f"image/{ext}"
-
-                    # 获取二进制数据
-                    # img.ref 通常是一个 io.BytesIO 对象
-                    image_bytes = None
-                    if hasattr(img, 'ref'):
-                        img.ref.seek(0)
-                        image_bytes = img.ref.read()
-                    # 某些情况或旧版本可能需要通过 PIL Image 对象转换
-                    elif hasattr(img, 'image'):
-                        # 这是一个 PIL Image 对象
-                        buf = io.BytesIO()
-                        try:
-                            img.image.save(buf, format=ext.upper())
-                            image_bytes = buf.getvalue()
-                        except:
-                            continue
-
-                    if image_bytes and len(image_bytes) > 1024:  # 过滤小于1KB
-                        data_uri = _bytes_to_base64_data_uri(image_bytes, mime_type)
-                        images.append(data_uri)
-                        count += 1
-
-        print(f"📄 [Excel] 提取图片: 共 {count} 张")
-    except Exception as e:
-        print(f"❌ Excel 解析失败: {e}")
-    return images
-
-
-def extract_images_from_local_file(file_path: str) -> List[str]:
-    """统一入口：根据后缀分发处理"""
-    if not os.path.exists(file_path):
-        print(f"⚠️ 文件不存在: {file_path}")
+def extract_images_from_stream(file_bytes: bytes, filename: str) -> List[str]:
+    """
+    通用入口：直接处理文件二进制数据
+    :param file_bytes: 文件的二进制内容
+    :param filename: 文件名（用于判断后缀）
+    """
+    if not file_bytes:
         return []
 
-    ext = os.path.splitext(file_path)[1].lower()
+    ext = os.path.splitext(filename)[1].lower()
 
-    if ext == ".pdf":
-        return extract_images_from_pdf(file_path)
-    elif ext in [".docx", ".doc"]: # 注意: .doc (旧版Word) python-docx 通常不支持，这里主要针对 docx
-        return extract_images_from_docx(file_path)
-    elif ext in [".xlsx", ".xlsm"]: # 新增 Excel 支持
-        return extract_images_from_excel(file_path)
-    elif ext in [".jpg", ".jpeg", ".png", ".bmp", ".webp"]:
-        # 纯图片文件直接读入
-        with open(file_path, "rb") as f:
-            file_data = f.read()
+    # 将 bytes 转换为 file-like object，因为 docx/openpyxl 需要这个
+    file_stream = io.BytesIO(file_bytes)
+    images = []
+
+    try:
+        if ext == ".pdf":
+            # PyMuPDF 支持直接从内存打开: stream=...
+            doc = fitz.open(stream=file_bytes, filetype="pdf")
+            for page_index in range(len(doc)):
+                page = doc[page_index]
+                image_list = page.get_images()
+                for img in image_list:
+                    xref = img[0]
+                    base_image = doc.extract_image(xref)
+                    if len(base_image["image"]) < 1024: continue
+                    mime = f"image/{base_image['ext']}"
+                    images.append(_bytes_to_base64_data_uri(base_image["image"], mime))
+            doc.close()
+
+        elif ext in [".docx", ".doc"]:
+            # python-docx 支持 file-like object
+            doc = docx.Document(file_stream)
+            for rel in doc.part.rels.values():
+                if "image" in rel.target_ref:
+                    image_bytes = rel.target_part.blob
+                    if len(image_bytes) < 1024: continue
+                    images.append(_bytes_to_base64_data_uri(image_bytes, rel.target_part.content_type))
+
+        elif ext in [".xlsx", ".xlsm"]:
+            # openpyxl 支持 file-like object
+            wb = openpyxl.load_workbook(file_stream)
+            for sheet in wb.worksheets:
+                if hasattr(sheet, '_images'):
+                    for img in sheet._images:
+                        # 处理 Excel 图片流
+                        img_data = None
+                        if hasattr(img, 'ref'):
+                            img.ref.seek(0)
+                            img_data = img.ref.read()
+                        elif hasattr(img, 'image'):  # PIL fallback
+                            buf = io.BytesIO()
+                            img.image.save(buf, format='PNG')
+                            img_data = buf.getvalue()
+
+                        if img_data and len(img_data) > 1024:
+                            images.append(_bytes_to_base64_data_uri(img_data, "image/png"))
+
+        elif ext in [".jpg", ".jpeg", ".png", ".bmp", ".webp"]:
+            # 纯图片文件
             mime = "image/png" if ext == ".png" else "image/jpeg"
-            return [_bytes_to_base64_data_uri(file_data, mime)]
+            images.append(_bytes_to_base64_data_uri(file_bytes, mime))
 
-    print(f"⚠️ 不支持的文件格式: {ext}")
-    return []
+        else:
+            print(f"⚠️ 不支持的流格式: {ext}")
+
+    except Exception as e:
+        print(f"❌ 解析流失败 ({ext}): {e}")
+
+    return images
+
+
+# 为了兼容旧代码，保留 extract_images_from_local_file，但让它调用流处理
+def extract_images_from_local_file(file_path: str) -> List[str]:
+    if not os.path.exists(file_path): return []
+    try:
+        with open(file_path, "rb") as f:
+            content = f.read()
+        return extract_images_from_stream(content, file_path)
+    except Exception as e:
+        print(f"读取本地文件失败: {e}")
+        return []

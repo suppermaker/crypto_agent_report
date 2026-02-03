@@ -64,6 +64,7 @@ async def chat_completions(request: ChatCompletionRequest):
     OpenAI 兼容的聊天补全接口
     """
     chat_id = request.metadata.chat_id if request.metadata else None
+    user_id = request.metadata.user_id if request.metadata else None
     if not chat_id:
         raise HTTPException(status_code=400, detail="chat_id is required in metadata")
 
@@ -77,7 +78,7 @@ async def chat_completions(request: ChatCompletionRequest):
         async def sse_generator():
             """将业务事件流转换为 SSE 格式"""
             async for event in chat_service.stream_chat(
-                messages=agent_messages, model=request.model, chat_id=chat_id
+                messages=agent_messages, model=request.model, chat_id=chat_id, user_id = user_id
             ):
                 if event.type == "done":
                     yield "data: [DONE]\n\n"
@@ -111,7 +112,7 @@ async def chat_completions(request: ChatCompletionRequest):
         # 非流式响应（需要聚合内容）
         full_content = []
         async for event in chat_service.stream_chat(
-            messages=agent_messages, model=request.model, chat_id=chat_id
+            messages=agent_messages, model=request.model, chat_id=chat_id, user_id = user_id
         ):
             if event.type == "content":
                 full_content.append(event.data)

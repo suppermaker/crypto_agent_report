@@ -3,39 +3,53 @@ import json
 import time
 import asyncio
 import re
+import requests
+import hashlib
 import base64
 import io
-import hashlib
-from types import SimpleNamespace
+import threading
+from datetime import datetime, timedelta
 from typing import List, Dict, Any, Tuple
 from PIL import Image
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
-from ..core.processor import call_qwen_vl
-from ..utils.extractor import extract_all_images_from_message, extract_images_from_local_file
+from types import SimpleNamespace
 from langchain_core.callbacks.manager import adispatch_custom_event
+
+# 引入本地模块
+from ..core.processor import call_qwen_vl
+from ..utils.extractor import extract_all_images_from_message, extract_images_from_stream
+from ..core.config import OPENWEBUI_BASE_URL, OPENWEBUI_API_KEY
 
 # ================= 配置区域 =================
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STORAGE_DIR = os.path.join(BASE_DIR, "sessions_data")
 os.makedirs(STORAGE_DIR, exist_ok=True)
-MAX_FILE_AGE_SECONDS = 24 * 60 * 60
+# 保留策略
+MAX_FILE_AGE_SECONDS = 7 * 24 * 60 * 60  # 7天
+MAX_STORAGE_SIZE_MB = 10240  # 总目录大小限制 10GB
+CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60  # 每天清理一次
 
+_last_cleanup_time = 0
+_cleanup_lock = threading.Lock()
+
+# 备用扫描目录
 CANDIDATE_UPLOAD_DIRS = [
     "/home/xidian/open-webui-data/uploads",
     "/home/xidian/zxe/CryptoAgent/data/uploads",
     "/app/backend/data/uploads",
 ]
 
+# 变量名与其对应的中文名称映射
 READABLE_NAMES = {
-    "var_B_1_table_1": "📑 表B-1 委托证明文件",
-    "var_B_2_1": "🏨 表B-2 旅住宿票证",
-    "var_B_2_table_2": "📝 表B-3 进场记录",
+    "var_B_1_table_1": "📑 表B-1 委托证明文件 (含金额/时间)",
+    "var_B_2_1": "🏨 表B-2 旅住宿票证 (仅图片)",
+    "var_B_2_table_2": "📝 表B-3 进场记录 (含人员/时间)",
     "var_B_3_table_1": "🛡️ 表B-4 现场测评授权书",
     "var_B_3_table_2": "⚠️ 表B-4 风险告知书",
     "var_B_3_table_3": "📊 表B-5 测评方案评审",
     "var_B_3_table_4": "📘 表B-6 密评报告评审",
-    "var_B_4_1_images": "👥 表B-8 人员考核证明",
+    "var_B_4_1_images": "👥 表B-8 人员考核证明 (三图一行)",
     "var_B_5_table_1": "🗂️ 表B-9 系统定级备案",
     "var_2_2_images": "🗺️ 网络拓扑图",
     "var_3_2_3_images": "🔌 测评工具接入点",
@@ -53,7 +67,7 @@ READABLE_NAMES = {
 }
 
 
-# ================= 结构初始化 =================
+# ================= 结构初始化逻辑 =================
 def get_default_b_structure(var_name: str) -> Dict[str, Any]:
     if var_name == "var_B_1_table_1":
         return {"text": {"type": "", "date": "", "firm": "", "money": "", "unit_price": ""}, "images": []}
@@ -85,8 +99,13 @@ def init_complex_vars(data: dict):
                 data[var] = default
             elif isinstance(default, list) and not isinstance(data[var], list):
                 data[var] = default
+
+    # 初始化元数据
     if "_meta" not in data:
-        data["_meta"] = {"processed_file_ids": [], "visual_hashes": []}
+        data["_meta"] = {
+            "processed_file_ids": [],
+            "visual_hashes": []
+        }
 
 
 # ================= 辅助函数 =================
@@ -112,47 +131,38 @@ def save_session_data(file_path: str, data: dict):
         with open(file_path, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
     except Exception as e:
-        print(f"❌ 写入失败: {e}")
-
-
-def _resolve_file_path(file_info: dict) -> str:
-    raw_path = file_info.get("path")
-    file_id = file_info.get("id", "")
-    filename = file_info.get("filename", "") or file_info.get("name", "")
-    if raw_path and os.path.exists(raw_path): return raw_path
-    possible_names = []
-    if file_id and filename: possible_names.append(f"{file_id}_{filename}")
-    if file_id: possible_names.append(file_id)
-    if filename: possible_names.append(filename)
-    for search_dir in CANDIDATE_UPLOAD_DIRS:
-        if not os.path.exists(search_dir): continue
-        for name in possible_names:
-            full_path = os.path.join(search_dir, name)
-            if os.path.exists(full_path): return full_path
-    return None
+        print(f"❌ 写入 Session 失败: {e}")
 
 
 def get_visual_fingerprint(base64_str: str) -> str:
+    """生成图片视觉指纹"""
     try:
+        # 提取base64数据部分
         if "," in base64_str[:50]:
             base64_data = base64_str.split(",", 1)[1]
         else:
             base64_data = base64_str
+
         img_data = base64.b64decode(base64_data)
         image = Image.open(io.BytesIO(img_data)).convert("RGB")
+
+        # 缩小图像并计算感知哈希
         image = image.resize((16, 16), Image.Resampling.LANCZOS).convert("L")
         pixels = list(image.getdata())
         avg = sum(pixels) / len(pixels)
         bits = "".join(["1" if p > avg else "0" for p in pixels])
         return hex(int(bits, 2))[2:]
     except:
+        # 回退到MD5
         return hashlib.md5(base64_str.encode()).hexdigest()
 
 
 def build_memory_index(storage: dict) -> Dict[str, Dict]:
+    """建立图片指纹索引"""
     index = {}
     for var_name, content in storage.items():
         if var_name == "_meta": continue
+
         items = []
         if isinstance(content, dict) and "images" in content:
             items = content["images"]
@@ -161,6 +171,7 @@ def build_memory_index(storage: dict) -> Dict[str, Dict]:
 
         for item in items:
             if "img1" in item:
+                # 处理人员资质的嵌套结构
                 for k in ["img1", "img2", "img3"]:
                     if k in item and "img" in item[k]:
                         h = get_visual_fingerprint(item[k]["img"])
@@ -169,6 +180,58 @@ def build_memory_index(storage: dict) -> Dict[str, Dict]:
                 h = get_visual_fingerprint(item["img"])
                 index[h] = {"txt": item.get("txt", ""), "cat": var_name}
     return index
+
+
+# ================= 核心修改：内存读取替代文件下载 =================
+def get_file_bytes(file_info: dict) -> bytes:
+    """获取文件内容的二进制流 (Bytes)，不保存到硬盘。"""
+    file_id = file_info.get("id", "")
+    filename = file_info.get("filename", "") or file_info.get("name", "")
+    raw_path = file_info.get("path")
+
+    # 1. 优先读取本地路径
+    if raw_path and os.path.exists(raw_path):
+        try:
+            print(f"📖 读取本地文件: {raw_path}")
+            with open(raw_path, "rb") as f:
+                return f.read()
+        except Exception as e:
+            print(f"❌ 本地读取失败: {e}")
+
+    # 2. 尝试 API 内存下载
+    if file_id and OPENWEBUI_BASE_URL and OPENWEBUI_API_KEY:
+        url = f"{OPENWEBUI_BASE_URL}/api/v1/files/{file_id}/content"
+        headers = {"Authorization": f"Bearer {OPENWEBUI_API_KEY}"}
+
+        print(f"⬇️ API 内存读取: {filename} (ID: {file_id})...")
+        try:
+            resp = requests.get(url, headers=headers, timeout=60)
+            if resp.status_code == 200:
+                print(f"✅ 获取成功 (大小: {len(resp.content)} bytes)")
+                return resp.content
+            else:
+                print(f"❌ API 失败: {resp.status_code}")
+        except Exception as e:
+            print(f"❌ API 请求异常: {e}")
+
+    # 3. 备用目录扫描
+    possible_names = []
+    if file_id and filename: possible_names.append(f"{file_id}_{filename}")
+    if file_id: possible_names.append(file_id)
+    if filename: possible_names.append(filename)
+
+    for search_dir in CANDIDATE_UPLOAD_DIRS:
+        if not os.path.exists(search_dir): continue
+        for name in possible_names:
+            full_path = os.path.join(search_dir, name)
+            if os.path.exists(full_path):
+                try:
+                    print(f"🔍 备用目录命中: {full_path}")
+                    with open(full_path, "rb") as f:
+                        return f.read()
+                except:
+                    pass
+    return None
 
 
 # ================= 主逻辑 Node =================
@@ -180,27 +243,25 @@ async def vision_node(state, config: RunnableConfig):
     current_storage = load_session_data(session_file)
     init_complex_vars(current_storage)
 
-    # 1. 建立索引
+    # 建立历史索引
     history_index = build_memory_index(current_storage)
-
     processed_files = set(current_storage["_meta"]["processed_file_ids"])
     existing_hashes = set(current_storage["_meta"]["visual_hashes"])
 
-    # 这里的 list 存储 Tuple: (base64, source_type)
-    # source_type: "chat" 或 "doc"
-    images_to_analyze_with_source: List[Tuple[str, str]] = []
-
-    # 缓存回显项也需要带上 source，方便过滤
+    # 存储不同来源的图片：Tuple[base64, source_type]
+    # source_type: "chat" (直接上传) 或 "doc" (文档内提取)
+    images_with_source: List[Tuple[str, str]] = []
     cached_display_items: List[Dict] = []
-
     new_hashes_to_save = set()
 
-    # 核心处理函数：增加了 source 参数
-    def process_image_entry(img_b64, source: str):
+    def process_image_entry(img_b64: str, source: str):
+        """处理单张图片，包括去重和缓存检查"""
         v_hash = get_visual_fingerprint(img_b64)
-        if v_hash in new_hashes_to_save: return
+        if v_hash in new_hashes_to_save:
+            return
 
         if v_hash in existing_hashes:
+            # 已存在图片，使用缓存
             history = history_index.get(v_hash)
             if history and history.get("txt"):
                 cached_display_items.append({
@@ -208,123 +269,164 @@ async def vision_node(state, config: RunnableConfig):
                     "img": img_b64,
                     "txt": history["txt"],
                     "cat": history["cat"],
-                    "source": source  # <--- 标记来源
+                    "source": source
                 })
                 new_hashes_to_save.add(v_hash)
             else:
-                # 强制重跑
+                # 有指纹但无描述，重新分析
                 print(f"⚠️ 图片虽已存在但无描述，重新分析")
-                images_to_analyze_with_source.append((img_b64, source))
+                images_with_source.append((img_b64, source))
                 new_hashes_to_save.add(v_hash)
         else:
-            # 新图
-            images_to_analyze_with_source.append((img_b64, source))
+            # 新图片
+            images_with_source.append((img_b64, source))
             new_hashes_to_save.add(v_hash)
 
-    # 1. 聊天记录提取 (标记为 chat)
+    # 1. 聊天图片提取 (标记为 "chat")
     if state.get("messages"):
         last_msg = state["messages"][-1]
-        if hasattr(last_msg, "content"):
-            for img in extract_all_images_from_message(last_msg.content):
-                process_image_entry(img, source="chat")  # <--- 关键
+        chat_imgs = extract_all_images_from_message(last_msg.content)
+        if chat_imgs:
+            print(f"💬 收到聊天图片: {len(chat_imgs)} 张")
+            for img in chat_imgs:
+                process_image_entry(img, "chat")
 
-    # 2. 文件提取 (标记为 doc)
+    # 2. 文档文件处理 (标记为 "doc")
+    items_to_process = []
+
+    new_file_ids = []
+
+
+    # 1. 处理已解析的文件内容（OpenWebUI 处理后的）
+    processed = state.get("file_content", [])
+    if isinstance(processed, list):
+        for i in processed:
+            if isinstance(i, dict):
+                items_to_process.append(i)
+                # 🔥 关键修复：收集 ID
+                if i.get("id") and i.get("id") not in processed_files:
+                    new_file_ids.append(i.get("id"))
+
+    # 2. 处理原始文件列表
     raw_list = state.get("file_list", [])
     if isinstance(raw_list, dict) and "files" in raw_list:
         raw_list = raw_list["files"]
     elif not isinstance(raw_list, list):
         raw_list = [raw_list] if raw_list else []
 
-    processed_legacy = state.get("file_content", [])
-    if isinstance(processed_legacy, list): raw_list.extend([i for i in processed_legacy if isinstance(i, dict)])
+    # 去重：避免重复处理
+    processed_ids = {i.get("id") for i in items_to_process if i.get("id")}
 
-    new_file_ids = []
-    items_to_read = []
     for item in raw_list:
-        if not isinstance(item, dict): continue
-        fid = item.get("id")
-        if fid and fid in processed_files: continue
-        items_to_read.append(item)
-        if fid: new_file_ids.append(fid)
+        if isinstance(item, dict):
+            file_id = item.get("id")
+            if file_id and file_id in processed_files:
+                continue  # 跳过历史已处理的
+            if file_id and file_id in processed_ids:
+                continue  # 跳过已添加的
+            items_to_process.append(item)
+            if file_id:
+                new_file_ids.append(file_id)
 
-    if items_to_read:
-        print(f"📂 读取 {len(items_to_read)} 个新文件...")
-        for file_info in items_to_read:
-            path = _resolve_file_path(file_info)
-            if path:
-                for img in extract_images_from_local_file(path):
-                    process_image_entry(img, source="doc")  # <--- 关键
+    if items_to_process:
+        print(f"📂 待处理文件: {len(items_to_process)} 个")
+        for file_info in items_to_process:
+            filename = file_info.get("filename", "unknown")
 
-    # 如果没有任何待处理图片和缓存图片
-    if not images_to_analyze_with_source and not cached_display_items:
+            # 获取内存流
+            file_bytes = get_file_bytes(file_info)
+
+            if file_bytes:
+                print(f"🚀 开始内存解析: {filename}")
+                doc_imgs = extract_images_from_stream(file_bytes, filename)
+                if doc_imgs:
+                    print(f"   └── 提取到 {len(doc_imgs)} 张图片")
+                    for img in doc_imgs:
+                        process_image_entry(img, "doc")
+                else:
+                    print(f"   └── 无图片")
+            else:
+                print(f"⚠️ 无法读取文件内容: {filename}")
+
+    # 如果没有新图片需要分析且没有缓存图片
+    if not images_with_source and not cached_display_items:
         if new_file_ids:
             current_storage["_meta"]["processed_file_ids"].extend(new_file_ids)
             save_session_data(session_file, current_storage)
-        # 没有任何来源的图片 -> 静默返回
+        print("📭 本次交互无新图片，保持当前状态")
         return {"report_images": current_storage}
 
-    # 执行 AI 分析
+    # 3. AI 分析新图片
     ai_results = []
-    images_only = [item[0] for item in images_to_analyze_with_source]  # 剥离 source 给 AI
-
-    if images_only:
-        print(f"📸 调用 AI 分析 {len(images_only)} 张新图...")
+    if images_with_source:
+        images_only = [item[0] for item in images_with_source]  # 剥离source
+        print(f"📸 开始调用大模型分析 {len(images_only)} 张新图片...")
         tasks = [asyncio.to_thread(call_qwen_vl, img) for img in images_only]
         ai_results = await asyncio.gather(*tasks)
 
-    # 结果处理容器
+    # 4. 处理与存储
     output_details = []
 
-    # A. 处理新分析结果 (入库 + 准备展示)
-    # 注意：这里我们要把 source 重新对齐回来
-    for i, (img, res) in enumerate(zip(images_only, ai_results)):
-        source = images_to_analyze_with_source[i][1]  # 取回 source
+    # A. 处理AI分析的新图片
+    for i, (img_b64, res) in enumerate(zip([item[0] for item in images_with_source], ai_results)):
+        source = images_with_source[i][1]  # 取回source
 
-        if "error" in res: continue
+        if "error" in res:
+            err_msg = res['error']
+            print(f"❌ 图片分析失败: {err_msg}")
+            continue
+
         target_var = res.get('target_variable', 'var_attachments_images')
-        desc = res.get('description', '无描述')
-        struct = res.get('structured_data', {})
+        description = res.get('description', '无描述')
+        structured_data = res.get('structured_data', {})
 
-        # --- 存储逻辑 (所有来源都存) ---
+        # 存储到session
         if target_var in ["var_B_1_table_1", "var_B_2_table_2", "var_B_3_table_3", "var_B_3_table_4",
                           "var_B_5_table_1"]:
-            current_storage[target_var]["images"].append({"img": img, "txt": desc})
-            if struct:
-                valid = current_storage[target_var]["text"].keys()
-                current_storage[target_var]["text"].update({k: v for k, v in struct.items() if k in valid and v != "/"})
+            current_storage[target_var]["images"].append({"img": img_b64, "txt": description})
+            if structured_data:
+                valid_keys = current_storage[target_var]["text"].keys()
+                clean_data = {k: v for k, v in structured_data.items() if k in valid_keys and v and v != "/"}
+                current_storage[target_var]["text"].update(clean_data)
 
         elif target_var in ["var_B_2_1", "var_B_3_table_1", "var_B_3_table_2"]:
-            current_storage[target_var]["images"].append({"img": img, "txt": desc})
+            current_storage[target_var]["images"].append({"img": img_b64, "txt": description})
 
         elif target_var == "var_B_4_1_images":
-            lst = current_storage[target_var]
-            obj = {"img": img, "txt": desc}
-            if lst and "img3" not in lst[-1]:
-                if "img1" not in lst[-1]:
-                    lst[-1]["img1"] = obj
-                elif "img2" not in lst[-1]:
-                    lst[-1]["img2"] = obj
-                else:
-                    lst[-1]["img3"] = obj
-            else:
-                lst.append({"img1": obj})
+            target_list = current_storage[target_var]
+            image_obj = {"img": img_b64, "txt": description}
+            placed = False
+            if target_list:
+                last_item = target_list[-1]
+                if "img1" not in last_item:
+                    last_item["img1"] = image_obj
+                    placed = True
+                elif "img2" not in last_item:
+                    last_item["img2"] = image_obj
+                    placed = True
+                elif "img3" not in last_item:
+                    last_item["img3"] = image_obj
+                    placed = True
+            if not placed:
+                target_list.append({"img1": image_obj})
 
         else:
-            if isinstance(current_storage.get(target_var), dict):  # 容错
+            if target_var not in current_storage:
                 current_storage[target_var] = []
-            if target_var not in current_storage: current_storage[target_var] = []
-            current_storage[target_var].append({"img": img, "txt": desc})
+            if isinstance(current_storage[target_var], dict):
+                current_storage[target_var] = []
+            current_storage[target_var].append({"img": img_b64, "txt": description})
 
-        # 添加到输出列表 (带 source)
+        # 添加到输出列表
         output_details.append({
             "type": "new",
             "cat": READABLE_NAMES.get(target_var, target_var),
-            "txt": desc,
-            "struct": struct,
+            "txt": description,
+            "struct": structured_data,
             "source": source
         })
 
-    # B. 处理缓存结果
+    # B. 处理缓存图片
     for item in cached_display_items:
         output_details.append({
             "type": "cached",
@@ -334,22 +436,23 @@ async def vision_node(state, config: RunnableConfig):
             "source": item["source"]
         })
 
-    # --- 最终状态落盘 ---
-    current_storage["_meta"]["processed_file_ids"].extend(new_file_ids)
+    # 保存session
+    if new_file_ids:
+        current_storage["_meta"]["processed_file_ids"].extend(new_file_ids)
     current_storage["_meta"]["visual_hashes"].extend(list(new_hashes_to_save))
     save_session_data(session_file, current_storage)
+    print(f"💾 Session 已更新: {session_file}")
 
-    # --- 过滤输出消息 ---
-    # 规则：只保留 source == "chat" 的条目
+    # 关键修复：过滤输出消息
+    # 规则：只保留 source == "chat" 的条目（直接上传的图片）
     visible_outputs = [d for d in output_details if d["source"] == "chat"]
 
     if not visible_outputs:
-        # 如果只有文档图片（doc），或者没有有效图片 -> 静默
-        # 不返回 messages key，只更新 state
+        # 如果只有文档图片（doc），或者没有有效图片 -> 静默处理
         print("🔕 文档解析模式：静默更新状态")
         return {"report_images": current_storage}
 
-    # --- 生成用户回复 (仅针对 visible_outputs) ---
+    # 生成用户回复（仅针对直接上传的图片）
     msg_lines = [f"✅ **已分析图片内容:**"]
 
     for i, detail in enumerate(visible_outputs):
@@ -359,16 +462,98 @@ async def vision_node(state, config: RunnableConfig):
         if detail.get("struct"):
             msg_lines.append(f"> **提取数据**: {json.dumps(detail['struct'], ensure_ascii=False)}")
         msg_lines.append("")
+
     msg = "\n".join(msg_lines)
+
+    # 使用事件分发返回消息
     await adispatch_custom_event(
-        "content::custom", # 事件名称
+        "content::custom",
         {
             "chunk": SimpleNamespace(content=msg)
-        }, # 数据
-        config=config # 必须传入 config
+        },
+        config=config
     )
 
     return {
-        # "messages": [AIMessage(content="\n".join(msg_lines))],
         "report_images": current_storage
     }
+
+
+def cleanup_expired_sessions(force=False):
+    """清理过期会话文件"""
+    global _last_cleanup_time
+
+    with _cleanup_lock:
+        now = time.time()
+
+        # 避免频繁清理
+        if not force and now - _last_cleanup_time < CLEANUP_INTERVAL_SECONDS:
+            return
+
+        _last_cleanup_time = now
+        print(f"🧹 开始清理过期会话文件... {datetime.now()}")
+
+        deleted_count = 0
+        total_size = 0
+
+        try:
+            for filename in os.listdir(STORAGE_DIR):
+                if not filename.endswith('.json'):
+                    continue
+
+                filepath = os.path.join(STORAGE_DIR, filename)
+
+                try:
+                    stat = os.stat(filepath)
+                    file_age = now - stat.st_mtime
+                    file_size = stat.st_size
+
+                    # 删除过期文件
+                    if file_age > MAX_FILE_AGE_SECONDS:
+                        os.remove(filepath)
+                        deleted_count += 1
+                        print(f"  🗑️ 删除过期: {filename} ({file_age // 86400}天)")
+                    else:
+                        total_size += file_size
+
+                except Exception as e:
+                    print(f"  ⚠️ 处理失败 {filename}: {e}")
+
+            # 如果总大小超过限制，删除最旧的文件
+            if total_size > MAX_STORAGE_SIZE_MB * 1024 * 1024:
+                print(f"  ⚠️ 存储超限 ({total_size // 1024 // 1024}MB)，删除最旧文件...")
+                files = [
+                    (f, os.path.getmtime(os.path.join(STORAGE_DIR, f)))
+                    for f in os.listdir(STORAGE_DIR)
+                    if f.endswith('.json')
+                ]
+                files.sort(key=lambda x: x[1])  # 按时间排序
+
+                # 删除最旧的直到满足限制
+                for old_file, _ in files:
+                    old_path = os.path.join(STORAGE_DIR, old_file)
+                    total_size -= os.path.getsize(old_path)
+                    os.remove(old_path)
+                    deleted_count += 1
+                    if total_size <= MAX_STORAGE_SIZE_MB * 1024 * 1024 * 0.8:  # 留20%余量
+                        break
+
+            print(f"✅ 清理完成: 删除 {deleted_count} 个文件")
+
+        except Exception as e:
+            print(f"❌ 清理失败: {e}")
+
+
+# 启动时执行一次清理
+cleanup_expired_sessions(force=True)
+
+
+# 后台定时清理线程
+def _cleanup_worker():
+    while True:
+        time.sleep(CLEANUP_INTERVAL_SECONDS)
+        cleanup_expired_sessions()
+
+
+_cleanup_thread = threading.Thread(target=_cleanup_worker, daemon=True)
+_cleanup_thread.start()
