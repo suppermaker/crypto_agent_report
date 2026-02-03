@@ -1,3 +1,2 @@
-from crypto_agent_domain.abe.agent import ABEAgent
+from .agent import ABEAgent
 
-__all__ = ["ABEAgent"]

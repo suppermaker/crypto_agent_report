@@ -32,12 +32,9 @@ COLLECTION_NAME = "abepapers_markdown_collection"
 # 实例化向量数据库
 vector_store = MilvusVectorStore(
     uri=MILVUS_URI,
-    # db_name="default",
-    # user="",
-    # pwd="",
     db_name="db_crypto_abe",
-    user="user_crypto_abe",
-    pwd="xidianDBA",
+    user=os.environ.get("MILVUS_USER", "user_crypto_abe"),
+    pwd=os.environ.get("MILVUS_PASSWORD", "xidianDBA"),
 )
 
 

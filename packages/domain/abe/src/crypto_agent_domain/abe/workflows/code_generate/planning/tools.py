@@ -11,11 +11,9 @@ import pathlib
 from langchain.tools import tool
 from langchain_core.messages import RemoveMessage
 from langchain_core.runnables import RunnableConfig
-from langchain_milvus import Milvus
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from langgraph.prebuilt import InjectedState
 from langgraph.types import Command
-from langchain_core.documents import Document
 import torch
 from crypto_agent_capabilities.vector_search import vector_search_with_format_output
 from crypto_agent_infra.storage.vector.milvus_store import MilvusVectorStore
@@ -42,14 +40,10 @@ COLLECTION_NAME = "plan_markdown_collection"
 # 实例化向量数据库
 vector_store = MilvusVectorStore(
     uri=MILVUS_URI,
-    # db_name="default",
-    # user="",
-    # pwd="",
     db_name="db_crypto_abe",
-    user="user_crypto_abe",
-    pwd="xidianDBA",
+    user=os.environ.get("MILVUS_USER", "user_crypto_abe"),
+    pwd=os.environ.get("MILVUS_PASSWORD", "xidianDBA"),
 )
-
 
 
 # ----------------- 查询函数 -----------------

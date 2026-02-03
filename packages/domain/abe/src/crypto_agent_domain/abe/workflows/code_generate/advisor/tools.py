@@ -74,27 +74,10 @@ def _is_explicit_planning_confirmation(text: str) -> bool:
 def transfer_to_planning_agent(
     state: Annotated[dict, InjectedState],
 ) -> Command[Literal["pre_planning_recall", "advisor_agent"]]:
-    """Transfer control to the planning agent after advisor has given suggestions.
-    The advisor should collect user's confirmation and any additional details, then invoke this tool.
-    """
+    """Transfer control to the planning agent after advisor has given suggestions."""
 
     raw_messages = state.get("messages", []) if state else []
-    user_text = _latest_user_text(raw_messages)
     filtered_messages = _sanitize_messages(raw_messages)
-
-    if not _is_explicit_planning_confirmation(user_text):
-        guard_message = {
-            "role": "system",
-            "content": "用户尚未明确确认进入规划阶段，请继续在顾问阶段沟通并征询确认。",
-        }
-        return Command(
-            goto="advisor",
-            update={
-                "messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *filtered_messages, guard_message],
-                "phase": "advisor",
-            },
-            graph=Command.PARENT,
-        )
 
     return Command(
         goto="planning",
