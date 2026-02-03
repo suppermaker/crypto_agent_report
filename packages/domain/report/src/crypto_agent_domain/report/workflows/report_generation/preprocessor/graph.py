@@ -9,12 +9,15 @@ from langgraph.graph import StateGraph, add_messages
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import SystemMessage,HumanMessage,AIMessage
 from packages.domain.report.src.crypto_agent_domain.report.state import ReportState
-from .prompts import ask_prompt
+from .prompts import ask_prompt, parse_user_info_prompt
 from .RAG.embedding import embedding, query
 from crypto_agent_domain.report.workflows.image.nodes.vision_node import vision_node
 from .info import info_json
 from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.runnables import RunnableConfig
+from .utils import generate_prompts
+from .schemas import schema
+
 load_dotenv()
 # openwebui上下文注入的模式匹配
 _OPENWEBUI_PATTERN = re.compile(
@@ -23,8 +26,8 @@ _OPENWEBUI_PATTERN = re.compile(
 )
 model = ChatOpenAI(
         model="qwen-max",
-        base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
-        api_key="sk-a628de6cb26f4fc08f173b87702c9009",
+        base_url=os.getenv("OPENAI_BASE_URL"),
+        api_key=os.getenv("OPENAI_API_KEY"),
         temperature=0,
         openai_api_key=None
     )
@@ -67,7 +70,6 @@ def vector_files(state: ReportState):
     # 通过代理获取用户解析后的文档内容
     openwebui_base_api = os.getenv("OPENWEBUI_BASE_API")
     FILE_API = f"{openwebui_base_api}/api/v1/agent_file/get_file_info"
-    # "http://172.18.12.6:8106/get_file_info"
     file_content = state.get("file_content", [])
     uris = state.get("file_vector_uri", [])
     if state.get("current_files", []) != []:
@@ -122,50 +124,58 @@ def parse_user_info(state: ReportState):
     print("检索完毕：", file_text)
     # file_text = str(query("系统名称"))
     user_message = file_text + "\n" + text_message
-    ret = model.invoke(
-        [
-            SystemMessage(
-                content=f"""
-*你是密码测评信息抽取专家，作为商用密码应用安全性评估工作的前置处理，用户将提供给你被测系统的相关信息，你负责从用户提供的信息中提取是否存在规定的信息：{state["key_info"].keys()}，
-*你需要尽可能提取详细信息，与规定信息字段有关的全部内容都应被提取完整；
-*如果用户提供的信息中存在对应字段的值，则输出存在的字段的{{key, value}}的JSON(直接输出花括号，不要以Markdown格式的JSON输出)；
-*如果一条都不存在，则严格固定输出{{}}；
-*如果部分匹配，则只输出匹配到的key和value，形成json集合，没有匹配到value的key不输出到集合中；
-**注意：只有用户提供的信息确为key对应的value才可以匹配，不允许将key匹配不符合key对应value的值。
-**强制要求：严格输出JSON格式，以'{{'开头，以'}}'结尾，不许输出任何额外不符合JSON格式的字符。
-                """),
-            HumanMessage(content=user_message)
-        ],
-        config={"callbacks": []},
-    )
-    print("信息抽取结果：", ret.content)
-    cleaned_content = ret.content.replace("```json", "").replace("```", "").strip()
-    try:
-        ret_message = json.loads(cleaned_content)
-    except:
-        # print("json解析出错，使用默认值")
-        # 解析出错，调用大模型对错误格式进行处理
-        ret = model.invoke(
-        [
-            SystemMessage(
-                content=f"""
-*你是信息格式化处理专家，负责将用户提供的信息格式化为标准的JSON格式。现用户提供的信息为非规范的JSON格式，请你将其修改为正确的规范的JSON格式。
-*不要修改用户的JSON内部的内容，你只被允许做格式规范化，将JSON外部的无关内容删除
-**强制要求：严格输出JSON格式，以'{{'开头，以'}}'结尾，不许输出任何额外不符合JSON格式的字符。
-                """),
-            HumanMessage(content=cleaned_content)
-        ],
-        config={"callbacks": []},
-    )
+#     ret = model.invoke(
+#         [
+#             SystemMessage(
+#                 content=f"""
+# *你是密码测评信息抽取专家，作为商用密码应用安全性评估工作的前置处理，用户将提供给你被测系统的相关信息，你负责从用户提供的信息中提取是否存在规定的信息：{state["key_info"].keys()}，
+# *你需要尽可能提取详细信息，与规定信息字段有关的全部内容都应被提取完整；
+# *如果用户提供的信息中存在对应字段的值，则输出存在的字段的{{key, value}}的JSON(直接输出花括号，不要以Markdown格式的JSON输出)；
+# *如果一条都不存在，则严格固定输出{{}}；
+# *如果部分匹配，则只输出匹配到的key和value，形成json集合，没有匹配到value的key不输出到集合中；
+# **注意：只有用户提供的信息确为key对应的value才可以匹配，不允许将key匹配不符合key对应value的值。
+# **强制要求：严格输出JSON格式，以'{{'开头，以'}}'结尾，不许输出任何额外不符合JSON格式的字符。
+#                 """),
+#             HumanMessage(content=user_message)
+#         ],
+#         config={"callbacks": []},
+#     )
+    parse_prompt_list = generate_prompts(schema, target_depth=2, prompt_template=parse_user_info_prompt)
+    merged_info = {}
+    for prom in parse_prompt_list:
+        ret = model.invoke([SystemMessage(content = prom["prompt"]), HumanMessage(content = user_message)], config={"callbacks": []})
         cleaned_content = ret.content.replace("```json", "").replace("```", "").strip()
+        print("信息抽取结果：", cleaned_content)
         try:
             ret_message = json.loads(cleaned_content)
         except:
-            ret_message = {}
-    for key, val in ret_message.items():
+            # print("json解析出错，使用默认值")
+            # 解析出错，调用大模型对错误格式进行处理
+            ret = model.invoke(
+            [
+                SystemMessage(
+                    content=f"""
+    *你是信息格式化处理专家，负责将用户提供的信息格式化为标准的JSON格式。现用户提供的信息为非规范的JSON格式，请你将其修改为正确的规范的JSON格式。
+    *不要修改用户的JSON内部的内容，你只被允许做格式规范化，将JSON外部的无关内容删除
+    **强制要求：严格输出JSON格式，以'{{'开头，以'}}'结尾，不许输出任何额外不符合JSON格式的字符。
+                    """),
+                HumanMessage(content=cleaned_content)
+            ],
+            config={"callbacks": []},
+        )
+            cleaned_content = ret.content.replace("```json", "").replace("```", "").strip()
+            try:
+                ret_message = json.loads(cleaned_content)
+            except:
+                ret_message = {}
+        for key, val in ret_message.items():
+            merged_info[key] = val
+    for key, val in merged_info.items():
         # if key in state["key_info"] and state["key_info"][key] is None:
         if key in state["key_info"]: # 允许用户更新之前的系统信息
             state["key_info"][key] = val
+        if "核心信息表" in key:
+            print(key, val)
     return {"key_info": state["key_info"]}
  
 async def update_state(state: ReportState, config: RunnableConfig):
