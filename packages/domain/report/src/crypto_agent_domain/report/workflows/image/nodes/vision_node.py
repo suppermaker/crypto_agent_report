@@ -7,6 +7,8 @@ import requests
 import hashlib
 import base64
 import io
+import threading
+from datetime import datetime, timedelta
 from typing import List, Dict, Any, Tuple
 from PIL import Image
 from langchain_core.messages import AIMessage
@@ -23,7 +25,13 @@ from ..core.config import OPENWEBUI_BASE_URL, OPENWEBUI_API_KEY
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STORAGE_DIR = os.path.join(BASE_DIR, "sessions_data")
 os.makedirs(STORAGE_DIR, exist_ok=True)
-MAX_FILE_AGE_SECONDS = 24 * 60 * 60
+# 保留策略
+MAX_FILE_AGE_SECONDS = 7 * 24 * 60 * 60  # 7天
+MAX_STORAGE_SIZE_MB = 10240  # 总目录大小限制 10GB
+CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60  # 每天清理一次
+
+_last_cleanup_time = 0
+_cleanup_lock = threading.Lock()
 
 # 备用扫描目录
 CANDIDATE_UPLOAD_DIRS = [
@@ -469,3 +477,83 @@ async def vision_node(state, config: RunnableConfig):
     return {
         "report_images": current_storage
     }
+
+
+def cleanup_expired_sessions(force=False):
+    """清理过期会话文件"""
+    global _last_cleanup_time
+
+    with _cleanup_lock:
+        now = time.time()
+
+        # 避免频繁清理
+        if not force and now - _last_cleanup_time < CLEANUP_INTERVAL_SECONDS:
+            return
+
+        _last_cleanup_time = now
+        print(f"🧹 开始清理过期会话文件... {datetime.now()}")
+
+        deleted_count = 0
+        total_size = 0
+
+        try:
+            for filename in os.listdir(STORAGE_DIR):
+                if not filename.endswith('.json'):
+                    continue
+
+                filepath = os.path.join(STORAGE_DIR, filename)
+
+                try:
+                    stat = os.stat(filepath)
+                    file_age = now - stat.st_mtime
+                    file_size = stat.st_size
+
+                    # 删除过期文件
+                    if file_age > MAX_FILE_AGE_SECONDS:
+                        os.remove(filepath)
+                        deleted_count += 1
+                        print(f"  🗑️ 删除过期: {filename} ({file_age // 86400}天)")
+                    else:
+                        total_size += file_size
+
+                except Exception as e:
+                    print(f"  ⚠️ 处理失败 {filename}: {e}")
+
+            # 如果总大小超过限制，删除最旧的文件
+            if total_size > MAX_STORAGE_SIZE_MB * 1024 * 1024:
+                print(f"  ⚠️ 存储超限 ({total_size // 1024 // 1024}MB)，删除最旧文件...")
+                files = [
+                    (f, os.path.getmtime(os.path.join(STORAGE_DIR, f)))
+                    for f in os.listdir(STORAGE_DIR)
+                    if f.endswith('.json')
+                ]
+                files.sort(key=lambda x: x[1])  # 按时间排序
+
+                # 删除最旧的直到满足限制
+                for old_file, _ in files:
+                    old_path = os.path.join(STORAGE_DIR, old_file)
+                    total_size -= os.path.getsize(old_path)
+                    os.remove(old_path)
+                    deleted_count += 1
+                    if total_size <= MAX_STORAGE_SIZE_MB * 1024 * 1024 * 0.8:  # 留20%余量
+                        break
+
+            print(f"✅ 清理完成: 删除 {deleted_count} 个文件")
+
+        except Exception as e:
+            print(f"❌ 清理失败: {e}")
+
+
+# 启动时执行一次清理
+cleanup_expired_sessions(force=True)
+
+
+# 后台定时清理线程
+def _cleanup_worker():
+    while True:
+        time.sleep(CLEANUP_INTERVAL_SECONDS)
+        cleanup_expired_sessions()
+
+
+_cleanup_thread = threading.Thread(target=_cleanup_worker, daemon=True)
+_cleanup_thread.start()
