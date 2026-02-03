@@ -28,4 +28,4 @@ class IMAGEAgent(DomainAgent):
         )
         return agent
 _temp_agent_instance = IMAGEAgent() 
-image_subgraph = _temp_agent_instance.build_graph()
+agent = _temp_agent_instance.build_graph()
