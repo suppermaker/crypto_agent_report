@@ -5,8 +5,8 @@ from langgraph.errors import GraphInterrupt
 from langgraph.types import Command
 
 from crypto_agent_core import agent
-from crypto_agent_core.runtime.nodes import user_friendly_output_node
 from crypto_agent_core.runtime.registry.registry import agent_registry
+from crypto_agent_core.tools.nodes import user_friendly_output_node
 
 
 @dataclass
@@ -113,28 +113,31 @@ class AgentChatService:
                 continue
 
             # 处理工具结束（待办事项特殊逻辑）
-            if event["event"] == "on_tool_end" and event["name"] == "write_todos":
-                todo_list = event["data"].get("output", {}).update.get("todos", [])
+            if event["event"] == "on_tool_end":
+                if event["name"] == "write_todos":
+                    todo_list = event["data"].get("output", {}).update.get("todos", [])
 
-                for i, item in enumerate(todo_list):
-                    status = item.get("status", "pending")
+                    for i, item in enumerate(todo_list):
+                        status = item.get("status", "pending")
 
-                    if status == "completed":
-                        continue
-                    elif status == "in_progress":
-                        if i == 0 and not thinking_flag:
-                            thinking_flag = True
-                            yield StreamEvent(type="thinking_start", run_id=run_id)
+                        if status == "completed":
+                            continue
+                        elif status == "in_progress":
+                            if i == 0 and not thinking_flag:
+                                thinking_flag = True
+                                yield StreamEvent(type="thinking_start", run_id=run_id)
 
-                        content = f"\n### {item.get('content', '')}\n"
-                        yield StreamEvent(type="content", data=content, run_id=run_id)
-                        break  # 只显示第一个进行中的任务
+                            content = f"\n### {item.get('content', '')}\n"
+                            yield StreamEvent(
+                                type="content", data=content, run_id=run_id
+                            )
+                            break  # 只显示第一个进行中的任务
+                        else:
+                            continue
                     else:
-                        continue
-                else:
-                    if thinking_flag:
-                        thinking_flag = False
-                        yield StreamEvent(type="thinking_end", run_id=run_id)
+                        if thinking_flag:
+                            thinking_flag = False
+                            yield StreamEvent(type="thinking_end", run_id=run_id)
 
         yield StreamEvent(type="done", run_id=run_id)
 
