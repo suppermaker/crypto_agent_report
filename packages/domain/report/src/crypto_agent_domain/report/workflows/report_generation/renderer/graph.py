@@ -26,8 +26,9 @@ from langchain_core.callbacks.manager import adispatch_custom_event
 load_dotenv()
 
 current_dir = os.path.dirname(os.path.abspath(__file__))
-reports_dir_str = os.path.join(current_dir, "../../../../../../../../../static/report_agent_static")
 
+reports_dir_str = os.path.join(current_dir, "generated_report")
+os.makedirs(reports_dir_str, exist_ok=True)
 
 async def node_render(state: ReportState, config: RunnableConfig) -> dict:
     """
@@ -112,19 +113,10 @@ async def node_render(state: ReportState, config: RunnableConfig) -> dict:
     # 5. 配置输出路径
     # -------------------------------------------------------
 
-    API_BASE_URL = os.getenv("PROXY_BASE_URL", "http://localhost:8080")
     output_base_dir = Path(reports_dir_str)
-    web_url_prefix = "/static/"
-
-    try:
-        if not output_base_dir.exists():
-            output_base_dir.mkdir(parents=True, exist_ok=True)
-    except (PermissionError, OSError):
-        output_base_dir = Path("./output_reports")
 
     timestamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
     filename = f"crypto_report_{timestamp}.docx"
-    download_link = f"{API_BASE_URL}{web_url_prefix}{filename}"
     output_path = output_base_dir / filename
     # -------------------------------------------------------
     # 5. 执行渲染

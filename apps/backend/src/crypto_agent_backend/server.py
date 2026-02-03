@@ -6,7 +6,6 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 
 from crypto_agent_backend.api.endpoints import router
-from crypto_agent_backend.api.report_config import STATIC_DIR, ForceDownloadStaticFiles
 load_dotenv()
 log_level = os.getenv("LOG_LEVEL", "INFO").upper()
 logging.basicConfig(level=log_level)
@@ -19,11 +18,6 @@ app = FastAPI(
     version="1.0.0",
 )
 app.include_router(router)
-
-#挂载报告文件静态目录
-print(f"静态文件目录: {STATIC_DIR}")
-app.mount("/static", ForceDownloadStaticFiles(directory=STATIC_DIR), name="static")
-
 
 
 def main():

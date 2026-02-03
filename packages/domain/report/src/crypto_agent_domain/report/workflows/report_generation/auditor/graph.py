@@ -8,16 +8,37 @@ from . import tools
 import os
 from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.runnables import RunnableConfig
+from crypto_agent_infra.storage.oss.minio_store import MinioStore
 
+s3_store = MinioStore(
+    os.environ.get("S3_ENDPOINT"),
+    os.environ.get("S3_ACCESS_KEY"),
+    os.environ.get("S3_SECRET_KEY"),
+    "generated-files",
+)
 
-minio_config = {
-        "endpoint": "play.min.io",      # MinIO 服务地址 (不带 http/https)
-        "access_key": "minioadmin",     # 账号
-        "secret_key": "minioadmin",     # 密码
-        "bucket_name": "test-bucket",   # 你的存储桶名称
-        "secure": True                  # 如果是 https 则为 True，http 为 False
-    }
+async def upload_local_file(file_path: str, user_id: str, chat_id: str):
+    # 1. 定义本地文件路径
+    local_file_path = file_path
+    
+    # 2. 定义上传到 MinIO 后的对象名称 (Key)
+    object_name = f"reports/{user_id}/{chat_id}/{os.path.basename(local_file_path)}"
 
+    try:
+        # 3. 调用 put_file 方法
+        # 该方法会自动检测 MIME 类型并上传
+        print(f"正在上传 {local_file_path} ...")
+        
+        # 返回结果格式通常是: s3://bucket_name/object_name
+        s3_uri = s3_store.put_file(object_name, local_file_path)
+        print(f"上传成功！S3 URI: {s3_uri}")
+
+        # 4. (可选) 如果你需要立即获取下载链接
+        download_url = s3_store.get_presigned_url(object_name, expiry=36000)
+        print(f"下载链接 (10小时有效): {download_url}")
+        return download_url
+    except Exception as e:
+        print(f"上传发生错误: {e}")
 
 async def node_audit(state: ReportState, config: RunnableConfig) -> dict:
     """
@@ -26,7 +47,6 @@ async def node_audit(state: ReportState, config: RunnableConfig) -> dict:
     print("\n[Agent 5: Auditor] 开始质检...")
     
     draft_path = state.get("report_draft_path")
-    file_name = draft_path and os.path.basename(draft_path)
     key_info = state.get("key_info", {})
     
     # 如果没有生成路径，直接报错
@@ -39,12 +59,14 @@ async def node_audit(state: ReportState, config: RunnableConfig) -> dict:
     integrity_res = tools.integrity_check(draft_path)
     consistency_res = tools.consistency_check(draft_path, key_info)
     
-    # --- 构造最终消息 ---
-    # 提取文件名用于显示
-    file_name = os.path.basename(draft_path)
-    # 假设 web 路径映射 (需与 renderer 保持一致或从 state 获取)
-    API_BASE_URL = os.getenv("PROXY_BASE_URL", "http://localhost:8080")
-    web_url = f"{API_BASE_URL}/static/{file_name}"
+    chat_id = config.get("configurable", {}).get("thread_id")
+    user_id = config.get("configurable", {}).get("user_id")
+    web_url = await upload_local_file(draft_path, user_id, chat_id)
+    try:
+        if os.path.exists(draft_path):
+            os.remove(draft_path)
+    except Exception as e:
+        print(f"⚠️ 删除临时文件失败: {e}")
 
     msg_lines = []
     audit_passed = integrity_res["passed"] and consistency_res["passed"]

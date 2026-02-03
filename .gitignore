@@ -192,8 +192,8 @@ sessions_data/
 *.db.lock
 
 apps/backend/src/crypto_agent_backend/me.py
-static/report_agent_static/
 packages/domain/report/src/crypto_agent_domain/report/workflows/report_generation/writer/output/
+packages/domain/report/src/crypto_agent_domain/report/workflows/report_generation/renderer/generated_report/
 apps/backend/src/crypto_agent_backend/server_wm_s.py
 static/report_agent_static/
 packages/domain/report/src/crypto_agent_domain/image/nodes/sessions_data/
