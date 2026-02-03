@@ -4,22 +4,24 @@ import time
 import asyncio
 import re
 import requests
-from typing import List, Dict, Any, TypedDict, Annotated
+import hashlib
+import base64
+import io
+from typing import List, Dict, Any, Tuple
+from PIL import Image
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
+from types import SimpleNamespace
+from langchain_core.callbacks.manager import adispatch_custom_event
 
 # 引入本地模块
 from ..core.processor import call_qwen_vl
-# ⚠️ 必须确保 extractor.py 里有 extract_images_from_stream
 from ..utils.extractor import extract_all_images_from_message, extract_images_from_stream
-# 引入配置
 from ..core.config import OPENWEBUI_BASE_URL, OPENWEBUI_API_KEY
 
 # ================= 配置区域 =================
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STORAGE_DIR = os.path.join(BASE_DIR, "sessions_data")
-# (已删除 DOWNLOAD_DIR)
-
 os.makedirs(STORAGE_DIR, exist_ok=True)
 MAX_FILE_AGE_SECONDS = 24 * 60 * 60
 
@@ -30,7 +32,7 @@ CANDIDATE_UPLOAD_DIRS = [
     "/app/backend/data/uploads",
 ]
 
-# 变量名与其对应的中文名称映射 (保持不变)
+# 变量名与其对应的中文名称映射
 READABLE_NAMES = {
     "var_B_1_table_1": "📑 表B-1 委托证明文件 (含金额/时间)",
     "var_B_2_1": "🏨 表B-2 旅住宿票证 (仅图片)",
@@ -57,7 +59,7 @@ READABLE_NAMES = {
 }
 
 
-# ================= 结构初始化逻辑 (保持不变) =================
+# ================= 结构初始化逻辑 =================
 def get_default_b_structure(var_name: str) -> Dict[str, Any]:
     if var_name == "var_B_1_table_1":
         return {"text": {"type": "", "date": "", "firm": "", "money": "", "unit_price": ""}, "images": []}
@@ -90,8 +92,15 @@ def init_complex_vars(data: dict):
             elif isinstance(default, list) and not isinstance(data[var], list):
                 data[var] = default
 
+    # 初始化元数据
+    if "_meta" not in data:
+        data["_meta"] = {
+            "processed_file_ids": [],
+            "visual_hashes": []
+        }
 
-# ================= 辅助函数：Session (保持不变) =================
+
+# ================= 辅助函数 =================
 def get_session_file_path(thread_id: str) -> str:
     safe_id = re.sub(r'[^a-zA-Z0-9_\-]', '_', thread_id) or "default_user"
     return os.path.join(STORAGE_DIR, f"{safe_id}.json")
@@ -117,8 +126,55 @@ def save_session_data(file_path: str, data: dict):
         print(f"❌ 写入 Session 失败: {e}")
 
 
-# ================= 核心修改：内存读取替代文件下载 =================
+def get_visual_fingerprint(base64_str: str) -> str:
+    """生成图片视觉指纹"""
+    try:
+        # 提取base64数据部分
+        if "," in base64_str[:50]:
+            base64_data = base64_str.split(",", 1)[1]
+        else:
+            base64_data = base64_str
 
+        img_data = base64.b64decode(base64_data)
+        image = Image.open(io.BytesIO(img_data)).convert("RGB")
+
+        # 缩小图像并计算感知哈希
+        image = image.resize((16, 16), Image.Resampling.LANCZOS).convert("L")
+        pixels = list(image.getdata())
+        avg = sum(pixels) / len(pixels)
+        bits = "".join(["1" if p > avg else "0" for p in pixels])
+        return hex(int(bits, 2))[2:]
+    except:
+        # 回退到MD5
+        return hashlib.md5(base64_str.encode()).hexdigest()
+
+
+def build_memory_index(storage: dict) -> Dict[str, Dict]:
+    """建立图片指纹索引"""
+    index = {}
+    for var_name, content in storage.items():
+        if var_name == "_meta": continue
+
+        items = []
+        if isinstance(content, dict) and "images" in content:
+            items = content["images"]
+        elif isinstance(content, list):
+            items = content
+
+        for item in items:
+            if "img1" in item:
+                # 处理人员资质的嵌套结构
+                for k in ["img1", "img2", "img3"]:
+                    if k in item and "img" in item[k]:
+                        h = get_visual_fingerprint(item[k]["img"])
+                        index[h] = {"txt": item[k].get("txt", ""), "cat": var_name}
+            elif "img" in item:
+                h = get_visual_fingerprint(item["img"])
+                index[h] = {"txt": item.get("txt", ""), "cat": var_name}
+    return index
+
+
+# ================= 核心修改：内存读取替代文件下载 =================
 def get_file_bytes(file_info: dict) -> bytes:
     """获取文件内容的二进制流 (Bytes)，不保存到硬盘。"""
     file_id = file_info.get("id", "")
@@ -179,16 +235,55 @@ async def vision_node(state, config: RunnableConfig):
     current_storage = load_session_data(session_file)
     init_complex_vars(current_storage)
 
-    all_images = []
+    # 建立历史索引
+    history_index = build_memory_index(current_storage)
+    processed_files = set(current_storage["_meta"]["processed_file_ids"])
+    existing_hashes = set(current_storage["_meta"]["visual_hashes"])
 
-    # 1. 聊天图片提取
+    # 存储不同来源的图片：Tuple[base64, source_type]
+    # source_type: "chat" (直接上传) 或 "doc" (文档内提取)
+    images_with_source: List[Tuple[str, str]] = []
+    cached_display_items: List[Dict] = []
+    new_hashes_to_save = set()
+
+    def process_image_entry(img_b64: str, source: str):
+        """处理单张图片，包括去重和缓存检查"""
+        v_hash = get_visual_fingerprint(img_b64)
+        if v_hash in new_hashes_to_save:
+            return
+
+        if v_hash in existing_hashes:
+            # 已存在图片，使用缓存
+            history = history_index.get(v_hash)
+            if history and history.get("txt"):
+                cached_display_items.append({
+                    "type": "cached",
+                    "img": img_b64,
+                    "txt": history["txt"],
+                    "cat": history["cat"],
+                    "source": source
+                })
+                new_hashes_to_save.add(v_hash)
+            else:
+                # 有指纹但无描述，重新分析
+                print(f"⚠️ 图片虽已存在但无描述，重新分析")
+                images_with_source.append((img_b64, source))
+                new_hashes_to_save.add(v_hash)
+        else:
+            # 新图片
+            images_with_source.append((img_b64, source))
+            new_hashes_to_save.add(v_hash)
+
+    # 1. 聊天图片提取 (标记为 "chat")
     if state.get("messages"):
-        chat_imgs = extract_all_images_from_message(state["messages"][-1].content)
+        last_msg = state["messages"][-1]
+        chat_imgs = extract_all_images_from_message(last_msg.content)
         if chat_imgs:
             print(f"💬 收到聊天图片: {len(chat_imgs)} 张")
-            all_images.extend(chat_imgs)
+            for img in chat_imgs:
+                process_image_entry(img, "chat")
 
-    # 2. 文档文件处理 (修改为内存流处理)
+    # 2. 文档文件处理 (标记为 "doc")
     items_to_process = []
 
     processed = state.get("file_content", [])
@@ -202,16 +297,23 @@ async def vision_node(state, config: RunnableConfig):
         raw_list = [raw_list] if raw_list else []
 
     processed_ids = {i.get("id") for i in items_to_process if i.get("id")}
+    new_file_ids = []
+
     for item in raw_list:
-        if isinstance(item, dict) and item.get("id") not in processed_ids:
+        if isinstance(item, dict):
+            file_id = item.get("id")
+            if file_id and file_id in processed_files:
+                continue
             items_to_process.append(item)
+            if file_id:
+                new_file_ids.append(file_id)
 
     if items_to_process:
         print(f"📂 待处理文件: {len(items_to_process)} 个")
         for file_info in items_to_process:
             filename = file_info.get("filename", "unknown")
 
-            # ---> 获取内存流 <---
+            # 获取内存流
             file_bytes = get_file_bytes(file_info)
 
             if file_bytes:
@@ -219,40 +321,46 @@ async def vision_node(state, config: RunnableConfig):
                 doc_imgs = extract_images_from_stream(file_bytes, filename)
                 if doc_imgs:
                     print(f"   └── 提取到 {len(doc_imgs)} 张图片")
-                    all_images.extend(doc_imgs)
+                    for img in doc_imgs:
+                        process_image_entry(img, "doc")
                 else:
                     print(f"   └── 无图片")
             else:
                 print(f"⚠️ 无法读取文件内容: {filename}")
 
-    # 【重要修复】如果没找到图片，也必须返回消息，否则前端不显示
-    if not all_images:
+    # 如果没有新图片需要分析且没有缓存图片
+    if not images_with_source and not cached_display_items:
+        if new_file_ids:
+            current_storage["_meta"]["processed_file_ids"].extend(new_file_ids)
+            save_session_data(session_file, current_storage)
         print("📭 本次交互无新图片，保持当前状态")
-        return {
-            "messages": [AIMessage(content="⚠️ 未检测到有效图片。")],
-            "report_images": current_storage
-        }
+        return {"report_images": current_storage}
 
-    # 3. AI 分析
-    print(f"📸 开始调用大模型分析 {len(all_images)} 张图片...")
-    tasks = [asyncio.to_thread(call_qwen_vl, img) for img in all_images]
-    results = await asyncio.gather(*tasks)
+    # 3. AI 分析新图片
+    ai_results = []
+    if images_with_source:
+        images_only = [item[0] for item in images_with_source]  # 剥离source
+        print(f"📸 开始调用大模型分析 {len(images_only)} 张新图片...")
+        tasks = [asyncio.to_thread(call_qwen_vl, img) for img in images_only]
+        ai_results = await asyncio.gather(*tasks)
 
     # 4. 处理与存储
-    new_added = 0
     output_details = []
 
-    for i, (img_b64, res) in enumerate(zip(all_images, results)):
+    # A. 处理AI分析的新图片
+    for i, (img_b64, res) in enumerate(zip([item[0] for item in images_with_source], ai_results)):
+        source = images_with_source[i][1]  # 取回source
+
         if "error" in res:
             err_msg = res['error']
-            output_details.append(f"❌ 图片 {i + 1}: 分析失败 ({err_msg})")
+            print(f"❌ 图片分析失败: {err_msg}")
             continue
 
         target_var = res.get('target_variable', 'var_attachments_images')
         description = res.get('description', '无描述')
         structured_data = res.get('structured_data', {})
 
-        # 逻辑分支 A: 复杂表格
+        # 存储到session
         if target_var in ["var_B_1_table_1", "var_B_2_table_2", "var_B_3_table_3", "var_B_3_table_4",
                           "var_B_5_table_1"]:
             current_storage[target_var]["images"].append({"img": img_b64, "txt": description})
@@ -260,14 +368,10 @@ async def vision_node(state, config: RunnableConfig):
                 valid_keys = current_storage[target_var]["text"].keys()
                 clean_data = {k: v for k, v in structured_data.items() if k in valid_keys and v and v != "/"}
                 current_storage[target_var]["text"].update(clean_data)
-            output_details.append(f"🖼️ [复杂表格] -> `{READABLE_NAMES.get(target_var)}`\n描述：{description}")
 
-        # 逻辑分支 B: 仅图片容器
         elif target_var in ["var_B_2_1", "var_B_3_table_1", "var_B_3_table_2"]:
             current_storage[target_var]["images"].append({"img": img_b64, "txt": description})
-            output_details.append(f"🖼️ [文档图片] -> `{READABLE_NAMES.get(target_var)}`\n描述：{description}")
 
-        # 逻辑分支 C: 人员资质
         elif target_var == "var_B_4_1_images":
             target_list = current_storage[target_var]
             image_obj = {"img": img_b64, "txt": description}
@@ -275,41 +379,81 @@ async def vision_node(state, config: RunnableConfig):
             if target_list:
                 last_item = target_list[-1]
                 if "img1" not in last_item:
-                    last_item["img1"] = image_obj;
+                    last_item["img1"] = image_obj
                     placed = True
                 elif "img2" not in last_item:
-                    last_item["img2"] = image_obj;
+                    last_item["img2"] = image_obj
                     placed = True
                 elif "img3" not in last_item:
-                    last_item["img3"] = image_obj;
+                    last_item["img3"] = image_obj
                     placed = True
             if not placed:
                 target_list.append({"img1": image_obj})
-            output_details.append(f"🖼️ [人员资质] -> 填入表格\n描述：{description}")
 
-        # 逻辑分支 D: 常规
         else:
-            if target_var not in current_storage: current_storage[target_var] = []
-            if isinstance(current_storage[target_var], dict): current_storage[target_var] = []
+            if target_var not in current_storage:
+                current_storage[target_var] = []
+            if isinstance(current_storage[target_var], dict):
+                current_storage[target_var] = []
             current_storage[target_var].append({"img": img_b64, "txt": description})
-            output_details.append(
-                f"🖼️ [常规证据] -> `{READABLE_NAMES.get(target_var, target_var)}`\n描述：{description}")
 
-        new_added += 1
+        # 添加到输出列表
+        output_details.append({
+            "type": "new",
+            "cat": READABLE_NAMES.get(target_var, target_var),
+            "txt": description,
+            "struct": structured_data,
+            "source": source
+        })
 
+    # B. 处理缓存图片
+    for item in cached_display_items:
+        output_details.append({
+            "type": "cached",
+            "cat": READABLE_NAMES.get(item["cat"], item["cat"]),
+            "txt": item["txt"],
+            "struct": None,
+            "source": item["source"]
+        })
+
+    # 保存session
+    if new_file_ids:
+        current_storage["_meta"]["processed_file_ids"].extend(new_file_ids)
+    current_storage["_meta"]["visual_hashes"].extend(list(new_hashes_to_save))
     save_session_data(session_file, current_storage)
     print(f"💾 Session 已更新: {session_file}")
 
-    # ================= 关键修复：构造回复 =================
-    if new_added > 0:
-        header = f"✅ 已成功解析 {new_added} 张图片，归档详情如下：\n\n"
-        body = "\n".join(output_details)
-        response_text = header + body
-    else:
-        response_text = "⚠️ 未识别到有效内容，请检查图片质量。"
+    # 关键修复：过滤输出消息
+    # 规则：只保留 source == "chat" 的条目（直接上传的图片）
+    visible_outputs = [d for d in output_details if d["source"] == "chat"]
 
-    # 【修复】必须返回 messages 字段，无论是否是文档任务！
+    if not visible_outputs:
+        # 如果只有文档图片（doc），或者没有有效图片 -> 静默处理
+        print("🔕 文档解析模式：静默更新状态")
+        return {"report_images": current_storage}
+
+    # 生成用户回复（仅针对直接上传的图片）
+    msg_lines = [f"✅ **已分析图片内容:**"]
+
+    for i, detail in enumerate(visible_outputs):
+        icon = "🆕" if detail["type"] == "new" else "🔄"
+        msg_lines.append(f"### {icon} 图片 {i + 1}: {detail['cat']}")
+        msg_lines.append(f"> **内容分析**: {detail['txt']}")
+        if detail.get("struct"):
+            msg_lines.append(f"> **提取数据**: {json.dumps(detail['struct'], ensure_ascii=False)}")
+        msg_lines.append("")
+
+    msg = "\n".join(msg_lines)
+
+    # 使用事件分发返回消息
+    await adispatch_custom_event(
+        "content::custom",
+        {
+            "chunk": SimpleNamespace(content=msg)
+        },
+        config=config
+    )
+
     return {
-        "messages": [AIMessage(content=response_text)],
         "report_images": current_storage
     }
