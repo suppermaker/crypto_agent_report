@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+exec /opt/fuzz/venv/bin/python /opt/fuzz/app/auto_fuzz_test.py

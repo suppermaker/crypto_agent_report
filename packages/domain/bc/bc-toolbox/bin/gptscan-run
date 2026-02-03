@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SRC_DIR="${1:-/app/examples/first_deposit}"
+OUT_FILE="${2:-/tmp/out.json}"
+
+API_KEY="${OPENAI_API_KEY:-${QWEN_API_KEY:-}}"
+if [[ -z "${API_KEY}" ]]; then
+  echo "OPENAI_API_KEY is required (or set QWEN_API_KEY as fallback)" >&2
+  exit 2
+fi
+
+echo "[INFO] OPENAI_API_BASE=${OPENAI_API_BASE:-}"
+echo "[INFO] QWEN_MODEL=${QWEN_MODEL:-qwen-plus}"
+echo "[INFO] Source=${SRC_DIR}"
+echo "[INFO] Output=${OUT_FILE}"
+
+cd /app/src
+exec python3 main.py -s "${SRC_DIR}" -o "${OUT_FILE}" -k "${API_KEY}"

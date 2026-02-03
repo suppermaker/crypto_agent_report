@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROJECT_DIR="${1:-$PWD}"
+cd "${PROJECT_DIR}"
+exec npx hardhat test

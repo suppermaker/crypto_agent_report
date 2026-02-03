@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+subcommand="${1:-}"
+if [[ -n "${subcommand}" ]]; then
+  shift
+fi
+
+case "${subcommand}" in
+  gptscan)
+    exec /usr/local/bin/gptscan-run "$@"
+    ;;
+  fuzz)
+    exec /usr/local/bin/fuzz-run "$@"
+    ;;
+  hardhat)
+    exec /usr/local/bin/hardhat-test "$@"
+    ;;
+  ""|-h|--help|help)
+    cat <<'EOF'
+bc-toolbox - toolbox entrypoint
+
+Usage:
+  bc-toolbox gptscan [SRC_DIR] [OUT_FILE]
+  bc-toolbox fuzz    < Solidity code on stdin >
+  bc-toolbox hardhat [PROJECT_DIR]
+EOF
+    ;;
+  *)
+    echo "Unknown subcommand: ${subcommand}" >&2
+    exit 2
+    ;;
+esac

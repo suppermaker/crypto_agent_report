@@ -13,10 +13,9 @@ from langgraph.config import get_config
 from langgraph.graph import StateGraph, add_messages
 from langgraph.prebuilt import ToolRuntime
 
-from crypto_agent_core.runtime.context import global_checkpointer
-from crypto_agent_core.runtime.nodes import human_in_the_loop_node
 from crypto_agent_core.runtime.orchestrator.orchestrator import build_orchestrator
 from crypto_agent_core.runtime.registry.registry import agent_registry
+from crypto_agent_core.tools.nodes import human_in_the_loop_node
 from crypto_agent_infra.sandbox.DaytonaBackend import DaytonaBackend
 
 

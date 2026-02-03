@@ -28,6 +28,8 @@ dev = [
     "deptry>=0.24.0",
     "langgraph-cli[inmem]>=0.4.12",
     "pytest>=9.0.2",
+    "questionary>=2.1.1",
+    "rich>=14.3.2",
 ]
 
 

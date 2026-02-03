@@ -5,8 +5,8 @@ from langgraph.errors import GraphInterrupt
 from langgraph.types import Command
 
 from crypto_agent_core import agent
-from crypto_agent_core.runtime.nodes import user_friendly_output_node
 from crypto_agent_core.runtime.registry.registry import agent_registry
+from crypto_agent_core.tools.nodes import user_friendly_output_node
 
 
 @dataclass
@@ -36,7 +36,9 @@ class AgentChatService:
         """获取或创建 Agent 实例（可加入缓存逻辑）"""
         if model == "玄知大模型":
             return agent.create_main_agent()
-        return agent.create_agent_by_name(model)
+        elif model in agent_registry.keys():
+            return agent.create_agent_by_name(model)
+        return agent.create_default_agent()
 
     async def stream_chat(
         self, messages: List[Dict], model: str, chat_id: str, user_id: str
@@ -59,7 +61,11 @@ class AgentChatService:
 
         async for event in agent_instance.astream_events(
             input=agent_input,
+<<<<<<< HEAD
             config={"recursion_limit": 50, "configurable": {"thread_id": chat_id, "user_id": user_id}},
+=======
+            config={"recursion_limit": 80, "configurable": {"thread_id": chat_id}},
+>>>>>>> upstream/v3.x
         ):
             run_id = event.get("run_id", "")
 
@@ -111,28 +117,31 @@ class AgentChatService:
                 continue
 
             # 处理工具结束（待办事项特殊逻辑）
-            if event["event"] == "on_tool_end" and event["name"] == "write_todos":
-                todo_list = event["data"].get("output", {}).update.get("todos", [])
+            if event["event"] == "on_tool_end":
+                if event["name"] == "write_todos":
+                    todo_list = event["data"].get("output", {}).update.get("todos", [])
 
-                for i, item in enumerate(todo_list):
-                    status = item.get("status", "pending")
+                    for i, item in enumerate(todo_list):
+                        status = item.get("status", "pending")
 
-                    if status == "completed":
-                        continue
-                    elif status == "in_progress":
-                        if i == 0 and not thinking_flag:
-                            thinking_flag = True
-                            yield StreamEvent(type="thinking_start", run_id=run_id)
+                        if status == "completed":
+                            continue
+                        elif status == "in_progress":
+                            if i == 0 and not thinking_flag:
+                                thinking_flag = True
+                                yield StreamEvent(type="thinking_start", run_id=run_id)
 
-                        content = f"\n### {item.get('content', '')}\n"
-                        yield StreamEvent(type="content", data=content, run_id=run_id)
-                        break  # 只显示第一个进行中的任务
+                            content = f"\n### {item.get('content', '')}\n"
+                            yield StreamEvent(
+                                type="content", data=content, run_id=run_id
+                            )
+                            break  # 只显示第一个进行中的任务
+                        else:
+                            continue
                     else:
-                        continue
-                else:
-                    if thinking_flag:
-                        thinking_flag = False
-                        yield StreamEvent(type="thinking_end", run_id=run_id)
+                        if thinking_flag:
+                            thinking_flag = False
+                            yield StreamEvent(type="thinking_end", run_id=run_id)
 
         yield StreamEvent(type="done", run_id=run_id)
 
