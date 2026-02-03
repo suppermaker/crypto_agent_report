@@ -286,24 +286,36 @@ async def vision_node(state, config: RunnableConfig):
     # 2. 文档文件处理 (标记为 "doc")
     items_to_process = []
 
+    new_file_ids = []
+
+
+    # 1. 处理已解析的文件内容（OpenWebUI 处理后的）
     processed = state.get("file_content", [])
     if isinstance(processed, list):
-        items_to_process.extend([i for i in processed if isinstance(i, dict)])
+        for i in processed:
+            if isinstance(i, dict):
+                items_to_process.append(i)
+                # 🔥 关键修复：收集 ID
+                if i.get("id") and i.get("id") not in processed_files:
+                    new_file_ids.append(i.get("id"))
 
+    # 2. 处理原始文件列表
     raw_list = state.get("file_list", [])
     if isinstance(raw_list, dict) and "files" in raw_list:
         raw_list = raw_list["files"]
     elif not isinstance(raw_list, list):
         raw_list = [raw_list] if raw_list else []
 
+    # 去重：避免重复处理
     processed_ids = {i.get("id") for i in items_to_process if i.get("id")}
-    new_file_ids = []
 
     for item in raw_list:
         if isinstance(item, dict):
             file_id = item.get("id")
             if file_id and file_id in processed_files:
-                continue
+                continue  # 跳过历史已处理的
+            if file_id and file_id in processed_ids:
+                continue  # 跳过已添加的
             items_to_process.append(item)
             if file_id:
                 new_file_ids.append(file_id)

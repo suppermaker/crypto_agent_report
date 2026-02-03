@@ -1,6 +1,6 @@
 import fitz  # PyMuPDF
 import docx
-import openpyxl  # 新增: 用于处理 Excel
+import openpyxl  # 处理 Excel
 import base64
 import os
 import io
