@@ -59,6 +59,9 @@ def build_code_retriever_from_repo(
             "**/tests/**",
             "**/test_*.py",
             "**/*_test.py",
+            "**/*_test.cpp",  # [新增] C++ 测试
+            "**/*_test.cc",  # [新增] C++ 测试
+            "**/test_*.rs",  # [新增] Rust 测试
         ]
         category = (
             "test"
@@ -74,7 +77,12 @@ def build_code_retriever_from_repo(
         }
 
     if include_exts is None:
-        include_exts = [".py", ".js", ".ts", ".tsx", ".sol"]
+        include_exts = [
+            ".py", ".js", ".ts", ".tsx", ".sol",
+            ".cpp", ".cc", ".cxx", ".hpp", ".h", ".c",  # C/C++
+            ".rs" ,# Rust
+            ".ipynb"
+        ]
 
     reader = SimpleDirectoryReader(
         input_dir=repo_path,
