@@ -5,7 +5,7 @@ import random
 from typing import Dict, List
 
 
-def generate_unique_data_path(thread_id: str) -> str:
+def generate_unique_data_path(thread_id: str,force_clear: bool = False) -> str:
     """生成唯一路径并预创建文件"""
 
     # 1. 获取当前脚本所在目录 (writer 目录)
@@ -20,7 +20,7 @@ def generate_unique_data_path(thread_id: str) -> str:
     path = os.path.join(base_dir, filename)
     
     # 5. 如果文件不存在，初始化为空 JSON
-    if not os.path.exists(path):
+    if not os.path.exists(path) or force_clear:
         with open(path, 'w', encoding='utf-8') as f:
             json.dump({}, f)
             
