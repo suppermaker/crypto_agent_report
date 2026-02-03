@@ -40,12 +40,15 @@ async def node_init_writer(state: ReportState, config: RunnableConfig) -> dict:
     print(f"\n[Agent 3: Writer] 初始化...")
 
     # 1. 路径初始化 (如果已有路径则复用)
-    data_path = state.get("generated_data_path")
-    if not data_path:
-        data_path = writer_tools.generate_unique_data_path(thread_id)
+    # data_path = state.get("generated_data_path")
+    # if not data_path:
+    #     data_path = writer_tools.generate_unique_data_path(thread_id)
+    data_path = writer_tools.generate_unique_data_path(thread_id, force_clear=True)
+
     
     # 初始化索引，如果不存在则设为0 (支持断点续传)
-    current_idx = state.get("writer_chapter_index", 0)
+    # current_idx = state.get("writer_chapter_index", 0)
+    current_idx = 0
 
     await adispatch_custom_event(
         "update", # 事件名称
