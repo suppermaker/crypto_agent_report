@@ -188,6 +188,5 @@ unsloth_compiled_cache/
 wandb/
 
 
-*.db.lock
 
 apps/backend/src/crypto_agent_backend/me.py
