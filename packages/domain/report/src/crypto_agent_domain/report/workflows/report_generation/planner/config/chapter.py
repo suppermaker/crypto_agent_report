@@ -89,7 +89,7 @@ REPORT_STRUCTURE = [
     {"id": "section_3_3_2_1", "title": "3.3.2 测评对象确定结果"},
 	
     # # 系统信息表
-	# {"id": "system_info_table", "title": "系统信息表"},
+	{"id": "system_info_table", "title": "系统信息表"},
 
     # # ==========================================================
     # # Phase 7: 前置摘要
