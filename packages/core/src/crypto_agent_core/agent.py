@@ -7,7 +7,7 @@ from typing import Annotated, Optional
 
 from crypto_agent_core.runtime.context import global_checkpointer
 from crypto_agent_core.runtime.orchestrator.orchestrator import build_orchestrator
-from crypto_agent_core.runtime.registry.registry import agent_registry
+from crypto_agent_core.runtime.registry.registry import get_agent_registry
 from crypto_agent_core.tools.nodes import human_in_the_loop_node
 from crypto_agent_infra.llm.completion.qwen import qwen3_max
 from crypto_agent_infra.sandbox.DaytonaBackend import init_sandbox_backend
@@ -27,6 +27,7 @@ def create_main_agent():
         ),
     )
     builder.add_node("HITL", human_in_the_loop_node)
+    agent_registry = get_agent_registry()
 
     for name, domain_agent in agent_registry.items():
         domain_agent_instance = domain_agent(
@@ -43,6 +44,7 @@ def create_main_agent():
 
 
 def create_agent_by_name(agent_name: str):
+    agent_registry = get_agent_registry()
     domain_agent = agent_registry[agent_name]
     domain_agent_instance = domain_agent(
         checkpointer=global_checkpointer, backend=init_sandbox_backend

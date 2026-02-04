@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 
 from crypto_agent_backend.api.endpoints import router
+from crypto_agent_core.runtime.registry.registry import get_agent_registry
 
 load_dotenv()
 log_level = os.getenv("LOG_LEVEL", "INFO").upper()
@@ -13,6 +14,8 @@ logging.basicConfig(level=log_level)
 
 app = FastAPI(title="玄知 Agent API", version="3.0")
 app.include_router(router)
+
+get_agent_registry()  # Preload the agent registry
 
 
 def main():
