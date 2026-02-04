@@ -46,7 +46,7 @@ def _convert_base64_to_image(doc, item_dict, key_name):
     base64_val = item_dict.get(key_name)
     
     WIDTH_MM = 150   # A4纸除去页边距后的最大宽度 (约 160mm)
-    HEIGHT_MM = 170  # 限制最大高度，防止竖图占满一页 (约半页高)
+    HEIGHT_MM = 110  # 限制最大高度，防止竖图占满一页 (约半页高)
 
     # 校验是否为有效的非空字符串
     if isinstance(base64_val, str) and base64_val.strip():
@@ -66,6 +66,7 @@ def _convert_base64_to_image(doc, item_dict, key_name):
             img_pil = Image.open(image_stream)
             orig_w, orig_h = img_pil.size
             aspect_ratio = orig_w / orig_h # 计算宽高比
+            print(f"DEBUG: 图片原始尺寸: {orig_w}x{orig_h}, 宽高比: {aspect_ratio:.2f}")
             final_width = None
             final_height = None
 
