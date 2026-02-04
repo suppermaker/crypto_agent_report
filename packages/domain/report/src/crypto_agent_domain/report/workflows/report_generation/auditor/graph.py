@@ -63,11 +63,13 @@ def cleanup_old_files(directory_path: str):
             
             # 计算时间差（单位：秒）
             age_in_seconds = current_time - creation_time
-            
-            if age_in_seconds > SECONDS_THRESHOLD:
-                # 执行删除
-                file_path.unlink()
-                print(f"已删除过期文件: {file_path.name}")
+            try:
+                if age_in_seconds > SECONDS_THRESHOLD:
+                    # 执行删除
+                    file_path.unlink()
+                    print(f"已删除过期文件: {file_path.name}")
+            except Exception as e:
+                print(f"删除文件 {file_path.name} 失败: {e}")
     return
 
 async def node_audit(state: ReportState, config: RunnableConfig) -> dict:
@@ -99,7 +101,7 @@ async def node_audit(state: ReportState, config: RunnableConfig) -> dict:
         print(f"⚠️ 删除临时文件失败: {e}")
 
     ##删除过期的文件
-    middle_file_fir = ["../writer/output/","../../image/nodes/sessions_data/"]
+    middle_file_fir = ["../writer/output/","../../image/nodes/sessions_data/", "../preprocessor/data/"]
     for fir in middle_file_fir:
         cleanup_old_files(fir)
 
