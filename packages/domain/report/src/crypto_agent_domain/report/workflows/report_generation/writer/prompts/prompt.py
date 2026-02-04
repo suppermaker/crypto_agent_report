@@ -2563,7 +2563,7 @@ prompt_system_info_table = """你是一个专业的商用密码应用安全性�
           "system_name": ""
         }
       },
-      "cloud_platfrom": {
+      "cloud_platform": {
         "v1": false,
         "name": "",
         "v2": false,
@@ -2708,7 +2708,7 @@ prompt_system_info_table = """你是一个专业的商用密码应用安全性�
           "system_name": "德州智慧公安统一认证平台"
         }
       },
-      "cloud_platfrom": {
+      "cloud_platform": {
         "v1": false,
         "name": "",
         "v2": false,
@@ -2853,7 +2853,7 @@ prompt_system_info_table = """你是一个专业的商用密码应用安全性�
           "system_name": ""
         }
       },
-      "cloud_platfrom": {
+      "cloud_platform": {
         "v1": true,
         "name": "济南政务云平台（信创）",
         "v2": true,
