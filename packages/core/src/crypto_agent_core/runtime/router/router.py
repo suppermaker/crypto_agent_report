@@ -6,12 +6,15 @@ from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 from langgraph.types import Command
 
-from crypto_agent_core.runtime.registry.registry import agent_description_mapping
+from crypto_agent_core.runtime.registry.registry import get_agent_registry
 from crypto_agent_infra.llm.completion.qwen import qwen3_max
 
 
 @dynamic_prompt
 def get_targets_prompts(request: ModelRequest) -> str:
+    agent_description_mapping = {
+        name: agent.description for name, agent in get_agent_registry().items()
+    }
     return f"""你需要在候选领域智能体中挑选最贴切的一个目标，以处理系统的当前需求。
 
 工作目标：

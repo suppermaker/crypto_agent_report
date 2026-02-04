@@ -5,7 +5,7 @@ from langgraph.errors import GraphInterrupt
 from langgraph.types import Command
 
 from crypto_agent_core import agent
-from crypto_agent_core.runtime.registry.registry import agent_registry
+from crypto_agent_core.runtime.registry.registry import get_agent_registry
 from crypto_agent_core.tools.nodes import user_friendly_output_node
 
 
@@ -33,6 +33,7 @@ class AgentChatService:
         ]
 
     def _get_or_create_agent(self, model: str, chat_id: str):
+        agent_registry = get_agent_registry()
         """获取或创建 Agent 实例（可加入缓存逻辑）"""
         if model == "玄知大模型":
             return agent.create_main_agent()
@@ -143,6 +144,7 @@ class AgentChatService:
 
     def get_available_models(self) -> List[Dict[str, str]]:
         """返回可用模型列表"""
+        agent_registry = get_agent_registry()
         models = [{"id": "玄知大模型", "description": "主模型"}]
 
         # 从 registry 获取其他模型

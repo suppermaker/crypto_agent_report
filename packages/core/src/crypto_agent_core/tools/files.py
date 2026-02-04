@@ -1,4 +1,5 @@
 import os
+from functools import cache
 from io import BytesIO
 from typing import Callable, List, Union
 
@@ -10,12 +11,20 @@ from pydantic import BaseModel
 
 from crypto_agent_infra.storage.oss.minio_store import MinioStore
 
-s3_store = MinioStore(
-    os.environ.get("S3_ENDPOINT"),
-    os.environ.get("S3_ACCESS_KEY"),
-    os.environ.get("S3_SECRET_KEY"),
-    "generated-files",
-)
+
+@cache
+def get_s3_store() -> MinioStore:
+    required_env_vars = ["S3_ENDPOINT", "S3_ACCESS_KEY", "S3_SECRET_KEY"]
+    missing_vars = [var for var in required_env_vars if not os.environ.get(var)]
+    if missing_vars:
+        raise EnvironmentError(f"Missing required S3 environment variables: {', '.join(missing_vars)}")
+    
+    return MinioStore(
+        os.environ["S3_ENDPOINT"],
+        os.environ["S3_ACCESS_KEY"],
+        os.environ["S3_SECRET_KEY"],
+        "generated-files",
+    )
 
 class CustomEvent(BaseModel):
     content: str
@@ -42,6 +51,7 @@ def return_sandbox_file(sandbox_backend: BaseSandbox | Callable[..., BaseSandbox
         Returns:
             将下载链接直接发送给用户，前端会渲染显示在对话下方。
         """
+        s3_store = get_s3_store()
         try:
             backend = (
                 sandbox_backend() if callable(sandbox_backend) else sandbox_backend
@@ -80,6 +90,7 @@ def return_file(
     Returns:
         str: 操作结果信息
     """
+    s3_store = get_s3_store()
     try:
         if not isinstance(file, list):
             files = [file]

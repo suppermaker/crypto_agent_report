@@ -1,14 +1,19 @@
+import logging
 import os
 from collections import UserDict
+from functools import cache
 from importlib.metadata import entry_points
 
-agent_description_mapping: dict[str, str] = {}
+logger = logging.getLogger(__name__)
 
-blacklisted_agents = set(filter(None, map(str.strip, os.getenv("BLACKLISTED_AGENTS", "").split(","))))
 
 class AgentRegistry(UserDict):
     def __init__(self, group: str):
         super().__init__()
+        blacklisted_agents = set(
+            filter(None, map(str.strip, os.getenv("BLACKLISTED_AGENTS", "").split(",")))
+        )
+        logger.info(f"Blacklisted Agents: {blacklisted_agents}")
         eps = entry_points().select(group=group)
         for ep in eps:
             if ep.name in blacklisted_agents:
@@ -17,11 +22,8 @@ class AgentRegistry(UserDict):
             self.data[plugin_class.name] = plugin_class
 
 
-agent_registry = AgentRegistry("crypto_agent.domain")
-
-print("Registered Agents:", agent_registry)
-
-for name, domain_agent in agent_registry.items():
-    agent_description_mapping[name] = domain_agent.description
-
-print("Agent Descriptions:", agent_description_mapping)
+@cache
+def get_agent_registry() -> AgentRegistry:
+    registry = AgentRegistry("crypto_agent.domain")
+    logger.info(f"Registered Agents: {list(registry.keys())}")
+    return registry
