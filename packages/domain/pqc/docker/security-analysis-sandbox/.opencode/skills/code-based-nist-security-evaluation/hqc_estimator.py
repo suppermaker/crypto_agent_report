@@ -20,19 +20,23 @@ except (ImportError, AttributeError, RuntimeError):
     HAS_PANDAS = False
 
 def setup_path():
+    # If running from project root, cryptographic_estimators should be importable
+    # if it is in the current directory.
     current_dir = os.path.dirname(os.path.abspath(__file__))
-    project_root = os.path.abspath(os.path.join(current_dir, "../../.."))
-    venv_site_packages = os.path.join(project_root, ".venv", "lib", "python3.10", "site-packages")
-    if os.path.exists(venv_site_packages):
-        sys.path.insert(0, venv_site_packages)
+    sys.path.insert(0, current_dir)
 
 setup_path()
 
 try:
     from cryptographic_estimators.SDEstimator import SDEstimator
 except ImportError:
-    print("[!] Error: Cannot import 'cryptographic_estimators'. Please check path.")
-    sys.exit(1)
+    # Fallback: try to add the current directory explicitly if not already added
+    sys.path.append(os.getcwd())
+    try:
+        from cryptographic_estimators.SDEstimator import SDEstimator
+    except ImportError:
+        print("[!] Error: Cannot import 'cryptographic_estimators'. Please check path.")
+        sys.exit(1)
 
 # ==============================================================================
 # 2. HQC 参数
@@ -157,6 +161,24 @@ def main():
         n_param = p['n']
         
         for mode in [2, 3]:
+            # HQC parameters reduction to SD:
+            # Mode 2 (PKE): n = 2*n_param, k = n_param, w = 2*omega
+            # Mode 3 (KEM): n = 3*n_param, k = n_param, w = 3*omega_r
+            # Note: HQC spec usually defines n1=n2=n. 
+            # Reference: https://pqc-hqc.org/doc/hqc-specification_2022-10-25.pdf
+            # Public key h = (h1, h2) where h1, h2 are in R.
+            # Ciphertext c = (u, v) where u = r1 + h1*e, v = m + r2 + h2*e.
+            # This can be viewed as decoding problem.
+            
+            # Re-checking the reduction logic in the original script:
+            # if mode == 2: return 2 * n, n, 2 * omega
+            # if mode == 3: return 3 * n, n, 3 * omega_r
+            
+            # This seems to correspond to specific analysis contexts (e.g. key recovery vs message recovery).
+            # Usually HQC security relies on solving (A, sA + e) where A is public, s is secret, e is error.
+            # This is standard Syndrome Decoding.
+            # Code parameters are [2n, n] (Quasi-cyclic).
+            
             N_sd, K_sd, w_sd = qcsd_to_sd(mode, n_param, p['omega'], p['omega_r'])
             doom_correction = 0.5 * math.log2(n_param)
             

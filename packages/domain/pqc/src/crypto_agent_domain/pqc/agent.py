@@ -8,9 +8,11 @@ from langgraph.graph import END, START, StateGraph, add_messages
 from crypto_agent_core.interfaces.agents import DomainAgent
 
 from .router import create_router_node
-from .workflows.default import create_general_pqc_agent
-from .workflows.security_analysis import create_security_analysis_workflow
 from .workflows.deep_report_agent import pqc_deep_report_workflow
+from .workflows.default import create_general_pqc_agent
+from .workflows.pqc_migration import create_pqc_migration_workflow
+from .workflows.security_analysis import create_security_analysis_workflow
+
 
 class AgentState(TypedDict):
     messages: Annotated[List[AnyMessage], add_messages]
@@ -27,15 +29,20 @@ class PQCAgent(DomainAgent):
             checkpointer = MemorySaver()
         security_workflow = create_security_analysis_workflow()
         general_workflow = create_general_pqc_agent()
+        pqc_migration_workflow = create_pqc_migration_workflow()
 
         candidates = [
             {
-                "name": "security_analysis",
-                "description": "后量子密码学安全分析工作流",
-            },
-            {
                 "name": "general_pqc",
                 "description": "General Post-Quantum Cryptography Agent that answers general questions.",
+            },
+            {
+                "name": "security_analysis",
+                "description": "后量子密码学安全分析工作流，如果用户的问题与Kyber/ML-KEM、Falcon、HQC、BIKE、McEliece算法的安全性分析有关，使用该工作流",
+            },
+            {
+                "name": "pqc_migration",
+                "description": "如果用户的间题有关openhitls的代码编写，必须使用该工作流",
             },
             {
                 "name": "deep_report_agent",
@@ -49,6 +56,7 @@ class PQCAgent(DomainAgent):
         workflow.add_node("router", router_node)
         workflow.add_node("security_analysis", security_workflow)
         workflow.add_node("general_pqc", general_workflow)
+        workflow.add_node("pqc_migration", pqc_migration_workflow)
         workflow.add_node("deep_report_agent", pqc_deep_report_workflow)
 
         workflow.add_edge(START, "router")

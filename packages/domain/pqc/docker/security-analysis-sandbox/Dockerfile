@@ -48,4 +48,6 @@ RUN git clone https://github.com/malb/lattice-estimator
 
 COPY --chown=coder:coder . /app/
 
-ENTRYPOINT ["/usr/bin/tini", "--", "opencode", "serve"]
+EXPOSE 4096
+
+ENTRYPOINT ["/usr/bin/tini", "--", "opencode", "serve", "--hostname", "0.0.0.0", "--port", "4096"]
