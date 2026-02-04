@@ -85,8 +85,6 @@ def _convert_base64_to_image(doc, item_dict, key_name):
             print(f"⚠️ 图片转换失败: {e}")
 
 
-
-
 def get_mock_context():
     # 一个 1x1 像素红色点的 PNG Base64 字符串 (非常短，适合测试)
     RED_DOT_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
@@ -94,9 +92,18 @@ def get_mock_context():
     # 一个 1x1 像素蓝色点的 PNG Base64 字符串
     BLUE_DOT_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
     return {
-        "var_0_table_1":{
-            "firm":{
-                "name": "xxx科技有限公司",
+        "var_0_context_1": {
+            "v1": "",
+            "v2": "",
+            "v3": "",
+            "v4": "",
+        },
+        "var_0_context_2": {
+            "v1": "",
+        },
+        "var_0_table_1": {
+            "firm": {
+                "name": "",
                 "address": "",
                 "code": "",
                 "department": "",
@@ -113,6 +120,7 @@ def get_mock_context():
                 "name": "",
                 "key": {
                     "is_assertion_yes": False,
+                    "is_assertion_no": False,
                     "department": "",
                 },
                 "class": {
@@ -120,18 +128,15 @@ def get_mock_context():
                     "is_assertion_no": False,
                     "class_num": "",
                     "class_key": "",
-                    "class_num": "",
-                    "class_key": "", 
                     "number": "",
                     "is_consistent_yes": False,
                     "is_consistent_no": False,
                     "explain": "",
-                    "now_class_num": "三",
+                    "now_class_num": "",
                 },
                 "network": {
                     "is_assertion_done": {
                         "is_assertion": False,
-                        "name": "",
                         "date": "",
                         "conclusion": "",
                     },
@@ -141,112 +146,9 @@ def get_mock_context():
                     },
                     "is_assertion_dont": {
                         "is_assertion": False
-                    },
-                },
-                "service": {
-                    "scope": {
-                        "v1": "",
-                        "v2": "",
-                        "v2_number": "",
-                        "v3": "",
-                        "v4": "",
-                        "v4_number": "",
-                        "v5": "",
-                        "v5_number": "",
-                        "v6": "",
-                        "v6_number": "",
-                    },
-                    "domain": "",
-                    "people": {
-                        "v1": "",
-                        "v2": "",
-                        "v3": "",
-                        "v4": "",
-                        "other_name": ""
-                    },
-                    "object": {
-                        "v1": "",
-                        "v2": "",
-                        "v3": "",
-                        "v4": "",
-                        "other_name": ""
-                    },
-                    "network": {
-                        "v1": "",
-                        "v2": "",
-                        "v3": "",
-                        "other_name": ""
-                    },
-                    "amount": "",
-                },
-                "work": {
-                    "v1": "",
-                    "v2": "",
-                    "now_situation": "",
-                },
-                "link": {
-                    "v1": "",
-                    "v2": "",
-                    "v3": "",
-                    "v4": "",
-                    "other_name": "",
-                    "system_name": "",
+                    }
                 },
             },
-            "cloud_platform": {
-                "v1": False,
-                "v2": "",
-                "v3": "",
-                "v4": "",
-                "v5": "",
-                "v6": "",
-                "v7": "",
-                "v8": "",
-                "name": "",
-            },
-            "password_use": {
-                "v1": "",
-                "v2": "",
-                "v3": "",
-                "v4": "",
-                "v5": "",
-                "v6": "",
-            },
-            "password_product": {
-                "v1": "",
-                "v2": "",
-                "v3": "",
-                "v4": "",
-                "v5": "",
-                "v6": "",
-                "v7": "",
-                "v8": "",
-            },
-            "password_algorithm": "",
-            "institution": {
-                "name": "",
-                "address": "",
-                "code": "",
-                "name": "",
-                "linkman": {
-                    "name": "",
-                    "post": "",
-                    "department": "",
-                    "fixed_phone": "",
-                    "phone": "",
-                    "email": "",
-                },
-
-            }
-        },
-        "var_0_context_1": {
-            "v1": "",
-            "v2": "",
-            "v3": "",
-            "v4": "",
-        },
-        "var_0_context_2": {
-            "v1": "",
         },
         "var_0_table_2": {
             "system_name": "",
@@ -398,47 +300,47 @@ def get_mock_context():
         },
        "var_2_4_2_table_1": {
             "rooms": [
-                {"idx": 1, "name": "", "v1": "", "v2": "", "v3": "",},
+                {"idx": 1, "name": "", "v1": "", "v2": "", "v3": ""}
             ],
         },
         "var_2_4_3_table_1": {
             "rooms": [
-                {"idx": 1, "name": "", "v1": "", "v2": "", "v3": "", "v4": "", "v5": "",},
+                {"idx": 1, "name": "", "v1": "", "v2": "", "v3": "", "v4": "", "v5": ""}
             ],
         },
         "var_2_4_4_table_1": {
             "rooms": [
-                {"idx": 1, "name": "", "v1": "", "v2": "", "v3": "","v4": "", "v5": "", "v6": "", "v7": "",},
+                {"idx": 1, "name": "", "v1": "", "v2": "", "v3": "", "v4": "", "v5": "", "v6": "", "v7": ""}
             ],
         },
         "var_2_4_5_table_1": {
             "rooms": [
-                {"idx": 1, "name": "", "v1": "", "v2": "", "v3": "","v4": "", "v5": "",}
+                {"idx": 1, "name": "", "v1": "", "v2": "", "v3": "", "v4": "", "v5": ""}
             ],
         },
         "var_2_4_6_table_1": {
             "rooms": [
-                {"idx": 1, "name": "", "v1": "", "v2": "", "v3": "","v4": "", },
+                {"idx": 1, "name": "", "v1": "", "v2": "", "v3": "", "v4": ""}
             ],
         },
         "var_2_4_7_table_1": {
             "rooms": [
-                {"idx": 1, "name": "", "v1": "", "v2": "", "v3": "",},
+                {"idx": 1, "name": "", "v1": "", "v2": "", "v3": ""}
             ],
         },
         "var_2_4_8_table_1": {
             "rooms": [
-                {"idx": 1, "name": "", "v1": "", "v2": "", "v3": "", "v4": ""},
+                {"idx": 1, "name": "", "v1": "", "v2": "", "v3": "", "v4": ""}
             ],
         },
         "var_2_4_9_table_1": {
             "rooms": [
-                {"idx": 1, "name": "", "v1": "",},
+                {"idx": 1, "name": "", "v1": ""}
             ],
         },
         "var_2_4_10_table_1": {
             "rooms": [
-                {"idx": 1, "name": "", "v1": "", "v2": "", "v3": "",},
+                {"idx": 1, "name": "", "v1": "", "v2": "", "v3": ""}
             ],
         },
         "var_2_5_table_1": {
@@ -468,30 +370,30 @@ def get_mock_context():
         "var_3_2_3_context_1": "",
         "var_3_3_2_1_table_1": {
             "rooms": [
-                {"idx": 1, "name": "", "v1": {"interview": False, "doc": False, "site": False, "config": False, "tool": False}, "v2": ""},
+                {"idx": 1, "name": "", "v1": {"interview": False, "doc": False, "site": False, "config": False, "tool": False}, "v2": ""}
             ],
         },
         "var_3_3_2_1_table_2": {
             "rooms": [
-                {"idx": 1, "name": "", "v1": {"interview": False, "doc": False, "site": False, "config": False, "tool": False}, "v2": ""},
+                {"idx": 1, "name": "", "v1": {"interview": False, "doc": False, "site": False, "config": False, "tool": False}, "v2": ""}
             ],
         },
         "var_3_3_2_1_table_3": {
             "rooms": [
-                {"idx": 1, "name": "", "v1": {"interview": False, "doc": False, "site": False, "config": False, "tool": False}, "v2": ""},
+                {"idx": 1, "name": "", "v1": {"interview": False, "doc": False, "site": False, "config": False, "tool": False}, "v2": ""}
             ],
         },
         "var_3_3_2_1_table_4": {
             "rooms": [
-                {"idx": 1, "name": "", "v1": {"interview": False, "doc": False, "site": False, "config": False, "tool": False}, "v2": ""},
+                {"idx": 1, "name": "", "v1": {"interview": False, "doc": False, "site": False, "config": False, "tool": False}, "v2": ""}
             ],
         },
         "var_5_1_table_1": {
             "data_confidentiality": {
-                "rooms": [{'idx': 1, 'name': '', 'v1': '', 'v2': '', 'v3': '', }]
+                "rooms": [{"idx": 1, "name": "", "v1": "", "v2": "", "v3": ""}]
             },
             "data_integrity": {
-                "rooms": [{'idx': 1, 'name': '', 'v1': '', 'v2': '', 'v3': '', }]
+                "rooms": [{"idx": 1, "name": "", "v1": "", "v2": "", "v3": ""}]
             },
         },
         # 场景 1: 直接位于根目录下的 images
@@ -519,9 +421,9 @@ def get_mock_context():
                 'score': '0.5'
             },
         'surveillance_integrity': {
-            'rooms': [{'idx': 1, 'name': '西电', 'v1': '0', 'v2': '1', 'v3': '-1', 'v4': '0', 'score': '1'}, {'idx': 1, 'name': '西电', 'v1': '0', 'v2': '1', 'v3': '-1', 'v4': '0', 'score': '1'}], 
-            'score': '0.5'
-        }},
+                'rooms': [{'idx': 1, 'name': '西电', 'v1': '0', 'v2': '1', 'v3': '-1', 'v4': '0', 'score': '1'}, {'idx': 1, 'name': '西电', 'v1': '0', 'v2': '1', 'v3': '-1', 'v4': '0', 'score': '1'}], 
+                'score': '0.5'
+            }},
         "var_A_2_images": [
             {
                 # 测试带前缀的情况
@@ -606,24 +508,24 @@ def get_mock_context():
             },
             "images": [
                 {
-                    "img": "暂无图片", 
+                    "img": "暂无图片",
                     "txt": ""
                 }
-            ]  
+            ]
         },
         "var_B_3_table_1": {
             "images": [
                 {
-                    "img": "暂无图片", 
-                    "txt": ""   
+                    "img": "暂无图片",
+                    "txt": ""
                 }
             ]
         },
         "var_B_3_table_2": {
             "images": [
                 {
-                    "img": "暂无图片", 
-                    "txt": ""   
+                    "img": "暂无图片",
+                    "txt": ""
                 }
             ]
         },
@@ -633,9 +535,9 @@ def get_mock_context():
                 "date": "",
             },
             "images": [
-                {   
-                    "img": "暂无图片", 
-                    "txt": ""   
+                {
+                    "img": "暂无图片",
+                    "txt": ""
                 }
             ]
         },
@@ -644,9 +546,9 @@ def get_mock_context():
                 "date": "",
             },
             "images": [
-                {   
-                    "img": "暂无图片", 
-                    "txt": ""   
+                {
+                    "img": "暂无图片",
+                    "txt": ""
                 }
             ]
         },
@@ -680,20 +582,20 @@ def get_mock_context():
 
     }
 
-#递归拷贝，只处理系统信息表中的布尔值
-def convert_bool_to_str(data):
 
-    if isinstance(data, dict):
-        return {k: convert_bool_to_str(v) for k, v in data.items()}
-    elif isinstance(data, list):
-        return [convert_bool_to_str(i) for i in data]
-    
-    elif isinstance(data, bool):
-        return "☑" if data else "☐"
-    
-    return data
+def _bool_to_checkbox(obj):
+    """将 dict/list 中的 bool 值转换为 '☑'/'□' 便于模板渲染。"""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if isinstance(v, bool):
+                obj[k] = "☑" if v else "□"
+            else:
+                _bool_to_checkbox(v)
+    elif isinstance(obj, list):
+        for item in obj:
+            _bool_to_checkbox(item)
 
-def pre_process_data(conetxt: dict) -> dict:
+def pre_process_data(context: dict) -> dict:
     """
     通用预处理函数：
     1. 扫描 context 中所有 key
@@ -704,11 +606,7 @@ def pre_process_data(conetxt: dict) -> dict:
     """
     pattern = re.compile(r'table_\d+$')
     # 遍历最外层的每一个变量 (例如: var_4_xxx_table_1, var_5_xxx_table_2)
-    for key, value in conetxt.items():
-
-        if key == "var_0_table_1":
-            conetxt[key] = convert_bool_to_str(conetxt[key])
-            continue
+    for key, value in context.items():
         if not pattern.search(key):
             continue  #如果不匹配，直接跳过
         if 'rooms' not in value or not isinstance(value['rooms'], list):
@@ -721,8 +619,11 @@ def pre_process_data(conetxt: dict) -> dict:
                     # 动态遍历 v1 里的所有字段 (interview, doc, tool...)
                     for sub_key, sub_val in room['v1'].items():
 
-                        room['v1'][sub_key] = "☑" if sub_val else "☐"
-    return conetxt
+                        room['v1'][sub_key] = "☑" if sub_val else "□"
+    # 处理基本信息表中的布尔勾选项
+    if "var_0_table_1" in context and isinstance(context["var_0_table_1"], dict):
+        _bool_to_checkbox(context["var_0_table_1"])
+    return context
 
 def get_session_img_path(thread_id: str) -> str:
     """根据 thread_id 生成独立的文件路径"""
