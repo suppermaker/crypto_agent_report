@@ -4,10 +4,7 @@ from typing import List
 
 from crypto_agent_infra.storage.vector.base import VectorSearchResult
 
-COLLECTION_NAME = (
-    os.environ.get("TC_COLLECTION")
-    or os.environ.get("OE_AGENT_COLLECTION", "oe_agent_docs")
-)
+COLLECTION_NAME = os.environ.get("TC_COLLECTION")
 
 _TC_ROOT = Path(__file__).resolve().parents[1]
 _PACKAGE_LOCAL_URI = _TC_ROOT / "searching" / "RAG" / "milvus_0.6b.db"
@@ -41,9 +38,9 @@ def _get_store_mode() -> str:
 
 
 def _get_db_config():
-    db_name = os.environ.get("TC_MILVUS_DB") or os.environ.get("MILVUS_DB") or "default"
-    user = os.environ.get("TC_MILVUS_USER") or os.environ.get("MILVUS_USER") or ""
-    pwd = os.environ.get("TC_MILVUS_PWD") or os.environ.get("MILVUS_PWD") or ""
+    db_name = os.environ.get("TC_MILVUS_DB") or os.environ.get("MILVUS_DB") or "db_crypto_tc"
+    user = os.environ.get("TC_MILVUS_USER") or os.environ.get("MILVUS_USER") or "user_crypto_tc"
+    pwd = os.environ.get("TC_MILVUS_PWD") or os.environ.get("MILVUS_PWD") or "xidianDBA"
     return db_name, user, pwd
 
 
@@ -152,6 +149,9 @@ def embed_query(text: str) -> List[float]:
 
 
 def search_vectors(query: str, limit: int = 20, output_fields: List[str] | None = None):
+    if not COLLECTION_NAME:
+        return []
+
     vector_store = get_vector_store()
     if vector_store is None:
         return []

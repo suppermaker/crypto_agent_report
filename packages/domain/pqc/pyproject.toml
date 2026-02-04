@@ -13,6 +13,9 @@ dependencies = [
     "langchain>=1.2.7",
     "langgraph>=1.0.7",
     "opencode-ai>=0.1.0a36",
+    "langchain-tavily>=0.1.0",
+    "langchain_milvus",
+    "minio"
 ]
 
 [build-system]

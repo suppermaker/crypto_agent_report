@@ -10,7 +10,7 @@ dependencies = [
     "crypto-agent-core",
     "crypto-agent-infra",
     "crypto-agent-code-search",
-    "crypto-agent-vector-search"
+    "crypto-agent-vector-search",
 ]
 
 [tool.uv.sources]

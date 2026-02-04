@@ -21,6 +21,8 @@ dependencies = [
     "tree-sitter>=0.25.2",
     "tree-sitter-language-pack>=0.13.0",
     "tree-sitter-languages>=1.10.2",
+    "nbconvert==7.17.0",
+    "ipython==9.9.0",
 ]
 
 [[tool.uv.index]]

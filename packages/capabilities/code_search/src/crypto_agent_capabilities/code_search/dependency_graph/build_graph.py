@@ -1,5 +1,6 @@
 import argparse
 import ast
+import json  # [新增] 用于解析 .ipynb 文件
 import os
 import re
 from collections import Counter, defaultdict
@@ -11,7 +12,7 @@ from matplotlib.lines import Line2D
 from tree_sitter import Parser as TSParser
 from tree_sitter_language_pack import get_language as ts_get_language
 
-VERSION = "v2.3"
+VERSION = "v2.3"  # Updated for .ipynb support
 NODE_TYPE_DIRECTORY = "directory"
 NODE_TYPE_FILE = "file"
 NODE_TYPE_CLASS = "class"
@@ -34,7 +35,7 @@ VALID_EDGE_TYPES = [
     EDGE_TYPE_IMPORTS,
 ]
 
-SKIP_DIRS = [".github", ".git", "node_modules", "dist", "build", "out"]
+SKIP_DIRS = [".github", ".git", "node_modules", "dist", "build", "out", "target", "bin", "obj"]
 
 
 def is_skip_dir(dirname):
@@ -61,6 +62,20 @@ def handle_edge_cases(code):
     code = code.replace("raise AttributeError as aname", "raise AttributeError")
     return code
 
+
+# -------------------- Tree-sitter Helper --------------------
+
+def _get_parser(lang_name):
+    lang = ts_get_language(lang_name)
+    parser = TSParser(language=lang)
+    return parser
+
+
+def node_text(source_bytes, n):
+    return source_bytes[n.start_byte: n.end_byte].decode('utf-8', errors='ignore')
+
+
+# -------------------- Python Support (Modified for Notebooks) --------------------
 
 def find_imports(filepath, repo_path, tree=None):
     """Find Python imports via AST (for .py files)."""
@@ -125,153 +140,13 @@ def find_imports(filepath, repo_path, tree=None):
     return imports
 
 
-# -------------------- Solidity support helpers --------------------
-def _get_solidity_parser():
-    lang = ts_get_language("solidity")
-    parser = TSParser(language=lang)
-
-    return parser
-
-
-def analyze_solidity_file(filepath):
-    """Parse a Solidity file and return class/function-like nodes.
-
-    Returns a list of dict entries similar to Python's analyze_file:
-    {
-      'name': 'Contract' or 'Contract.func',
-      'type': NODE_TYPE_CLASS or NODE_TYPE_FUNCTION,
-      'code': snippet,
-      'start_line': int,
-      'end_line': int,
-    }
-    """
-    with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
-        source = f.read()
-
-    parser = _get_solidity_parser()
-    tree = parser.parse(bytes(source, "utf-8"))
-    root = tree.root_node
-
-    results = []
-    stack = []  # contract/interface/library nesting for qualified names
-
-    # Types we consider as "class" for the graph
-    class_types = {
-        "contract_definition",
-        "interface_definition",
-        "library_definition",
-    }
-
-    def node_text(n):
-        return source[n.start_byte : n.end_byte]
-
-    def add_node(name_stack, n, ntype):
-        name = ".".join(name_stack)
-        results.append(
-            {
-                "name": name,
-                "type": ntype,
-                "code": node_text(n),
-                "start_line": n.start_point[0] + 1,
-                "end_line": n.end_point[0] + 1,
-            }
-        )
-
-    def walk(n):
-        if n.type in class_types:
-            # child identifier
-            ident = None
-            for ch in n.children:
-                if ch.type == "identifier":
-                    ident = node_text(ch).strip()
-                    break
-            if ident:
-                stack.append(ident)
-                add_node(stack, n, NODE_TYPE_CLASS)
-
-                # Traverse children to find functions/constructors
-                for ch in n.children:
-                    if ch.type in ("function_definition", "constructor_definition"):
-                        # function name may be identifier child; constructors often lack identifier
-                        func_name = None
-                        for sub in ch.children:
-                            if sub.type == "function_definition_header":
-                                # Newer grammars wrap header; try to find identifier inside
-                                for sub2 in sub.children:
-                                    if sub2.type == "identifier":
-                                        func_name = node_text(sub2).strip()
-                                        break
-                            if func_name:
-                                break
-                            if sub.type == "identifier":
-                                func_name = node_text(sub).strip()
-                                break
-                        if not func_name:
-                            # fallback for constructors/fallback/receive
-                            func_name = "constructor"
-                        stack.append(func_name)
-                        add_node(stack, ch, NODE_TYPE_FUNCTION)
-                        stack.pop()
-
-                # recurse deeper for nested definitions if any
-                for ch in n.children:
-                    walk(ch)
-                stack.pop()
-                return  # already traversed children
-
-        for ch in n.children:
-            walk(ch)
-
-    walk(root)
-    return results
-
-
-def find_imports_solidity(filepath, repo_path):
-    """Find Solidity imports using tree-sitter; return list of imported file paths (relative to repo)."""
-    with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
-        source = f.read()
-    parser = _get_solidity_parser()
-    tree = parser.parse(bytes(source, "utf-8"))
-    root = tree.root_node
-
-    imports = []
-    cur_dir = os.path.dirname(filepath)
-
-    def node_text(n):
-        return source[n.start_byte : n.end_byte]
-
-    def walk(n):
-        if n.type == "import_directive":
-            # Look for string literal child as the path
-            path = None
-            for ch in n.children:
-                # grammars often use string_literal or path for the import target
-                if ch.type in ("string_literal", "path", "import_path"):
-                    text = node_text(ch).strip()
-                    if text.startswith(('"', "'")) and text.endswith(('"', "'")):
-                        text = text[1:-1]
-                    path = text
-                    break
-            if path:
-                # Resolve relative paths only; skip package-style imports
-                if path.startswith("."):
-                    abs_p = os.path.normpath(os.path.join(cur_dir, path))
-                    if os.path.exists(abs_p):
-                        rel_p = os.path.relpath(abs_p, repo_path)
-                        imports.append(rel_p)
-        for ch in n.children:
-            walk(ch)
-
-    walk(root)
-    return imports
-
-
 class CodeAnalyzer(ast.NodeVisitor):
-    def __init__(self, filename):
+    def __init__(self, filename, source_code=None):  # [修改] 增加 source_code 参数
         self.filename = filename
         self.nodes = []
         self.node_name_stack = []
         self.node_type_stack = []
+        self.source_code = source_code  # [修改] 保存源码
 
     def visit_ClassDef(self, node):
         class_name = node.name
@@ -294,9 +169,9 @@ class CodeAnalyzer(ast.NodeVisitor):
 
     def visit_FunctionDef(self, node):
         if (
-            self.node_type_stack
-            and self.node_type_stack[-1] == NODE_TYPE_CLASS
-            and node.name == "__init__"
+                self.node_type_stack
+                and self.node_type_stack[-1] == NODE_TYPE_CLASS
+                and node.name == "__init__"
         ):
             return
         self._visit_func(node)
@@ -327,21 +202,35 @@ class CodeAnalyzer(ast.NodeVisitor):
         self.node_type_stack.pop()
 
     def _get_source_segment(self, node):
+        # [修改] 如果内存中有源码，优先使用内存源码（适配 Notebook）
+        if self.source_code is not None:
+            return ast.get_source_segment(self.source_code, node)
+
         with open(self.filename, "r") as file:
             source_code = file.read()
         return ast.get_source_segment(source_code, node)
 
 
-# Parese the given file, use CodeAnalyzer to extract classes and helper functions from the file
-def analyze_file(filepath):
-    with open(filepath, "r") as file:
-        code = file.read()
+def analyze_file(filepath, code_content=None):  # [修改] 增加 code_content 参数
+    if code_content is not None:
+        code = code_content
+    else:
+        with open(filepath, "r") as file:
+            code = file.read()
         # code = handle_edge_cases(code)
+
+    try:
+        tree = ast.parse(code, filename=filepath)
+    except:
+        # Notebook 生成的代码可能包含 magic commands (%), 尝试简单清理
         try:
+            clean_lines = [l if not l.strip().startswith(("%", "!")) else "# " + l for l in code.splitlines()]
+            code = "\n".join(clean_lines)
             tree = ast.parse(code, filename=filepath)
         except:
             raise SyntaxError
-    analyzer = CodeAnalyzer(filepath)
+
+    analyzer = CodeAnalyzer(filepath, source_code=code)  # [修改] 传入 code
     try:
         analyzer.visit(tree)
     except RecursionError:
@@ -349,11 +238,32 @@ def analyze_file(filepath):
     return analyzer.nodes
 
 
+# [新增] 专门用于解析 Jupyter Notebook
+def analyze_notebook_file(filepath):
+    try:
+        with open(filepath, "r", encoding="utf-8") as f:
+            nb = json.load(f)
+
+        code_cells = []
+        for cell in nb.get("cells", []):
+            if cell.get("cell_type") == "code":
+                source = cell.get("source", [])
+                if isinstance(source, list):
+                    code_cells.append("".join(source))
+                else:
+                    code_cells.append(str(source))
+
+        # 将所有代码单元符合并为一个 Python 脚本字符串
+        full_code = "\n\n".join(code_cells)
+
+        # 复用现有的 analyze_file 逻辑
+        return analyze_file(filepath, code_content=full_code)
+    except Exception:
+        # 忽略解析错误
+        return []
+
+
 def resolve_module(module_name, repo_path):
-    """
-    Resolve a module name to a file path in the repo.
-    Returns the file path if found, or None if not found.
-    """
     # Try to resolve as a .py file
     module_path = os.path.join(repo_path, module_name.replace(".", "/") + ".py")
     if os.path.isfile(module_path):
@@ -370,7 +280,6 @@ def resolve_module(module_name, repo_path):
 def add_imports(root_node, imports, graph, repo_path):
     for imp in imports:
         if imp["type"] == "import":
-            # Handle 'import module' statements
             module_name = imp["module"]
             module_path = resolve_module(module_name, repo_path)
             if module_path:
@@ -383,12 +292,10 @@ def add_imports(root_node, imports, graph, repo_path):
                         alias=imp["alias"],
                     )
         elif imp["type"] == "from":
-            # Handle 'from module import entity' statements
             module_name = imp["module"]
             entities = imp["entities"]
 
             if len(entities) == 1 and entities[0]["name"] == "*":
-                # Handle 'from module import *' as 'import module' statement
                 module_path = resolve_module(module_name, repo_path)
                 if module_path:
                     imp_filename = os.path.relpath(module_path, repo_path)
@@ -396,14 +303,13 @@ def add_imports(root_node, imports, graph, repo_path):
                         graph.add_edge(
                             root_node, imp_filename, type=EDGE_TYPE_IMPORTS, alias=None
                         )
-                continue  # Skip further processing for 'import *'
+                continue
 
             for entity in entities:
                 entity_name, entity_alias = entity["name"], entity["alias"]
                 entity_module_name = f"{module_name}.{entity_name}"
                 entity_module_path = resolve_module(entity_module_name, repo_path)
                 if entity_module_path:
-                    # Entity is a submodule
                     entity_filename = os.path.relpath(entity_module_path, repo_path)
                     if graph.has_node(entity_filename):
                         graph.add_edge(
@@ -413,7 +319,6 @@ def add_imports(root_node, imports, graph, repo_path):
                             alias=entity_alias,
                         )
                 else:
-                    # Entity might be an attribute inside the module
                     module_path = resolve_module(module_name, repo_path)
                     if module_path:
                         imp_filename = os.path.relpath(module_path, repo_path)
@@ -434,23 +339,342 @@ def add_imports(root_node, imports, graph, repo_path):
                             )
 
 
+# -------------------- Solidity Support (Original) --------------------
+
+def _get_solidity_parser():
+    lang = ts_get_language("solidity")
+    parser = TSParser(language=lang)
+    return parser
+
+
+def analyze_solidity_file(filepath):
+    with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
+        source = f.read()
+
+    parser = _get_solidity_parser()
+    tree = parser.parse(bytes(source, "utf-8"))
+    root = tree.root_node
+
+    results = []
+    stack = []
+
+    class_types = {
+        "contract_definition",
+        "interface_definition",
+        "library_definition",
+    }
+
+    def n_text(n):
+        return source[n.start_byte: n.end_byte]
+
+    def add_node(name_stack, n, ntype):
+        name = ".".join(name_stack)
+        results.append(
+            {
+                "name": name,
+                "type": ntype,
+                "code": n_text(n),
+                "start_line": n.start_point[0] + 1,
+                "end_line": n.end_point[0] + 1,
+            }
+        )
+
+    def walk(n):
+        if n.type in class_types:
+            ident = None
+            for ch in n.children:
+                if ch.type == "identifier":
+                    ident = n_text(ch).strip()
+                    break
+            if ident:
+                stack.append(ident)
+                add_node(stack, n, NODE_TYPE_CLASS)
+
+                for ch in n.children:
+                    if ch.type in ("function_definition", "constructor_definition"):
+                        func_name = None
+                        for sub in ch.children:
+                            if sub.type == "function_definition_header":
+                                for sub2 in sub.children:
+                                    if sub2.type == "identifier":
+                                        func_name = n_text(sub2).strip()
+                                        break
+                            if func_name: break
+                            if sub.type == "identifier":
+                                func_name = n_text(sub).strip()
+                                break
+                        if not func_name:
+                            func_name = "constructor"
+                        stack.append(func_name)
+                        add_node(stack, ch, NODE_TYPE_FUNCTION)
+                        stack.pop()
+
+                for ch in n.children:
+                    walk(ch)
+                stack.pop()
+                return
+
+        for ch in n.children:
+            walk(ch)
+
+    walk(root)
+    return results
+
+
+def find_imports_solidity(filepath, repo_path):
+    with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
+        source = f.read()
+    parser = _get_solidity_parser()
+    tree = parser.parse(bytes(source, "utf-8"))
+    root = tree.root_node
+
+    imports = []
+    cur_dir = os.path.dirname(filepath)
+
+    def n_text(n):
+        return source[n.start_byte: n.end_byte]
+
+    def walk(n):
+        if n.type == "import_directive":
+            path = None
+            for ch in n.children:
+                if ch.type in ("string_literal", "path", "import_path"):
+                    text = n_text(ch).strip()
+                    if text.startswith(('"', "'")) and text.endswith(('"', "'")):
+                        text = text[1:-1]
+                    path = text
+                    break
+            if path:
+                if path.startswith("."):
+                    abs_p = os.path.normpath(os.path.join(cur_dir, path))
+                    if os.path.exists(abs_p):
+                        rel_p = os.path.relpath(abs_p, repo_path)
+                        imports.append(rel_p)
+        for ch in n.children:
+            walk(ch)
+
+    walk(root)
+    return imports
+
+
+# -------------------- C++ Support (New) --------------------
+
+def analyze_cpp_file(filepath):
+    with open(filepath, "rb") as f:
+        source_bytes = f.read()
+
+    parser = _get_parser("cpp")
+    tree = parser.parse(source_bytes)
+    root = tree.root_node
+
+    nodes = []
+
+    def get_identifier(node):
+        child_by_field = node.child_by_field_name("name")
+        if child_by_field: return node_text(source_bytes, child_by_field)
+        for child in node.children:
+            if child.type in ("type_identifier", "identifier", "field_identifier"):
+                return node_text(source_bytes, child)
+            if child.type == "function_declarator":
+                return get_identifier(child)
+            if child.type == "qualified_identifier":
+                return node_text(source_bytes, child)
+        return None
+
+    def add_node(name, ntype, node):
+        nodes.append({
+            "name": name,
+            "type": ntype,
+            "code": node_text(source_bytes, node),
+            "start_line": node.start_point[0] + 1,
+            "end_line": node.end_point[0] + 1,
+        })
+
+    def walk(node, prefix):
+        current_prefix = prefix
+        if node.type == "namespace_definition":
+            ident = get_identifier(node)
+            if ident:
+                current_prefix = f"{prefix}::{ident}" if prefix else ident
+
+        elif node.type in ("class_specifier", "struct_specifier"):
+            ident = get_identifier(node)
+            if ident:
+                full_name = f"{prefix}::{ident}" if prefix else ident
+                add_node(full_name, NODE_TYPE_CLASS, node)
+                current_prefix = full_name
+
+        elif node.type == "function_definition":
+            ident = get_identifier(node)
+            if ident:
+                ident = ident.split("<")[0].split("(")[0]
+                full_name = f"{prefix}::{ident}" if prefix else ident
+                add_node(full_name, NODE_TYPE_FUNCTION, node)
+                return
+
+        for child in node.children:
+            walk(child, current_prefix)
+
+    walk(root, "")
+    return nodes
+
+
+def find_imports_cpp(filepath, repo_path):
+    with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
+        content = f.read()
+    imports = []
+    matches = re.findall(r'#include\s+"([^"]+)"', content)
+    cur_dir = os.path.dirname(filepath)
+    for match in matches:
+        abs_path = os.path.normpath(os.path.join(cur_dir, match))
+        if os.path.exists(abs_path):
+            imports.append(os.path.relpath(abs_path, repo_path))
+        else:
+            abs_path_root = os.path.normpath(os.path.join(repo_path, match))
+            if os.path.exists(abs_path_root):
+                imports.append(os.path.relpath(abs_path_root, repo_path))
+    return imports
+
+
+def analyze_cpp_invokes_inherits(node_code):
+    parser = _get_parser("cpp")
+    tree = parser.parse(bytes(node_code, "utf-8"))
+    invocations = []
+    inheritances = []
+    source_bytes = bytes(node_code, "utf-8")
+
+    def walk(n):
+        if n.type == "base_class_clause":
+            for child in n.children:
+                if child.type == "type_identifier":
+                    inheritances.append(node_text(source_bytes, child))
+        if n.type == "call_expression":
+            func_node = n.child_by_field_name("function")
+            if func_node:
+                if func_node.type == "identifier":
+                    invocations.append(node_text(source_bytes, func_node))
+                elif func_node.type == "field_expression":
+                    field = func_node.child_by_field_name("field")
+                    if field: invocations.append(node_text(source_bytes, field))
+                elif func_node.type == "qualified_identifier":
+                    name = func_node.child_by_field_name("name")
+                    if name: invocations.append(node_text(source_bytes, name))
+        for child in n.children:
+            walk(child)
+
+    walk(tree.root_node)
+    return invocations, inheritances
+
+
+# -------------------- Rust Support (New) --------------------
+
+def analyze_rust_file(filepath):
+    with open(filepath, "rb") as f:
+        source_bytes = f.read()
+    parser = _get_parser("rust")
+    tree = parser.parse(source_bytes)
+    nodes = []
+
+    def get_ident(n):
+        for child in n.children:
+            if child.type in ("identifier", "type_identifier"):
+                return node_text(source_bytes, child)
+        return None
+
+    def add_node(name, ntype, node):
+        nodes.append({
+            "name": name,
+            "type": ntype,
+            "code": node_text(source_bytes, node),
+            "start_line": node.start_point[0] + 1,
+            "end_line": node.end_point[0] + 1,
+        })
+
+    def walk(node, prefix):
+        current_prefix = prefix
+        if node.type == "mod_item":
+            ident = get_ident(node)
+            if ident:
+                current_prefix = f"{prefix}::{ident}" if prefix else ident
+        elif node.type in ("struct_item", "enum_item", "trait_item"):
+            ident = get_ident(node)
+            if ident:
+                full_name = f"{prefix}::{ident}" if prefix else ident
+                add_node(full_name, NODE_TYPE_CLASS, node)
+                current_prefix = full_name
+        elif node.type == "impl_item":
+            type_node = node.child_by_field_name("type")
+            type_name = None
+            if type_node:
+                type_name = node_text(source_bytes, type_node)
+            if type_name:
+                type_name = type_name.split("<")[0].strip()
+                current_prefix = f"{prefix}::{type_name}" if prefix else type_name
+        elif node.type == "function_item":
+            ident = get_ident(node)
+            if ident:
+                full_name = f"{prefix}::{ident}" if prefix else ident
+                add_node(full_name, NODE_TYPE_FUNCTION, node)
+                return
+
+        for child in node.children:
+            walk(child, current_prefix)
+
+    walk(tree.root_node, "")
+    return nodes
+
+
+def find_imports_rust(filepath, repo_path):
+    with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
+        content = f.read()
+    imports = []
+    mod_matches = re.findall(r'mod\s+([a-zA-Z0-9_]+);', content)
+    cur_dir = os.path.dirname(filepath)
+    for mod in mod_matches:
+        p1 = os.path.join(cur_dir, f"{mod}.rs")
+        p2 = os.path.join(cur_dir, mod, "mod.rs")
+        if os.path.exists(p1):
+            imports.append(os.path.relpath(p1, repo_path))
+        elif os.path.exists(p2):
+            imports.append(os.path.relpath(p2, repo_path))
+    return imports
+
+
+def analyze_rust_invokes_inherits(node_code):
+    parser = _get_parser("rust")
+    tree = parser.parse(bytes(node_code, "utf-8"))
+    invocations = []
+    inheritances = []
+    source_bytes = bytes(node_code, "utf-8")
+
+    def walk(n):
+        if n.type == "call_expression":
+            func = n.child_by_field_name("function")
+            if func:
+                if func.type == "identifier":
+                    invocations.append(node_text(source_bytes, func))
+                elif func.type == "scoped_identifier":
+                    name = func.child_by_field_name("name")
+                    if name: invocations.append(node_text(source_bytes, name))
+                elif func.type == "field_expression":
+                    field = func.child_by_field_name("field")
+                    if field: invocations.append(node_text(source_bytes, field))
+        elif n.type == "macro_invocation":
+            macro = n.child_by_field_name("macro")
+            if macro: invocations.append(node_text(source_bytes, macro))
+        for child in n.children:
+            walk(child)
+
+    walk(tree.root_node)
+    return invocations, inheritances
+
+
+# -------------------- General Helpers --------------------
+
 def resolve_symlink(file_path):
-    """
-    Resolve the absolute path of a symbolic link.
-
-    Args:
-        file_path (str): The symbolic link file path.
-
-    Returns:
-        str: The absolute path of the target file if the file is a symbolic link.
-        None: If the file is not a symbolic link.
-    """
     if os.path.islink(file_path):
-        # Get the relative path to the target file
         relative_target = os.readlink(file_path)
-        # Get the directory of the symbolic link
         symlink_dir = os.path.dirname(os.path.dirname(file_path))
-        # Combine the symlink directory with the relative target path
         absolute_target = os.path.abspath(os.path.join(symlink_dir, relative_target))
         if not os.path.exists(absolute_target):
             print(f"The target file does not exist: {absolute_target}")
@@ -461,243 +685,13 @@ def resolve_symlink(file_path):
         return None
 
 
-# Traverse all the Python files under repo_path, construct dependency graphs
-# with node types: directory, file, class, function
-def build_graph(repo_path, fuzzy_search=True, global_import=False):
-    graph = nx.MultiDiGraph()
-    file_nodes = {}
-
-    ## add nodes
-    graph.add_node("/", type=NODE_TYPE_DIRECTORY)
-    dir_stack: List[str] = []
-    dir_include_stack: List[bool] = []
-    for root, _, files in os.walk(repo_path):
-        # add directory nodes and edges
-        dirname = os.path.relpath(root, repo_path)
-        if dirname == ".":
-            dirname = "/"
-        elif is_skip_dir(dirname):
-            continue
-        else:
-            graph.add_node(dirname, type=NODE_TYPE_DIRECTORY)
-            parent_dirname = os.path.dirname(dirname)
-            if parent_dirname == "":
-                parent_dirname = "/"
-            graph.add_edge(parent_dirname, dirname, type=EDGE_TYPE_CONTAINS)
-
-        # in reverse step, remove directories that do not contain code file
-        while len(dir_stack) > 0 and not dirname.startswith(dir_stack[-1]):
-            if not dir_include_stack[-1]:
-                # print('remove', dir_stack[-1])
-                graph.remove_node(dir_stack[-1])
-            dir_stack.pop()
-            dir_include_stack.pop()
-        if dirname != "/":
-            dir_stack.append(dirname)
-            dir_include_stack.append(False)
-
-        dir_has_code = False
-        for file in files:
-            file_path = os.path.join(root, file)
-            if os.path.islink(file_path):
-                continue
-
-            if file.endswith(".py"):
-                dir_has_code = True
-
-                # add file nodes
-                try:
-                    filename = os.path.relpath(file_path, repo_path)
-                    with open(file_path, "r") as f:
-                        file_content = f.read()
-
-                    graph.add_node(filename, type=NODE_TYPE_FILE, code=file_content)
-                    file_nodes[filename] = file_path
-
-                    nodes = analyze_file(file_path)
-                except (UnicodeDecodeError, SyntaxError):
-                    # Skip the file that cannot decode or parse
-                    continue
-
-                # add function/class nodes
-                for node in nodes:
-                    full_name = f"{filename}:{node['name']}"
-                    graph.add_node(
-                        full_name,
-                        type=node["type"],
-                        code=node["code"],
-                        start_line=node["start_line"],
-                        end_line=node["end_line"],
-                    )
-
-                # add edges with type=contains
-                graph.add_edge(dirname, filename, type=EDGE_TYPE_CONTAINS)
-                for node in nodes:
-                    full_name = f"{filename}:{node['name']}"
-                    name_list = node["name"].split(".")
-                    if len(name_list) == 1:
-                        graph.add_edge(filename, full_name, type=EDGE_TYPE_CONTAINS)
-                    else:
-                        parent_name = ".".join(name_list[:-1])
-                        full_parent_name = f"{filename}:{parent_name}"
-                        graph.add_edge(
-                            full_parent_name, full_name, type=EDGE_TYPE_CONTAINS
-                        )
-
-            elif file.endswith(".sol"):
-                dir_has_code = True
-                try:
-                    filename = os.path.relpath(file_path, repo_path)
-                    with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-                        file_content = f.read()
-
-                    graph.add_node(filename, type=NODE_TYPE_FILE, code=file_content)
-                    file_nodes[filename] = file_path
-
-                    nodes = analyze_solidity_file(file_path)
-                except Exception:
-                    # Skip files that cannot parse with tree-sitter
-                    continue
-
-                # add class/function nodes
-                for node in nodes:
-                    full_name = f"{filename}:{node['name']}"
-                    graph.add_node(
-                        full_name,
-                        type=node["type"],
-                        code=node["code"],
-                        start_line=node["start_line"],
-                        end_line=node["end_line"],
-                    )
-
-                # add contains edges
-                graph.add_edge(dirname, filename, type=EDGE_TYPE_CONTAINS)
-                for node in nodes:
-                    full_name = f"{filename}:{node['name']}"
-                    name_list = node["name"].split(".")
-                    if len(name_list) == 1:
-                        graph.add_edge(filename, full_name, type=EDGE_TYPE_CONTAINS)
-                    else:
-                        parent_name = ".".join(name_list[:-1])
-                        full_parent_name = f"{filename}:{parent_name}"
-                        graph.add_edge(
-                            full_parent_name, full_name, type=EDGE_TYPE_CONTAINS
-                        )
-
-        # keep all parent directories
-        if dir_has_code:
-            for i in range(len(dir_include_stack)):
-                dir_include_stack[i] = True
-
-    # check last traversed directory
-    while len(dir_stack) > 0:
-        if not dir_include_stack[-1]:
-            graph.remove_node(dir_stack[-1])
-        dir_stack.pop()
-        dir_include_stack.pop()
-
-    ## add imports edges (file -> class/function or file -> file)
-    for filename, filepath in file_nodes.items():
-        if filename.endswith(".py"):
-            try:
-                imports = find_imports(filepath, repo_path)
-            except SyntaxError:
-                continue
-            add_imports(filename, imports, graph, repo_path)
-        elif filename.endswith(".sol"):
-            try:
-                simports = find_imports_solidity(filepath, repo_path)
-            except Exception:
-                continue
-            for imp_rel_path in simports:
-                # only add edge if the imported file exists as a node
-                if graph.has_node(imp_rel_path):
-                    graph.add_edge(
-                        filename, imp_rel_path, type=EDGE_TYPE_IMPORTS, alias=None
-                    )
-
-    global_name_dict = defaultdict(list)
-    if global_import:
-        for node in graph.nodes():
-            node_name = node.split(":")[-1].split(".")[-1]
-            global_name_dict[node_name].append(node)
-
-    ## add edges start from class/function (Python only for now)
-    for node, attributes in graph.nodes(data=True):
-        if attributes.get("type") not in [NODE_TYPE_CLASS, NODE_TYPE_FUNCTION]:
-            continue
-
-        caller_code_tree = ast.parse(graph.nodes[node]["code"])
-
-        # construct possible callee dict (name -> node) based on graph connectivity
-        callee_nodes, callee_alias = find_all_possible_callee(node, graph)
-        if fuzzy_search:
-            # for nodes with the same suffix, keep every nodes
-            callee_name_dict = defaultdict(list)
-            for callee_node in set(callee_nodes):
-                callee_name = callee_node.split(":")[-1].split(".")[-1]
-                callee_name_dict[callee_name].append(callee_node)
-            for alias, callee_node in callee_alias.items():
-                callee_name_dict[alias].append(callee_node)
-        else:
-            # for nodes with the same suffix, only keep the nearest node
-            callee_name_dict = {
-                callee_node.split(":")[-1].split(".")[-1]: callee_node
-                for callee_node in callee_nodes[::-1]
-            }
-            callee_name_dict.update(callee_alias)
-
-        # analysis invokes and inherits, add (top-level) imports edges (class/function -> class/function)
-        if attributes.get("type") == NODE_TYPE_CLASS:
-            invocations, inheritances = analyze_init(
-                node, caller_code_tree, graph, repo_path
-            )
-        else:
-            invocations = analyze_invokes(node, caller_code_tree, graph, repo_path)
-            inheritances = []
-
-        # add invokes edges (class/function -> class/function)
-        for callee_name in set(invocations):
-            callee_node = callee_name_dict.get(callee_name)
-            if callee_node:
-                if isinstance(callee_node, list):
-                    for callee in callee_node:
-                        graph.add_edge(node, callee, type=EDGE_TYPE_INVOKES)
-                else:
-                    graph.add_edge(node, callee_node, type=EDGE_TYPE_INVOKES)
-            elif global_import:
-                # search from global name dict
-                global_fuzzy_nodes = global_name_dict.get(callee_name)
-                if global_fuzzy_nodes:
-                    for global_fuzzy_node in global_fuzzy_nodes:
-                        graph.add_edge(node, global_fuzzy_node, type=EDGE_TYPE_INVOKES)
-
-        # add inherits edges (class -> class)
-        for callee_name in set(inheritances):
-            callee_node = callee_name_dict.get(callee_name)
-            if callee_node:
-                if isinstance(callee_node, list):
-                    for callee in callee_node:
-                        graph.add_edge(node, callee, type=EDGE_TYPE_INHERITS)
-                else:
-                    graph.add_edge(node, callee_node, type=EDGE_TYPE_INHERITS)
-            elif global_import:
-                # search from global name dict
-                global_fuzzy_nodes = global_name_dict.get(callee_name)
-                if global_fuzzy_nodes:
-                    for global_fuzzy_node in global_fuzzy_nodes:
-                        graph.add_edge(node, global_fuzzy_node, type=EDGE_TYPE_INHERITS)
-
-    return graph
-
-
 def get_inner_nodes(query_node, src_node, graph):
     inner_nodes = []
     for _, dst_node, attr in graph.edges(src_node, data=True):
         if attr["type"] == EDGE_TYPE_CONTAINS and dst_node != query_node:
             inner_nodes.append(dst_node)
             if (
-                graph.nodes[dst_node]["type"] == NODE_TYPE_CLASS
+                    graph.nodes[dst_node]["type"] == NODE_TYPE_CLASS
             ):  # only include class's inner nodes
                 inner_nodes.extend(get_inner_nodes(query_node, dst_node, graph))
     return inner_nodes
@@ -769,6 +763,7 @@ def find_all_possible_callee(node, graph):
 
         pre_node = cur_node
         cur_node = find_parent(cur_node)
+        if not cur_node: break  # Safety break
 
     return callee_nodes, callee_alias
 
@@ -781,7 +776,6 @@ def analyze_init(node, code_tree, graph, repo_path):
     inheritances = []
 
     def add_invoke(func_name):
-        # if func_name in callee_names:
         invocations.append(func_name)
 
     def add_inheritance(class_name):
@@ -793,7 +787,7 @@ def analyze_init(node, code_tree, graph, repo_path):
         else:
             for _sub_node in ast.walk(_decorator_node):
                 if isinstance(_sub_node, ast.Call) and isinstance(
-                    _sub_node.func, ast.Name
+                        _sub_node.func, ast.Name
                 ):
                     add_invoke(_sub_node.func.id)
                 elif isinstance(_sub_node, ast.Attribute):
@@ -819,8 +813,8 @@ def analyze_init(node, code_tree, graph, repo_path):
 
             for body_item in ast_node.body:
                 if (
-                    isinstance(body_item, ast.FunctionDef)
-                    and body_item.name == "__init__"
+                        isinstance(body_item, ast.FunctionDef)
+                        and body_item.name == "__init__"
                 ):
                     # add imports
                     imports = find_imports(file_path, repo_path, tree=body_item)
@@ -834,7 +828,7 @@ def analyze_init(node, code_tree, graph, repo_path):
                             if isinstance(sub_node.func, ast.Name):  # function or class
                                 add_invoke(sub_node.func.id)
                             if isinstance(
-                                sub_node.func, ast.Attribute
+                                    sub_node.func, ast.Attribute
                             ):  # member function
                                 add_invoke(sub_node.func.attr)
                     break
@@ -846,12 +840,9 @@ def analyze_init(node, code_tree, graph, repo_path):
 def analyze_invokes(node, code_tree, graph, repo_path):
     caller_name = node.split(":")[-1].split(".")[-1]
     file_path = os.path.join(repo_path, node.split(":")[0])
-
-    # store all the invokes found
     invocations = []
 
     def add_invoke(func_name):
-        # if func_name in callee_names:
         invocations.append(func_name)
 
     def process_decorator_node(_decorator_node):
@@ -860,7 +851,7 @@ def analyze_invokes(node, code_tree, graph, repo_path):
         else:
             for _sub_node in ast.walk(_decorator_node):
                 if isinstance(_sub_node, ast.Call) and isinstance(
-                    _sub_node.func, ast.Name
+                        _sub_node.func, ast.Name
                 ):
                     add_invoke(_sub_node.func.id)
                 elif isinstance(_sub_node, ast.Attribute):
@@ -869,35 +860,303 @@ def analyze_invokes(node, code_tree, graph, repo_path):
     def traverse_call(_node):
         for child in ast.iter_child_nodes(_node):
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                # Skip inner function/class definition
                 continue
             elif isinstance(child, ast.Call):
                 if isinstance(child.func, ast.Name):
                     add_invoke(child.func.id)
                 elif isinstance(child.func, ast.Attribute):
                     add_invoke(child.func.attr)
-            # Recursively traverse child nodes
             traverse_call(child)
 
-    # Traverse AST nodes to find invokes
     for ast_node in ast.walk(code_tree):
         if (
-            isinstance(ast_node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and ast_node.name == caller_name
+                isinstance(ast_node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and ast_node.name == caller_name
         ):
-            # Add imports
             imports = find_imports(file_path, repo_path, tree=ast_node)
             add_imports(node, imports, graph, repo_path)
 
-            # Traverse decorators
             for decorator_node in ast_node.decorator_list:
                 process_decorator_node(decorator_node)
-
-            # Traverse all the invokes nodes inside the function body, excluding inner functions and classes
             traverse_call(ast_node)
             break
 
     return invocations
+
+
+# -------------------- Build Graph --------------------
+
+def build_graph(repo_path, fuzzy_search=True, global_import=False):
+    graph = nx.MultiDiGraph()
+    file_nodes = {}
+
+    ## add nodes
+    graph.add_node("/", type=NODE_TYPE_DIRECTORY)
+    dir_stack: List[str] = []
+    dir_include_stack: List[bool] = []
+
+    for root, _, files in os.walk(repo_path):
+        dirname = os.path.relpath(root, repo_path)
+        if dirname == ".":
+            dirname = "/"
+        elif is_skip_dir(dirname):
+            continue
+        else:
+            graph.add_node(dirname, type=NODE_TYPE_DIRECTORY)
+            parent_dirname = os.path.dirname(dirname)
+            if parent_dirname == "":
+                parent_dirname = "/"
+            graph.add_edge(parent_dirname, dirname, type=EDGE_TYPE_CONTAINS)
+
+        # in reverse step, remove directories that do not contain code file
+        while len(dir_stack) > 0 and not dirname.startswith(dir_stack[-1]):
+            if not dir_include_stack[-1]:
+                graph.remove_node(dir_stack[-1])
+            dir_stack.pop()
+            dir_include_stack.pop()
+        if dirname != "/":
+            dir_stack.append(dirname)
+            dir_include_stack.append(False)
+
+        dir_has_code = False
+        for file in files:
+            file_path = os.path.join(root, file)
+            if os.path.islink(file_path):
+                continue
+
+            filename = os.path.relpath(file_path, repo_path)
+            nodes = []
+            file_lang = None
+            file_content = ""
+
+            # Dispatch analysis
+            try:
+                if file.endswith(".py"):
+                    dir_has_code = True
+                    file_lang = "python"
+                    with open(file_path, "r") as f:
+                        file_content = f.read()
+                    nodes = analyze_file(file_path)  # Original Python analysis
+
+                # [新增] Notebook (.ipynb) 支持
+                elif file.endswith(".ipynb"):
+                    dir_has_code = True
+                    file_lang = "python"
+                    # 这里必须提取转换后的 Python 代码，并存入图节点的 code 属性
+                    # 否则后续 analyze_invokes 中的 ast.parse 会因为读取到原始 JSON 而报错
+                    with open(file_path, "r", encoding="utf-8") as f:
+                        nb = json.load(f)
+                        srcs = []
+                        for cell in nb.get("cells", []):
+                            if cell.get("cell_type") == "code":
+                                source = cell.get("source", [])
+                                if isinstance(source, list):
+                                    srcs.append("".join(source))
+                                else:
+                                    srcs.append(str(source))
+                        file_content = "\n\n".join(srcs)
+
+                    # 复用 analyze_notebook_file 逻辑 (或者这里其实已经提取了，直接调 analyze_file 也可以，但调用封装好的函数更清晰)
+                    # 为了效率，既然我们已经提取了 code，可以直接调 analyze_file
+                    nodes = analyze_file(file_path, code_content=file_content)
+
+                elif file.endswith(".sol"):
+                    dir_has_code = True
+                    file_lang = "solidity"
+                    with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+                        file_content = f.read()
+                    nodes = analyze_solidity_file(file_path)
+                elif file.endswith((".cpp", ".cc", ".cxx", ".h", ".hpp", ".c")):
+                    dir_has_code = True
+                    file_lang = "cpp"
+                    with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+                        file_content = f.read()
+                    nodes = analyze_cpp_file(file_path)
+                elif file.endswith(".rs"):
+                    dir_has_code = True
+                    file_lang = "rust"
+                    with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+                        file_content = f.read()
+                    nodes = analyze_rust_file(file_path)
+                else:
+                    continue
+            except Exception:
+                continue
+
+            graph.add_node(filename, type=NODE_TYPE_FILE, code=file_content, language=file_lang)
+            file_nodes[filename] = file_path
+
+            # add edges with type=contains
+            graph.add_edge(dirname, filename, type=EDGE_TYPE_CONTAINS)
+            for node in nodes:
+                full_name = f"{filename}:{node['name']}"
+                graph.add_node(
+                    full_name,
+                    type=node["type"],
+                    code=node["code"],
+                    start_line=node["start_line"],
+                    end_line=node["end_line"],
+                    language=file_lang
+                )
+
+                # Determine parent (namespace/class nesting)
+                if file_lang == "cpp":
+                    # C++ uses :: separator
+                    name_parts = node["name"].split("::")
+                    joiner = "::"
+                else:
+                    # Python/Solidity/Rust use . separator
+                    name_parts = node["name"].split(".")
+                    joiner = "."
+
+                if len(name_parts) == 1:
+                    graph.add_edge(filename, full_name, type=EDGE_TYPE_CONTAINS)
+                else:
+                    parent_name = joiner.join(name_parts[:-1])
+                    full_parent_name = f"{filename}:{parent_name}"
+                    if graph.has_node(full_parent_name):
+                        graph.add_edge(full_parent_name, full_name, type=EDGE_TYPE_CONTAINS)
+                    else:
+                        graph.add_edge(filename, full_name, type=EDGE_TYPE_CONTAINS)
+
+        if dir_has_code:
+            for i in range(len(dir_include_stack)):
+                dir_include_stack[i] = True
+
+    # check last traversed directory
+    while len(dir_stack) > 0:
+        if not dir_include_stack[-1]:
+            graph.remove_node(dir_stack[-1])
+        dir_stack.pop()
+        dir_include_stack.pop()
+
+    ## add imports edges
+    for filename, filepath in file_nodes.items():
+        lang = graph.nodes[filename].get("language")
+
+        if lang == "python":
+            try:
+                imports = find_imports(filepath, repo_path)
+                add_imports(filename, imports, graph, repo_path)  # Python specific edge adder
+            except SyntaxError:
+                continue
+        else:
+            imported_files = []
+            if lang == "solidity":
+                imported_files = find_imports_solidity(filepath, repo_path)
+            elif lang == "cpp":
+                imported_files = find_imports_cpp(filepath, repo_path)
+            elif lang == "rust":
+                imported_files = find_imports_rust(filepath, repo_path)
+
+            for imp in imported_files:
+                if graph.has_node(imp):
+                    graph.add_edge(filename, imp, type=EDGE_TYPE_IMPORTS, alias=None)
+
+    global_name_dict = defaultdict(list)
+    if global_import:
+        for node in graph.nodes():
+            if ":" in node:
+                node_name = node.split(":")[-1].split(".")[-1]  # Generic fallback
+                if "::" in node: node_name = node.split(":")[-1].split("::")[-1]  # C++
+                global_name_dict[node_name].append(node)
+
+    ## add edges start from class/function
+    for node, attributes in graph.nodes(data=True):
+        if attributes.get("type") not in [NODE_TYPE_CLASS, NODE_TYPE_FUNCTION]:
+            continue
+
+        lang = attributes.get("language")
+        invocations = []
+        inheritances = []
+        callee_name_dict = {}
+
+        # ---------------- PYTHON LOGIC (Original) ----------------
+        if lang == "python":
+            try:
+                caller_code_tree = ast.parse(graph.nodes[node]["code"])
+            except:
+                continue
+
+            callee_nodes, callee_alias = find_all_possible_callee(node, graph)
+            if fuzzy_search:
+                callee_name_dict = defaultdict(list)
+                for callee_node in set(callee_nodes):
+                    callee_name = callee_node.split(":")[-1].split(".")[-1]
+                    callee_name_dict[callee_name].append(callee_node)
+                for alias, callee_node in callee_alias.items():
+                    callee_name_dict[alias].append(callee_node)
+            else:
+                callee_name_dict = {
+                    callee_node.split(":")[-1].split(".")[-1]: callee_node
+                    for callee_node in callee_nodes[::-1]
+                }
+                callee_name_dict.update(callee_alias)
+
+            if attributes.get("type") == NODE_TYPE_CLASS:
+                invocations, inheritances = analyze_init(node, caller_code_tree, graph, repo_path)
+            else:
+                invocations = analyze_invokes(node, caller_code_tree, graph, repo_path)
+                inheritances = []
+
+        # ---------------- C++/Rust LOGIC (New) ----------------
+        elif lang in ["cpp", "rust"]:
+            try:
+                if lang == "cpp":
+                    invocations, inheritances = analyze_cpp_invokes_inherits(graph.nodes[node]["code"])
+                else:
+                    invocations, inheritances = analyze_rust_invokes_inherits(graph.nodes[node]["code"])
+
+                # Use global fuzzy search for C++/Rust
+                callee_name_dict = global_name_dict
+            except:
+                continue
+
+        else:
+            continue  # Solidity logic for invokes missing in original, keeping it that way
+
+        # Add Edges
+        # Invokes
+        for callee_name in set(invocations):
+            # Python uses dict/defaultdict, C++/Rust uses defaultdict(list)
+            # Normalize access:
+            targets = []
+            if isinstance(callee_name_dict, defaultdict) or lang in ["cpp", "rust"]:
+                targets = callee_name_dict.get(callee_name, [])
+            else:
+                t = callee_name_dict.get(callee_name)
+                if t: targets = [t]
+
+            for target in targets:
+                if target != node:  # Avoid self-loop if desired, though recursion exists
+                    graph.add_edge(node, target, type=EDGE_TYPE_INVOKES)
+
+            # Global fallback for Python if enabled
+            if lang == "python" and global_import and not targets:
+                global_fuzzy = global_name_dict.get(callee_name)
+                if global_fuzzy:
+                    for gfn in global_fuzzy:
+                        graph.add_edge(node, gfn, type=EDGE_TYPE_INVOKES)
+
+        # Inherits
+        for callee_name in set(inheritances):
+            targets = []
+            if isinstance(callee_name_dict, defaultdict) or lang in ["cpp", "rust"]:
+                targets = callee_name_dict.get(callee_name, [])
+            else:
+                t = callee_name_dict.get(callee_name)
+                if t: targets = [t]
+
+            for target in targets:
+                graph.add_edge(node, target, type=EDGE_TYPE_INHERITS)
+
+            if lang == "python" and global_import and not targets:
+                global_fuzzy = global_name_dict.get(callee_name)
+                if global_fuzzy:
+                    for gfn in global_fuzzy:
+                        graph.add_edge(node, gfn, type=EDGE_TYPE_INHERITS)
+
+    return graph
 
 
 def visualize_graph(G):

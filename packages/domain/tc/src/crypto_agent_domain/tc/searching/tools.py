@@ -1,18 +1,14 @@
 import os
 import urllib.error
 import urllib.request
-from typing import Annotated, Literal
+from typing import Annotated
 
 from langchain.tools import tool
 from langgraph.prebuilt import InjectedState
-from langgraph.types import Command
 
 from crypto_agent_capabilities.vector_search import vector_search_with_format_output
 from crypto_agent_domain.tc.rag.vector_store import get_vector_store
 from crypto_agent_domain.tc.searching.prompts import prompt_answering
-
-# ----------------- 初始化设置 -----------------
-os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com/'
 
 # ----------------- 查询函数 -----------------
 @tool
@@ -24,13 +20,14 @@ def search(keywords: str):
     Returns:
         A list of documents that are relevant to the query.
     """
+    collection_name = os.environ.get("TC_COLLECTION")
+    if not collection_name:
+        return "未配置 TC_COLLECTION，已跳过向量检索。"
+
     vector_store = get_vector_store()
     if vector_store is None:
         return "向量库不可用。"
 
-    collection_name = os.environ.get(
-        "TC_COLLECTION", os.environ.get("OE_AGENT_COLLECTION", "oe_agent_docs")
-    )
     return vector_search_with_format_output(
         keywords,
         vector_store=vector_store,
@@ -97,13 +94,9 @@ def mirror_fetch(url: str, max_bytes: int = 200_000, timeout: int = 8):
 
 
 @tool
-def transfer_to_planning_agent(state: Annotated[dict, InjectedState]) -> Command[
-    Literal["planning_agent"]]:
+def transfer_to_planning_agent(state: Annotated[dict, InjectedState]) -> str:
     """Transfer to planning_agent."""
-
-    return Command(
-        goto="planning_agent",
-    )
+    return "已识别为代码生成需求，请切换到 code_generate 流程继续。"
 
 
 @tool
