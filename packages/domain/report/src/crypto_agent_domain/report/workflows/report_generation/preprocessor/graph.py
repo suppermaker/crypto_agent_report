@@ -17,7 +17,7 @@ from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.runnables import RunnableConfig
 from .utils import generate_prompts
 from .schemas import schema
-
+script_dir = os.path.dirname(os.path.abspath(__file__))
 load_dotenv()
 # openwebui上下文注入的模式匹配
 _OPENWEBUI_PATTERN = re.compile(
@@ -78,8 +78,11 @@ def vector_files(state: ReportState):
             file_content.append(k)
         # print(file_api_result.json())
         # 将正文内容进行向量化存储
+        data_dir = os.path.join(script_dir, "data")
+        os.makedirs(data_dir, exist_ok=True)
         for f in file_api_result.json():
-            uri = f.get("id")[:12]
+            file_name = f.get("id")[:12]
+            uri = os.path.join(script_dir, "data", file_name)
             if(uri not in uris):
                 uris.append(embedding(uri, f.get("data").get("content")))
     print("向量化结束...") 
