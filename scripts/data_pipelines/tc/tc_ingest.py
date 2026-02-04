@@ -9,15 +9,17 @@ from crypto_agent_infra.llm.embedding.qwen import qwen_text_embedding_v4
 
 
 # 调试可以先用本地的milvus-lite数据库，正式上线部署前完成数据入库，换成部署的milvus数据库uri
-# MILVUS_URI = os.getenv("MILVUS_URI", "https://milvus.db.cryptollm.net")
+MILVUS_URI = os.getenv("MILVUS_URI", "https://milvus.db.cryptollm.net")
+
+#本地测试数据库
 MILVUS_URI = os.getenv(
     "MILVUS_URI",
     str((Path(__file__).resolve().parent / "milvus_0.6b.db").resolve()),
 )
 # 与入库时的collection名称保持一致
+#   第一次入库的名字：TC_COLLECTION=tc_twiki_collection
 COLLECTION_NAME = os.getenv(
-    "TC_COLLECTION",
-    os.getenv("OE_AGENT_COLLECTION", "oe_agent_docs"),
+    "TC_COLLECTION"
 )
 # Qwen embedding 单条输入长度限制（保守值，避免超 8192）
 MAX_EMBED_CHARS = int(os.getenv("MAX_EMBED_CHARS", "8000"))
@@ -220,9 +222,9 @@ def main() -> None:
     milvus_uri = _resolve_milvus_uri()
     vector_store = MilvusVectorStore(
         uri=milvus_uri,
-        db_name=os.getenv("TC_MILVUS_DB", "default"),
-        user=os.getenv("TC_MILVUS_USER", ""),
-        pwd=os.getenv("TC_MILVUS_PWD", ""),
+        db_name="db_crypto_tc",
+        user="user_crypto_tc",
+        pwd="xidianDBA",
     )
 
     batch_size = 8

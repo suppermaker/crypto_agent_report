@@ -8,14 +8,13 @@ from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from langgraph.prebuilt import InjectedState
 from langgraph.types import Command
 
-from crypto_agent_capabilities.code_search.plugins.location_tools.repo_ops.repo_ops import set_current_issue
+from crypto_agent_capabilities.code_search.plugins.location_tools.repo_ops.repo_ops import (
+    set_current_issue,
+)
 from crypto_agent_capabilities.vector_search import vector_search_with_format_output
 from crypto_agent_domain.tc.coding.utils.utils import get_task_instruction
 from crypto_agent_domain.tc.planning.prompts import prompt_recall
 from crypto_agent_domain.tc.rag.vector_store import get_vector_store
-
-# ----------------- 初始化设置 -----------------
-os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com/'
 
 # ----------------- 查询函数 -----------------
 @tool
@@ -27,13 +26,14 @@ def recall(keywords: str):
     Returns:
         A list of documents that are relevant to the query.
     """
+    collection_name = os.environ.get("TC_COLLECTION")
+    if not collection_name:
+        return "未配置 TC_COLLECTION，已跳过向量检索。"
+
     vector_store = get_vector_store()
     if vector_store is None:
         return "向量库不可用。"
 
-    collection_name = os.environ.get(
-        "TC_COLLECTION", os.environ.get("OE_AGENT_COLLECTION", "oe_agent_docs")
-    )
     return vector_search_with_format_output(
         keywords,
         vector_store=vector_store,
@@ -109,4 +109,5 @@ def transfer_to_coding_agent(
     return Command(
         goto="coding_agent",
         update={"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *messages]},
+        graph=Command.PARENT,
     )

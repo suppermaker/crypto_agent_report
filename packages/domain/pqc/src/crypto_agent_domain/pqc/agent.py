@@ -10,7 +10,7 @@ from crypto_agent_core.interfaces.agents import DomainAgent
 from .router import create_router_node
 from .workflows.default import create_general_pqc_agent
 from .workflows.security_analysis import create_security_analysis_workflow
-
+from .workflows.deep_report_agent import pqc_deep_report_workflow
 
 class AgentState(TypedDict):
     messages: Annotated[List[AnyMessage], add_messages]
@@ -37,6 +37,10 @@ class PQCAgent(DomainAgent):
                 "name": "general_pqc",
                 "description": "General Post-Quantum Cryptography Agent that answers general questions.",
             },
+            {
+                "name": "deep_report_agent",
+                "description": "写后量子领域报告的智能体，只要有“写报告”等字眼，必须使用它！！！（支持word格式）",
+            },
         ]
 
         router_node = create_router_node(candidates)
@@ -45,6 +49,7 @@ class PQCAgent(DomainAgent):
         workflow.add_node("router", router_node)
         workflow.add_node("security_analysis", security_workflow)
         workflow.add_node("general_pqc", general_workflow)
+        workflow.add_node("deep_report_agent", pqc_deep_report_workflow)
 
         workflow.add_edge(START, "router")
 

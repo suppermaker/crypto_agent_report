@@ -1,0 +1,52 @@
+[project]
+name = "crypto-agent-he"
+version = "0.1.0"
+description = "同态加密(HE)智能体"
+readme = "README.md"
+requires-python = ">=3.11"
+
+dependencies = [
+    "crypto-agent-core",
+    "crypto-agent-infra",
+    "crypto-agent-code-search",
+    "crypto-agent-vector-search",
+    "numpy>=1.24.0",          # 数值计算基础库
+    "tenseal>=0.3.14",        # CKKS/BFV 常用库 (Python封装)
+]
+
+[tool.uv.sources]
+crypto-agent-core = { workspace = true }
+crypto-agent-infra = { workspace = true }
+crypto-agent-code-search = { workspace = true }
+crypto-agent-vector-search = { workspace = true }
+
+# 添加入口点
+[project.entry-points."crypto_agent.domain"]
+he_agent = "crypto_agent_domain.he.agent:HEAgent"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/crypto_agent_domain"]
+
+[tool.ruff.lint]
+extend-select = ["I"]
+exclude = [
+    ".git",
+    ".venv",
+    "__pycache__",
+    "build",
+    "dist",
+    "migrations",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = [
+    "crypto_agent",
+    "crypto_agent_domain",
+    "crypto_agent_capabilities",
+    "crypto_agent_infra",
+    "crypto_agent_core",
+]

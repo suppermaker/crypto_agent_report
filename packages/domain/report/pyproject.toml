@@ -8,24 +8,24 @@ authors = [
 ]
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "dashscope>=1.25.9",           # 匹配第一份最低版本要求
+    "dashscope>=1.25.9",           
     "deepagents>=0.3.8",
     "docxpy>=0.8.5",
     "docxtpl>=0.20.2",
-    "fastapi>=0.116.1",            # 回退到第一份的版本
+    "fastapi>=0.116.1",            
     "fitz>=0.0.1.dev2",
     "frontend>=0.0.3",
-    "langchain-community>=0.3.21", # 关键：回退到 0.3.x 体系
-    "langchain-milvus>=0.2.1",     # 关键：回退到 0.2.x 体系
-    "langchain-openai>=0.3.35",    # 关键：回退到 0.3.x 体系
-    "langgraph>=0.5.3",            # 关键：回退到 0.5.x 体系
+    "langchain-community>=0.3.21", 
+    "langchain-milvus>=0.2.1",    
+    "langchain-openai>=0.3.35",    
+    "langgraph>=1.0.7",           
     "openpyxl>=3.1.5",
-    "pillow>=11.3.0",              # 回退到 11.x
-    "pydantic>=2.0.0,<2.12.0",     # 限制 Pydantic 版本以防破坏旧版 LangGraph
+    "pillow>=11.3.0",             
+    "pydantic>=2.0.0,<2.12.0",     
     "pymilvus[milvus-lite]==2.6.6",
-    "python-docx>=1.1.0",          # 建议使用 python-docx 别名，版本与 docx 0.2.4 兼容
-    "python-dotenv>=1.1.1",        # 回退到第一份的版本
-    "tools>=1.0.21",               # 回退到第一份的版本
+    "python-docx>=1.1.0",         
+    "python-dotenv>=1.1.1",        
+    "tools>=1.0.21",               
     "uvicorn>=0.30.0",
 ]
 

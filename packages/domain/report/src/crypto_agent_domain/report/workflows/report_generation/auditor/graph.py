@@ -9,6 +9,9 @@ import os
 from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.runnables import RunnableConfig
 from crypto_agent_infra.storage.oss.minio_store import MinioStore
+from pathlib import Path
+import datetime
+import time
 
 s3_store = MinioStore(
     os.environ.get("S3_ENDPOINT"),
@@ -16,6 +19,7 @@ s3_store = MinioStore(
     os.environ.get("S3_SECRET_KEY"),
     "generated-files",
 )
+BASE_DIR = Path(__file__).parent.resolve()
 
 async def upload_local_file(file_path: str, user_id: str, chat_id: str):
     # 1. 定义本地文件路径
@@ -39,6 +43,32 @@ async def upload_local_file(file_path: str, user_id: str, chat_id: str):
         return download_url
     except Exception as e:
         print(f"上传发生错误: {e}")
+
+
+def cleanup_old_files(directory_path: str):
+    target_dir = (BASE_DIR / directory_path).resolve()
+    # 确保路径存在且是文件夹
+    if not target_dir.exists() or not target_dir.is_dir():
+        print("路径不存在或不是文件夹")
+        return
+    HOURS_THRESHOLD = 10
+    SECONDS_THRESHOLD = HOURS_THRESHOLD * 3600
+
+    current_time = time.time()
+    
+    for file_path in target_dir.iterdir():
+        # 只处理文件，跳过子文件夹
+        if file_path.is_file():
+            creation_time = file_path.stat().st_mtime
+            
+            # 计算时间差（单位：秒）
+            age_in_seconds = current_time - creation_time
+            
+            if age_in_seconds > SECONDS_THRESHOLD:
+                # 执行删除
+                file_path.unlink()
+                print(f"已删除过期文件: {file_path.name}")
+    return
 
 async def node_audit(state: ReportState, config: RunnableConfig) -> dict:
     """
@@ -67,6 +97,11 @@ async def node_audit(state: ReportState, config: RunnableConfig) -> dict:
             os.remove(draft_path)
     except Exception as e:
         print(f"⚠️ 删除临时文件失败: {e}")
+
+    ##删除过期的文件
+    middle_file_fir = ["../writer/output/","../../image/nodes/sessions_data/"]
+    for fir in middle_file_fir:
+        cleanup_old_files(fir)
 
     msg_lines = []
     audit_passed = integrity_res["passed"] and consistency_res["passed"]

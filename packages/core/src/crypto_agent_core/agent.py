@@ -16,11 +16,6 @@ from crypto_agent_infra.sandbox.DaytonaBackend import init_sandbox_backend
 class AgentState(TypedDict):
     messages: Annotated[list[AnyMessage], add_messages]
     internal_messages: Annotated[list[AnyMessage], add_messages]
-    # 各子Agent需要持久化维护的信息
-    key_info: Optional[dict] = None
-    file_list: Optional[list] = None
-    file_content: Optional[list] = None
-    file_vector_uri: Optional[list] = None
 
 
 def create_main_agent():

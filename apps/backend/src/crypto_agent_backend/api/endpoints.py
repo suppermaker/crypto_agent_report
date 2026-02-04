@@ -143,7 +143,7 @@ async def list_models():
         "object": "list",
         "data": [
             {
-                "id": "ykw",
+                "id": model["id"],
                 "object": "model",
                 "created": 1677610602,
                 "owned_by": "custom",

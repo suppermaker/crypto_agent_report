@@ -6,17 +6,12 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 
 from crypto_agent_backend.api.endpoints import router
+
 load_dotenv()
 log_level = os.getenv("LOG_LEVEL", "INFO").upper()
 logging.basicConfig(level=log_level)
 
-
-
-app = FastAPI(
-    title="LangGraph Agent OpenAI API",
-    description="LangGraph Agent的OpenAI兼容接口",
-    version="1.0.0",
-)
+app = FastAPI(title="玄知 Agent API", version="3.0")
 app.include_router(router)
 
 

@@ -7,11 +7,11 @@
 
 环境变量：
 - `TC_DATA_DIR`: 指定原始数据目录
-- `TC_COLLECTION`: Milvus 集合名，默认 `oe_agent_docs`
+- `TC_COLLECTION`: Milvus 集合名（必填）
 - `TC_VECTOR_STORE_MODE`: `local`（默认）或 `server`
 - `TC_MILVUS_LOCAL_URI`: 本地 MilvusLite 数据库路径
 - `TC_MILVUS_LITE_ADDRESS`: MilvusLite 启动地址（默认 `127.0.0.1:19530`）
-- `TC_MILVUS_URI`/`MILVUS_URI`: Milvus 连接信息（服务端或本地文件 URI）
+- `MILVUS_URI`: Milvus 连接信息（服务端或本地文件路径）
 - `MILVUS_HOST`/`MILVUS_PORT`: 未设置 URI 时的服务端地址
 - `TC_MILVUS_DB`/`TC_MILVUS_USER`/`TC_MILVUS_PWD`: （可选）Milvus 认证信息
 - `QWEN_API_KEY`: Qwen Embedding API Key（用于生成向量）
