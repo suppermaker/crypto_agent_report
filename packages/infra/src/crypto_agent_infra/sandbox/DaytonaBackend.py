@@ -5,16 +5,14 @@ import shlex
 import string
 import time
 from contextlib import contextmanager
-from functools import wraps
 from pathlib import Path
-from typing import Generator, List, Tuple, Callable, Any
+from typing import Callable, Generator, List, Tuple
 
 from daytona import (
     CreateSandboxFromSnapshotParams,
     Daytona,
     DaytonaConfig,
     DaytonaError,
-    DaytonaNotFoundError,
     Sandbox,
 )
 from daytona_api_client_async import SandboxState
@@ -54,8 +52,8 @@ class DaytonaBackend(BaseSandbox):
         return self._sandbox.id
 
     def execute(
-            self,
-            command: str,
+        self,
+        command: str,
     ) -> ExecuteResponse:
         """Execute a command in the sandbox and return ExecuteResponse.
 
@@ -181,7 +179,7 @@ def _run_sandbox_setup(backend: SandboxBackendProtocol, setup_script_path: str) 
 
 @contextmanager
 def create_daytona_sandbox(
-        *, sandbox_id: str | None = None, setup_script_path: str | None = None
+    *, sandbox_id: str | None = None, setup_script_path: str | None = None
 ) -> Generator[SandboxBackendProtocol, None, None]:
     """Create Daytona sandbox.
 
@@ -252,7 +250,7 @@ def create_daytona_sandbox(
 
 
 def upload_agent_skills(
-        backend, local_skills_root: str, remote_skills_root: str = "/home/daytona/skills"
+    backend, local_skills_root: str, remote_skills_root: str = "/home/daytona/skills"
 ):
     """
     递归扫描本地 skills 目录并批量上传到 Daytona 沙箱。
@@ -304,7 +302,8 @@ def init_sandbox() -> Sandbox:
             print(f"检测到沙箱 {sandbox.name} 处于关停状态，正在唤醒...")
             daytona.start(sandbox)
             sandbox = daytona.get(sandbox_name)
-    except DaytonaNotFoundError:
+    except Exception as e:
+        print(e)
         sandbox = daytona.create(
             CreateSandboxFromSnapshotParams(name=sandbox_name, snapshot=snapshot)
         )  # 默认15分钟关机 7天归档
@@ -326,21 +325,22 @@ def set_current_snapshot(snapshot: str | None) -> None:
 
 
 @contextmanager
-def sandbox_snapshot(snapshot: str | None) -> Generator[Callable[[], Sandbox], None, None]:
+def sandbox_snapshot(
+    snapshot: str | None,
+) -> Generator[Callable[[ToolRuntime[None, dict] | None], DaytonaBackend], None, None]:
     """
     上下文管理器，在其作用域内设置当前线程使用的沙箱快照名称。
     Args:
         snapshot: Daytona服务中已存在的快照名称
     Yields:
-        init_sandbox: 函数，调用后返回使用指定快照的Sandbox实例
+        init_sandbox_backend: 函数，调用后在作用域内返回快照的SandboxBackend工厂函数，
     Usage:
         with sandbox_snapshot("snapshot_name") as init_sandbox:
-            sandbox = init_sandbox()
+            sandbox_backend = init_sandbox()
     """
     previous_snapshot = ThreadStateContext().get("sandbox_snapshot")
     set_current_snapshot(snapshot)
     try:
-        yield init_sandbox
+        yield init_sandbox_backend
     finally:
         set_current_snapshot(previous_snapshot)
-
