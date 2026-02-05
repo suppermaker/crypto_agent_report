@@ -17,6 +17,7 @@ members = [
     "crypto-agent-abe",
     "crypto-agent-backend",
     "crypto-agent-bc",
+    "crypto-agent-capa",
     "crypto-agent-code-search",
     "crypto-agent-core",
     "crypto-agent-dp",
@@ -671,6 +672,23 @@ requires-dist = [
     { name = "crypto-agent-infra", editable = "packages/infra" },
     { name = "langchain-tavily", specifier = "==0.2.17" },
     { name = "tavily", specifier = "==1.1.0" },
+]
+
+[[package]]
+name = "crypto-agent-capa"
+version = "0.1.0"
+source = { editable = "packages/domain/capa" }
+dependencies = [
+    { name = "deepagents" },
+    { name = "langchain" },
+    { name = "langgraph" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "deepagents", specifier = ">=0.3.8" },
+    { name = "langchain", specifier = ">=1.2.7" },
+    { name = "langgraph", specifier = ">=1.0.7" },
 ]
 
 [[package]]
