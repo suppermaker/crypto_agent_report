@@ -7,7 +7,6 @@ limited to the PQC domain search client.
 from __future__ import annotations
 from dataclasses import dataclass, field
 from concurrent.futures import ThreadPoolExecutor
-import importlib.util
 import logging
 import os
 from typing import Any, Dict, List, Optional, Sequence
@@ -15,7 +14,7 @@ from urllib.parse import urlparse, urlunparse
 
 from pydantic import BaseModel, Field
 
-from ...core.models import default_model, embed_model, rerank_model
+from ...core.models import default_model
 from ...core.config import PROJECT_ROOT
 from ...utils.structured_output import invoke_structured
 
@@ -56,7 +55,13 @@ def _looks_like_local_path(uri: str) -> bool:
     return os.path.exists(u)
 
 
-def _get_milvus_vector_store(*, uri: str) -> tuple[Any, Dict[str, Any], str]:
+def _get_milvus_vector_store(
+    *,
+    uri: str,
+    db_name: str = "default",
+    user: str = "",
+    pwd: str = "",
+) -> tuple[Any, Dict[str, Any], str]:
     """Create infra MilvusVectorStore (preferred) for vector retrieval."""
 
     try:
@@ -64,31 +69,21 @@ def _get_milvus_vector_store(*, uri: str) -> tuple[Any, Dict[str, Any], str]:
     except Exception as e:
         return None, {}, f"missing_infra_milvus_store: {repr(e)}"
 
-    db_name = (
-        os.getenv("MILVUS_DB_NAME")
-        or os.getenv("MILVUS_DATABASE")
-        or os.getenv("MILVUS_DB")
-        or "default"
-    )
-    user = os.getenv("MILVUS_USER") or os.getenv("MILVUS_USERNAME") or ""
-    pwd = (
-        os.getenv("MILVUS_PWD")
-        or os.getenv("MILVUS_PASSWORD")
-        or os.getenv("MILVUS_PASS")
-        or ""
-    )
+    db_name_s = str(db_name or "default").strip() or "default"
+    user_s = str(user or "").strip()
+    pwd_s = str(pwd or "").strip()
 
     try:
-        store = MilvusVectorStore(uri=uri, db_name=db_name, user=user, pwd=pwd)
+        store = MilvusVectorStore(uri=uri, db_name=db_name_s, user=user_s, pwd=pwd_s)
     except Exception as e:
-        return None, {"uri": uri, "db_name": db_name, "user": user}, repr(e)
+        return None, {"uri": uri, "db_name": db_name_s, "user": user_s}, repr(e)
 
     return (
         store,
         {
             "uri": uri,
-            "db_name": db_name,
-            "user": user,
+            "db_name": db_name_s,
+            "user": user_s,
         },
         "",
     )
@@ -376,12 +371,16 @@ def curate_search_results(
         source_type = st or "web"
 
         if apply_domain_policy:
-            allowed = True
-            if domain_policy is not None:
-                try:
-                    allowed = bool(domain_policy(domain, url)[0])
-                except Exception:
-                    allowed = True
+            # Vector DB results should bypass domain allowlist filtering.
+            if source_type == "vector":
+                allowed = True
+            else:
+                allowed = True
+                if domain_policy is not None:
+                    try:
+                        allowed = bool(domain_policy(domain, url)[0])
+                    except Exception:
+                        allowed = True
             if not allowed:
                 dropped_domain += 1
                 continue
@@ -493,66 +492,18 @@ def curate_search_results(
     return CuratedSearchResult(items=selected_items, issues=issues, debug=dbg)
 
 
-def _rerank_yes_no_scores(
-    *,
-    query: str,
-    passages: Sequence[str],
-    max_passage_chars: int = 3500,
-) -> List[float]:
-    q = str(query or "").strip()
-    if not q:
-        return [0.0 for _ in list(passages or [])]
-
-    docs: List[str] = []
-    for p in list(passages or []):
-        s = str(p or "").strip()
-        if max_passage_chars > 0 and len(s) > max_passage_chars:
-            s = s[:max_passage_chars]
-        docs.append(s)
-
-    if not docs:
-        return []
-
-    try:
-        results: Any = rerank_model(query=q, documents=docs, top_n=len(docs))
-    except Exception:
-        return [0.0 for _ in docs]
-
-    scores = [0.0 for _ in docs]
-    if isinstance(results, list):
-        for r in results:
-            if not isinstance(r, dict):
-                continue
-            try:
-                idx_raw: object = r.get("index")
-                score_raw: object = r.get("relevance_score")
-                if not isinstance(idx_raw, (int, str)):
-                    continue
-                if not isinstance(score_raw, (int, float, str)):
-                    continue
-                idx = int(str(idx_raw))
-                score = float(str(score_raw))
-            except Exception:
-                continue
-            if 0 <= idx < len(scores):
-                if score < 0.0:
-                    score = 0.0
-                elif score > 1.0:
-                    score = 1.0
-                scores[idx] = score
-
-    return scores
-
-
 def milvus_vector_search(
     *,
     questions: Sequence[str],
     milvus_uri: str = str(PROJECT_ROOT / "workspace/milvus_0.6b.db"),
+    db_name: str = "default",
+    user: str = "",
+    pwd: str = "",
     collection_name: str = "markdown_collection",
     top_k_per_question: int = 8,
     rerank_k: int = 8,
     snippet_max_chars: int = 400,
-    rerank_max_passage_chars: int = 3500,
+    vector_field: str = "embedding",
 ) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
     uri = str(milvus_uri or "").strip()
     if not uri:
@@ -578,33 +529,50 @@ def milvus_vector_search(
 
     issues: List[Dict[str, Any]] = []
 
-    store, store_dbg, store_err = _get_milvus_vector_store(uri=uri)
+    store, store_dbg, store_err = _get_milvus_vector_store(
+        uri=uri,
+        db_name=str(db_name or "default"),
+        user=str(user or ""),
+        pwd=str(pwd or ""),
+    )
     if store is None:
         issues.append({"type": "vector_search_connect_error", "error": store_err})
         return [], issues, {"store": store_dbg} if store_dbg else {}
 
-    per_question_retrieved = 0
-    per_question_reranked = 0
+    retrieved_total = 0
+    reranked_total = 0
     out: List[Dict[str, Any]] = []
 
     for q in cleaned_questions:
         try:
-            q_vec: List[float] = embed_model.embed_query(q)
+            from crypto_agent_capabilities.vector_search.vector_search import (
+                vector_search_with_rerank,
+            )
         except Exception as e:
             issues.append(
-                {"type": "vector_search_embed_error", "query": q, "error": repr(e)}
+                {"type": "vector_search_import_error", "query": q, "error": repr(e)}
             )
-            continue
-        if not q_vec:
-            issues.append({"type": "vector_search_embed_empty", "query": q})
             continue
 
         try:
-            res: Any = store.search(
-                str(collection_name or "markdown_collection"),
-                vectors=[q_vec],
-                limit=max(1, int(top_k_per_question or 1)),
-                output_fields=["*"],
+            docs = vector_search_with_rerank(
+                keywords=q,
+                vector_store=store,
+                collection_name=str(collection_name or "markdown_collection"),
+                top_k=max(1, int(top_k_per_question or 1)),
+                rerank_top_n=max(1, int(rerank_k or 1)),
+                # Be explicit to avoid returning large fields (e.g. embedding).
+                output_fields=[
+                    "id",
+                    "filename",
+                    "title",
+                    "url",
+                    "bib",
+                    "chunk_id",
+                    "text",
+                ],
+                filter_expr=None,
+                vector_field=vector_field,
             )
         except Exception as e:
             issues.append(
@@ -612,75 +580,69 @@ def milvus_vector_search(
             )
             continue
 
-        hits: List[Any] = []
-        if isinstance(res, list) and res:
-            first = res[0]
-            if isinstance(first, list):
-                hits = list(first)
-
-        passages: List[str] = []
-        docs_meta: List[Dict[str, Any]] = []
-        docs_ids: List[str] = []
-        for h in hits:
-            meta = getattr(h, "metadata", None)
-            meta_d = meta if isinstance(meta, dict) else {}
-            text = (
-                meta_d.get("text")
-                or meta_d.get("content")
-                or meta_d.get("page_content")
-                or ""
+        if not isinstance(docs, list):
+            issues.append(
+                {
+                    "type": "vector_search_result_error",
+                    "query": q,
+                    "error": f"unexpected_result_type: {type(docs)!r}",
+                }
             )
-            if not isinstance(text, str) or not text.strip():
+            continue
+
+        retrieved_total += len(docs)
+        reranked_total += len(docs)
+
+        for i, doc in enumerate(docs):
+            if not isinstance(doc, dict):
                 continue
-            hid = getattr(h, "id", None)
-            docs_ids.append(str(hid) if hid is not None else "")
-            passages.append(text)
-            docs_meta.append(meta_d)
+            meta_any = doc.get("metadata")
+            meta = meta_any if isinstance(meta_any, dict) else {}
+            content = str(doc.get("page_content") or "").strip()
+            if not content:
+                continue
 
-        per_question_retrieved += len(passages)
-
-        rerank_top = max(1, int(rerank_k or 1))
-        try:
-            scores = _rerank_yes_no_scores(
-                query=q,
-                passages=passages[:rerank_top],
-                max_passage_chars=rerank_max_passage_chars,
-            )
-        except Exception as e:
-            issues.append({"type": "vector_rerank_error", "query": q, "error": repr(e)})
-            scores = [0.0 for _ in passages[:rerank_top]]
-
-        per_question_reranked += len(scores)
-
-        for i, score in enumerate(scores):
-            meta = docs_meta[i] if i < len(docs_meta) else {}
             source = str(meta.get("source") or meta.get("url") or "").strip()
+            doc_id = doc.get("id")
             pk = str(
                 meta.get("pk")
                 or meta.get("id")
                 or meta.get("milvus_id")
-                or (docs_ids[i] if i < len(docs_ids) else "")
+                or (str(doc_id) if doc_id is not None else "")
                 or ""
             ).strip()
-            url = source or (
-                f"milvus://{collection_name}/{pk}"
-                if pk
-                else f"milvus://{collection_name}/{q}#{i}"
+
+            # Prefer DB fields when present.
+            url = str(meta.get("url") or meta.get("source") or "").strip()
+            if not url:
+                url = (
+                    f"milvus://{collection_name}/{pk}"
+                    if pk
+                    else f"milvus://{collection_name}/{q}#{i}"
+                )
+
+            title = str(meta.get("title") or "").strip()
+            if not title:
+                h1 = str(meta.get("Header1") or meta.get("header1") or "").strip()
+                h2 = str(meta.get("Header2") or meta.get("header2") or "").strip()
+                fn = str(meta.get("filename") or "").strip()
+                title = h2 or h1 or fn or url
+
+            smc = int(snippet_max_chars or 0)
+            snippet = (
+                content.replace("\n", " ")
+                if smc <= 0
+                else content.replace("\n", " ")[:smc]
             )
+            score = float(doc.get("rerank_score", 0.0) or 0.0)
 
-            h1 = str(meta.get("Header1") or meta.get("header1") or "").strip()
-            h2 = str(meta.get("Header2") or meta.get("header2") or "").strip()
-            title = h2 or h1 or (source if source else url)
-
-            content = passages[i]
-            snippet = content.strip().replace("\n", " ")[:snippet_max_chars]
             out.append(
                 {
                     "title": title,
                     "url": url,
                     "snippet": snippet,
                     "raw_content": content,
-                    "score": float(score),
+                    "score": score,
                     "source_type": "vector",
                     "domain": _domain_of(url),
                 }
@@ -706,22 +668,11 @@ def milvus_vector_search(
         "questions_in": len(cleaned_questions),
         "top_k_per_question": int(top_k_per_question or 0),
         "rerank_k": int(rerank_k or 0),
-        "retrieved_total": per_question_retrieved,
-        "reranked_total": per_question_reranked,
+        "retrieved_total": retrieved_total,
+        "reranked_total": reranked_total,
         "candidates_out": len(merged),
     }
     return merged, issues, dbg
-
-
-def _vector_search_available(*, milvus_uri: str) -> tuple[bool, str]:
-    uri = str(milvus_uri or "").strip()
-    if not uri:
-        return False, "missing_milvus_uri"
-    if not os.path.exists(uri):
-        return False, f"milvus_db_not_found: {uri}"
-    if importlib.util.find_spec("pymilvus") is None:
-        return False, "missing_pymilvus"
-    return True, ""
 
 
 @dataclass
@@ -750,6 +701,8 @@ def advanced_web_search(
     max_results = max(1, int(max_results_per_query or 1))
 
     def _run_tavily() -> tuple[List[Dict[str, Any]], List[Dict[str, Any]], int]:
+        if not bool(config.get("research_tavily_search_enabled", True)):
+            return [], [], 0
         from ...utils.web_search import tavily_search
 
         raw: List[Dict[str, Any]] = []
@@ -795,6 +748,9 @@ def advanced_web_search(
                 config.get("research_milvus_uri")
                 or str(PROJECT_ROOT / "workspace/milvus_0.6b.db")
             ),
+            db_name=str(config.get("research_milvus_db_name") or "default"),
+            user=str(config.get("research_milvus_user") or ""),
+            pwd=str(config.get("research_milvus_pwd") or ""),
             collection_name=str(
                 config.get("research_milvus_collection") or "markdown_collection"
             ),
@@ -804,9 +760,6 @@ def advanced_web_search(
             rerank_k=int(config.get("research_vector_rerank_k", 8) or 8),
             snippet_max_chars=int(
                 config.get("research_vector_snippet_max_chars", 400) or 400
-            ),
-            rerank_max_passage_chars=int(
-                config.get("research_rerank_passage_max_chars", 3500) or 3500
             ),
         )
 
