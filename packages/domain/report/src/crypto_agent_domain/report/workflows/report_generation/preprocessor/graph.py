@@ -26,8 +26,8 @@ _OPENWEBUI_PATTERN = re.compile(
 )
 model = ChatOpenAI(
         model="qwen-max",
-        base_url=os.getenv("OPENAI_BASE_URL"),
-        api_key=os.getenv("OPENAI_API_KEY"),
+        base_url=os.getenv("QWEN_BASE_URL"),
+        api_key=os.getenv("QWEN_API_KEY"),
         temperature=0,
         openai_api_key=None
     )

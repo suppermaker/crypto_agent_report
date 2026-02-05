@@ -113,12 +113,12 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
     "section_1_1": ChapterSchema(
         prompts=["prompt_1_1_context_1"], 
         key_info_filter=["系统名称"], 
-        dep_chapters=[]
+        dep_chapters=["system_info_table"]
     ),
     "section_1_3_1": ChapterSchema(
         prompts=["prompt_1_3_1_table_1"], 
         key_info_filter=[], 
-        dep_chapters=[]
+        dep_chapters=["system_info_table"]
     ),
     "section_1_3_2": ChapterSchema(
         prompts=["prompt_1_3_2_context_1"], 
@@ -559,7 +559,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
     "front_statement": ChapterSchema(
         prompts=["prompt_0_content1"], 
         key_info_filter=["系统名称"], 
-        dep_chapters=[]
+        dep_chapters=["system_info_table"]
     ),
     
     "front_conclusion": ChapterSchema(

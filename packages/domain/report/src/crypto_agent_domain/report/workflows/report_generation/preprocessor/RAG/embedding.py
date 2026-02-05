@@ -6,7 +6,7 @@ from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 embeddings = DashScopeEmbeddings(
     model="text-embedding-v3",
-    dashscope_api_key=os.getenv("OPENAI_API_KEY")
+    dashscope_api_key=os.getenv("QWEN_API_KEY")
 )
 def embedding(uri: str, content: str):
     # 初始化并创建本地 Milvus 向量库

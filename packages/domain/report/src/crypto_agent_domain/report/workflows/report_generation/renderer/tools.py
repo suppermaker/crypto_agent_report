@@ -46,7 +46,7 @@ def _convert_base64_to_image(doc, item_dict, key_name):
     base64_val = item_dict.get(key_name)
     
     WIDTH_MM = 150   # A4纸除去页边距后的最大宽度 (约 160mm)
-    HEIGHT_MM = 170  # 限制最大高度，防止竖图占满一页 (约半页高)
+    HEIGHT_MM = 110  # 限制最大高度，防止竖图占满一页 (约半页高)
 
     # 校验是否为有效的非空字符串
     if isinstance(base64_val, str) and base64_val.strip():
@@ -66,6 +66,7 @@ def _convert_base64_to_image(doc, item_dict, key_name):
             img_pil = Image.open(image_stream)
             orig_w, orig_h = img_pil.size
             aspect_ratio = orig_w / orig_h # 计算宽高比
+            print(f"DEBUG: 图片原始尺寸: {orig_w}x{orig_h}, 宽高比: {aspect_ratio:.2f}")
             final_width = None
             final_height = None
 
@@ -629,7 +630,7 @@ def get_session_img_path(thread_id: str) -> str:
     """根据 thread_id 生成独立的文件路径"""
 
     current_dir = os.path.dirname(os.path.abspath(__file__))
-    target_path = os.path.join(current_dir, "../../image/src/crypto_agent_domain/image/nodes/sessions_data")
+    target_path = os.path.join(current_dir, "../../image/nodes/sessions_data")
     STORAGE_DIR = os.path.abspath(target_path)
     # 清洗文件名，防止非法字符 (比如有人传了 '../../hack')
     safe_id = re.sub(r'[^a-zA-Z0-9_\-]', '_', thread_id)
