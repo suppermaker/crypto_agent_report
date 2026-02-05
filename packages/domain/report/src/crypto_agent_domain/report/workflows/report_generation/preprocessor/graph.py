@@ -176,6 +176,7 @@ def parse_user_info(state: ReportState):
             merged_info[key] = val
     for key, val in merged_info.items():
         # if key in state["key_info"] and state["key_info"][key] is None:
+        key = key.replace(",","，").replace("(", "（").replace(")", "）")
         if key in state["key_info"]: # 允许用户更新之前的系统信息
             state["key_info"][key] = val
         if "核心信息表" in key:
