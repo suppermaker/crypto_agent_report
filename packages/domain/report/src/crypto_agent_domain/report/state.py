@@ -34,7 +34,8 @@ class ReportState(TypedDict):
     report_draft_path: str          # 初稿路径
     current_files: List             #当前消息文件列表
     key_info_chapter: Dict
-    
+    core_info: Dict
+
     writer_chapter_index: int       # Writer 循环控制的索引，默认为 0
     
     # --- 最终产出 ---

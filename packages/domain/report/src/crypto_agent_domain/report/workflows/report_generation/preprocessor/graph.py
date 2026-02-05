@@ -145,6 +145,7 @@ def parse_user_info(state: ReportState):
 #     )
     parse_prompt_list = generate_prompts(schema, target_depth=2, prompt_template=parse_user_info_prompt)
     merged_info = {}
+    core_info = state.get("core_info", {})
     for prom in parse_prompt_list:
         ret = model.invoke([SystemMessage(content = prom["prompt"]), HumanMessage(content = user_message)], config={"callbacks": []})
         cleaned_content = ret.content.replace("```json", "").replace("```", "").strip()
@@ -178,8 +179,8 @@ def parse_user_info(state: ReportState):
         if key in state["key_info"]: # 允许用户更新之前的系统信息
             state["key_info"][key] = val
         if "核心信息表" in key:
-            print(key, val)
-    return {"key_info": state["key_info"]}
+            core_info[key.replace("核心信息表-", "")] = val
+    return {"key_info": state["key_info"], "core_info": core_info}
  
 async def update_state(state: ReportState, config: RunnableConfig):
     # 检查修正数据，避免下次路由错误
@@ -224,6 +225,20 @@ async def update_state(state: ReportState, config: RunnableConfig):
         
         url = f"http://172.18.23.188/measurement/detail/1/{user_id}/{thread_id}"
         msg = f"🔗 请[点击此处]({url})查看您的系统信息\n✅ 您可以在线检查并进行更新，如您无需修改，将立即为您生成报告。"
+        # 发送关键信息表数据
+        m_j = { 
+            "projectId": "3", 
+            "fileId": "1", 
+            "versionId": "1",
+            "chatId" : thread_id, 
+            "createBy": user_id, 
+            **state.get("core_info", {})
+        }
+        save_core_info = requests.post(f"{API_URL}/measured/save", json = m_j)
+        print("关键信息表保存状态：", save_core_info)
+        # 接收关键信息表数据
+
+
         await adispatch_custom_event(
             "content::custom", # 事件名称
             {
