@@ -138,6 +138,7 @@ class MilvusVectorStore(VectorStore):
         limit: int = 10,
         filter_expr: Optional[str] = None,
         output_fields: Optional[List[str]] = None,
+        vector_field: str = "vector",
         **kwargs,
     ) -> List[List[VectorSearchResult]]:
         if output_fields is None:
@@ -153,7 +154,7 @@ class MilvusVectorStore(VectorStore):
 
         raw_res = col.search(
             data=vectors,
-            anns_field="vector",
+            anns_field=vector_field,
             param=search_params,
             limit=limit,
             expr=filter_expr,
