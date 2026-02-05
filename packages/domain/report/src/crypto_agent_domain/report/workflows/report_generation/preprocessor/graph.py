@@ -251,7 +251,7 @@ async def update_state(state: ReportState, config: RunnableConfig):
     # 有记录 -> 获取接口数据，组装数据，info_end更新为true
     else:
         # 查询关键信息表
-        res_core = requests.get(f"http://10.19.1.16:8081/measured/detail/chat/encapsulation/{thread_id}")
+        res_core = requests.get(f"{API_URL}/measured/detail/chat/encapsulation/{thread_id}")
         res_core_json = res_core.json()
         key_info_chapter = res.get("data")
         key_info_chapter["front_conclusion"] = res_core_json.get("data", "")
