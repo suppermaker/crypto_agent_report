@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from langchain_core.messages import AIMessage, AnyMessage
+from langchain_core.messages import AnyMessage
 from langgraph.graph import StateGraph, add_messages
 from pydantic import BaseModel, Field
 
