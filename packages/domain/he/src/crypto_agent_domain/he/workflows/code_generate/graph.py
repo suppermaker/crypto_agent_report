@@ -28,6 +28,7 @@ from crypto_agent_capabilities.code_search.plugins.location_tools.repo_ops.repo_
     set_current_issue,
 )
 from crypto_agent_domain.he.workflows.code_generate.prompts import (
+    CODE_EXPLAIN_PROMPT,
     CODING_PROMPT,
     FIX_PROMPT,
     HOMOMORPHIC_ENCRYPTION_RULE,
@@ -452,10 +453,40 @@ def fix_node(state: MergedState):
 
 def should_fix(state: MergedState):
     if state["is_pass"]:
-        return "end"
+        return "explain"  # Pass -> Explain
     if state["iteration_count"] >= 3:
-        return "end"
+        return "explain"  # Max Retries -> Explain
     return "fix"
+
+
+def explain_code_node(state: MergedState):
+    """
+    Node: Explain Code
+    功能：任务结束前，结合用户原始需求解释代码，并告知改动点。
+    """
+    # 1. 获取最终代码
+    final_code = state.get("current_code", "")
+
+    # 2. 获取最初的用户需求 (遍历历史消息找到第一条 HumanMessage)
+    user_query = "用户未提供具体需求"
+    for msg in state["messages"]:
+        if isinstance(msg, HumanMessage):
+            user_query = msg.content
+            break
+
+    # 3. 组装 Prompt (已移除 upstream_plan)
+    prompt = CODE_EXPLAIN_PROMPT.format(user_query=user_query, code=final_code)
+
+    # 4. 调用 LLM
+    msg = HumanMessage(content=prompt)
+    response = llm.invoke(state["messages"] + [msg])
+
+    print(
+        f"📘 [Explanation] Generated explanation for {len(final_code)} chars of code."
+    )
+
+    # 返回结果
+    return {"messages": [response]}
 
 
 # --- 构建 Graph ---
@@ -481,6 +512,8 @@ workflow.add_node("generate_code", coding_node)
 workflow.add_node("test_code", test_node)
 workflow.add_node("review_code", review_node)
 workflow.add_node("fix_code", fix_node)
+
+workflow.add_node("explain_code", explain_code_node)
 
 # === Edges ===
 
@@ -541,9 +574,11 @@ workflow.add_edge("test_code", "review_code")
 
 # Review -> Fix
 workflow.add_conditional_edges(
-    "review_code", should_fix, {"end": END, "fix": "fix_code"}
+    "review_code", should_fix, {"fix": "fix_code", "explain": "explain_code"}
 )
 workflow.add_edge("fix_code", "test_code")
+workflow.add_edge("explain_code", END)
+
 
 # --- Compile ---
 code_generate_graph = workflow.compile()

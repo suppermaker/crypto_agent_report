@@ -1,389 +1,440 @@
 # Scheme Switching
 
 > **Relevant source files**
-> * [src/pke/examples/SCHEME_SWITCHING_CAPABILITY.md](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/examples/SCHEME_SWITCHING_CAPABILITY.md)
-> * [src/pke/examples/advanced-real-numbers-128.cpp](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/examples/advanced-real-numbers-128.cpp)
-> * [src/pke/examples/advanced-real-numbers.cpp](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/examples/advanced-real-numbers.cpp)
-> * [src/pke/examples/scheme-switching-serial.cpp](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/examples/scheme-switching-serial.cpp)
-> * [src/pke/examples/scheme-switching.cpp](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/examples/scheme-switching.cpp)
-> * [src/pke/extras/scheme-switching-timing.cpp](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/extras/scheme-switching-timing.cpp)
-> * [src/pke/include/scheme/ckksrns/ckksrns-schemeswitching.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/ckksrns/ckksrns-schemeswitching.h)
-> * [src/pke/include/schemebase/base-fhe.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/schemebase/base-fhe.h)
-> * [src/pke/lib/scheme/ckksrns/ckksrns-schemeswitching.cpp](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/lib/scheme/ckksrns/ckksrns-schemeswitching.cpp)
-> * [src/pke/unittest/utckksrns/UnitTestSchemeSwitch.cpp](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/unittest/utckksrns/UnitTestSchemeSwitch.cpp)
+> * [src/binfhe/examples/boolean-multi-input.cpp](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/binfhe/examples/boolean-multi-input.cpp)
+> * [src/binfhe/examples/boolean-truth-tables.cpp](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/binfhe/examples/boolean-truth-tables.cpp)
+> * [src/binfhe/include/binfhe-constants.h](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/binfhe/include/binfhe-constants.h)
+> * [src/binfhe/include/binfhecontext.h](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/binfhe/include/binfhecontext.h)
+> * [src/binfhe/lib/binfhe-constants-impl.cpp](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/binfhe/lib/binfhe-constants-impl.cpp)
+> * [src/binfhe/lib/binfhecontext.cpp](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/binfhe/lib/binfhecontext.cpp)
+> * [src/core/include/lattice/stdlatticeparms.h](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/core/include/lattice/stdlatticeparms.h)
+> * [src/core/lib/lattice/stdlatticeparms.cpp](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/core/lib/lattice/stdlatticeparms.cpp)
+> * [src/core/lib/math/dftransform.cpp](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/core/lib/math/dftransform.cpp)
+> * [src/pke/examples/README.md](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/examples/README.md)
+> * [src/pke/include/constants.h](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/include/constants.h)
+> * [src/pke/include/scheme/scheme-swch-params.h](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/include/scheme/scheme-swch-params.h)
+> * [src/pke/lib/constants-impl.cpp](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/constants-impl.cpp)
 
 ## Purpose and Scope
 
-Scheme Switching in OpenFHE enables the conversion of ciphertexts between different homomorphic encryption schemes, specifically between CKKS (for real number arithmetic) and FHEW/TFHE (for binary/integer operations). This capability allows developers to leverage the strengths of each scheme: CKKS for efficient approximate arithmetic on real numbers and FHEW for exact computation on integers and efficient boolean operations. By combining these schemes, complex operations that would be difficult to implement in a single scheme can be performed efficiently.
+This document describes **Scheme Switching** functionality in OpenFHE, which enables hybrid homomorphic computations by converting ciphertexts between CKKS (approximate arithmetic over packed vectors) and FHEW (Boolean operations over individual bits). Scheme switching allows applications to leverage the strengths of both cryptosystems: CKKS for efficient arithmetic operations and FHEW for Boolean circuit evaluation, comparison operations, and non-polynomial function evaluation via lookup tables.
 
-This page covers the implementation, usage patterns, and limitations of the scheme switching capability in OpenFHE. For information about the individual encryption schemes themselves, see [BGV Scheme](/openfheorg/openfhe-development/3.1-bgv-scheme), [BFV Scheme](/openfheorg/openfhe-development/3.2-bfv-scheme), [CKKS Scheme](/openfheorg/openfhe-development/3.3-ckks-scheme), and [Binary FHE](/openfheorg/openfhe-development/3.4-binary-fhe).
+For information about the CKKS scheme, see [4. CKKS Scheme - Approximate Arithmetic](/pfsongzw/openfhe-development/4-ckks-scheme-approximate-arithmetic). For information about BinFHE Boolean operations, see [7.1 BinFHE Context and Operations](/pfsongzw/openfhe-development/7.1-binfhe-context-and-operations).
 
-## Overview of Scheme Switching
+**Sources**: [src/pke/examples/README.md L41-L42](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/examples/README.md#L41-L42)
 
-Scheme switching allows operations to be performed in the most suitable encryption scheme. For example, comparison operations are more efficient in FHEW, while arithmetic on real numbers is more efficient in CKKS.
+ [src/pke/include/constants.h
 
-```mermaid
-flowchart TD
+63](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/include/constants.h#L63-L63)
 
-subgraph FHEW_Scheme_BinaryInteger ["FHEW Scheme (Binary/Integer)"]
-end
+---
 
-subgraph CKKS_Scheme_Real_Numbers ["CKKS Scheme (Real Numbers)"]
-end
+## Architectural Overview
 
-CKKS_Ciphertext["CKKS Ciphertext"]
-CKKS_Operations["CKKS Operations:- Approximate arithmetic- Vector operations- Matrix operations"]
-FHEW_Ciphertext["FHEW Ciphertext"]
-FHEW_Operations["FHEW Operations:- Boolean gates- Comparisons- Floor function- Lookup tables"]
+Scheme switching bridges two independent cryptographic systems within OpenFHE, enabling bidirectional ciphertext conversion:
+
 ```
 
-**Diagram: Scheme Switching Between CKKS and FHEW**
-
-Sources: [src/pke/lib/scheme/ckksrns/ckksrns-schemeswitching.cpp L32-L34](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/lib/scheme/ckksrns/ckksrns-schemeswitching.cpp#L32-L34)
-
- [src/pke/include/schemebase/base-fhe.h L139-L175](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/schemebase/base-fhe.h#L139-L175)
-
-## Scheme Switching Components
-
-The scheme switching functionality is implemented primarily in the `SWITCHCKKSRNS` class, which extends the `FHERNS` class. It provides methods for converting between CKKS and FHEW ciphertexts and for performing operations that require both schemes.
-
-```mermaid
-classDiagram
-    class FHERNS {
-        +virtual methods for FHE operations
-    }
-    class SWITCHCKKSRNS {
-        -BinFHEContext m_ccLWE
-        -NativeInteger m_modulus_LWE
-        -NativeInteger m_modulus_CKKS_initial
-        -NativeInteger m_modulus_CKKS_from
-        -uint32_t m_numSlotsCKKS
-        -uint32_t m_numCtxts
-        -uint32_t m_dim1CF
-        -uint32_t m_dim1FC
-        -uint32_t m_LCF
-        -uint32_t m_LFC
-        +EvalCKKStoFHEWSetup()
-        +EvalCKKStoFHEWKeyGen()
-        +EvalCKKStoFHEWPrecompute()
-        +EvalCKKStoFHEW()
-        +EvalFHEWtoCKKSSetup()
-        +EvalFHEWtoCKKSKeyGen()
-        +EvalFHEWtoCKKS()
-        +EvalSchemeSwitchingSetup()
-        +EvalSchemeSwitchingKeyGen()
-        +EvalCompareSchemeSwitching()
-        +EvalMinSchemeSwitching()
-        +EvalMaxSchemeSwitching()
-    }
-    FHERNS -- SWITCHCKKSRNS
 ```
 
-**Diagram: Scheme Switching Class Architecture**
+**Key Components**:
 
-Sources: [src/pke/include/scheme/ckksrns/ckksrns-schemeswitching.h L54-L285](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/ckksrns/ckksrns-schemeswitching.h#L54-L285)
+* **CKKS Domain**: Approximate arithmetic on packed vectors; uses `CryptoContext` with CKKS scheme
+* **FHEW Domain**: Boolean operations on individual encrypted bits; uses `BinFHEContext`
+* **SchSwchParams**: Configuration object that stores parameters for both directions of switching
+* **Linear Transforms**: Matrix multiplications performed during switching to align data formats
 
-## Conversion Processes
+**Use Cases**:
 
-### CKKS to FHEW Conversion
+1. **Functional Bootstrapping**: Switch from CKKS to FHEW, evaluate discrete lookup table via `EvalFunc`, switch back
+2. **Comparison Operations**: Use FHEW's `EvalSign` for sign/comparison after switching from CKKS
+3. **Argmin/Argmax**: Compute minimum/maximum index using FHEW Boolean circuits
+4. **Hybrid Circuits**: Combine arithmetic-heavy CKKS computations with Boolean logic in FHEW
 
-The process of converting a CKKS ciphertext to FHEW ciphertexts involves the following steps:
+**Sources**: [src/pke/include/scheme/scheme-swch-params.h L1-L234](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/include/scheme/scheme-swch-params.h#L1-L234)
 
-1. **Setup**: Initialize both CKKS and FHEW contexts and generate necessary keys.
-2. **Precomputation**: Prepare the decoding matrix and scale to ensure correct conversion.
-3. **Conversion**: Transform the CKKS ciphertext into multiple FHEW ciphertexts, each encrypting a slot from the CKKS ciphertext.
+ [src/pke/examples/README.md L41-L42](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/examples/README.md#L41-L42)
 
-```mermaid
-sequenceDiagram
-  participant User
-  participant CKKS
-  participant FHEW
-  participant SwitchEngine
+---
 
-  User->CKKS: Create context & keys
-  User->SwitchEngine: EvalCKKStoFHEWSetup(params)
-  SwitchEngine->FHEW: Generate FHEW context
-  SwitchEngine-->User: Return FHEW private key
-  User->SwitchEngine: EvalCKKStoFHEWKeyGen(keyPair, lwesk)
-  User->SwitchEngine: Generate switching keys
-  User->SwitchEngine: EvalCKKStoFHEWPrecompute(scale)
-  SwitchEngine-->User: Precompute decoding matrices
+## SchSwchParams Configuration
+
+The `SchSwchParams` class encapsulates all parameters required for scheme switching. It must be configured with information from both the CKKS `CryptoContext` and desired FHEW settings.
+
+### SchSwchParams Class Structure
+
 ```
 
-**Diagram: CKKS to FHEW Conversion Process**
-
-Sources: [src/pke/lib/scheme/ckksrns/ckksrns-schemeswitching.cpp L148-L302](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/lib/scheme/ckksrns/ckksrns-schemeswitching.cpp#L148-L302)
-
- [src/pke/examples/scheme-switching.cpp L67-L229](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/examples/scheme-switching.cpp#L67-L229)
-
-### FHEW to CKKS Conversion
-
-The process of converting FHEW ciphertexts to a CKKS ciphertext involves:
-
-1. **Setup**: Initialize both CKKS and FHEW contexts and generate necessary keys.
-2. **Key Generation**: Generate keys for homomorphic evaluation of the FHEW decryption.
-3. **Conversion**: Homomorphically evaluate the FHEW decryption within CKKS, pack the results into CKKS slots.
-
-```mermaid
-sequenceDiagram
-  participant User
-  participant CKKS
-  participant FHEW
-  participant SwitchEngine
-
-  User->CKKS: Create context & keys
-  User->FHEW: Create context & keys
-  User->SwitchEngine: EvalFHEWtoCKKSSetup(ccCKKS, ccLWE, numSlots, logQ)
-  User->SwitchEngine: Initialize switching parameters
-  User->SwitchEngine: EvalFHEWtoCKKSKeyGen(keyPair, lwesk, params)
-  SwitchEngine-->User: Generate rotations keys
 ```
 
-**Diagram: FHEW to CKKS Conversion Process**
+### Parameter Descriptions
 
-Sources: [src/pke/lib/scheme/ckksrns/ckksrns-schemeswitching.cpp L739-L750](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/lib/scheme/ckksrns/ckksrns-schemeswitching.cpp#L739-L750)
+| Parameter | Type | Purpose | Default |
+| --- | --- | --- | --- |
+| `securityLevelCKKS` | `SecurityLevel` | Security level for CKKS context | `HEStd_128_classic` |
+| `securityLevelFHEW` | `BINFHE_PARAMSET` | Security level for FHEW context | `STD128` |
+| `numSlotsCKKS` | `uint32_t` | Number of slots in CKKS encryption | 0 (must set) |
+| `numValues` | `uint32_t` | Number of values to switch between schemes | 0 (must set) |
+| `ctxtModSizeFHEWLargePrec` | `uint32_t` | Ciphertext modulus size in FHEW for large precision | 25 bits |
+| `ctxtModSizeFHEWIntermedSwch` | `uint32_t` | Intermediate modulus size for security with FHEW ring dimension | 27 bits |
+| `bStepLTrCKKStoFHEW` | `uint32_t` | Baby-step for linear transform in CKKS→FHEW direction | 0 (auto) |
+| `bStepLTrFHEWtoCKKS` | `uint32_t` | Baby-step for linear transform in FHEW→CKKS direction | 0 (auto) |
+| `levelLTrCKKStoFHEW` | `uint32_t` | Level at which to perform linear transform (CKKS→FHEW) | 1 |
+| `levelLTrFHEWtoCKKS` | `uint32_t` | Level at which to perform linear transform (FHEW→CKKS) | 0 |
+| `arbitraryFunctionEvaluation` | `bool` | Enable arbitrary function evaluation (affects FHEW plaintext modulus) | `false` |
+| `useDynamicModeFHEW` | `bool` | Use dynamic bootstrapping in FHEW | `false` |
+| `computeArgmin` | `bool` | Enable argmin/argmax computation | `false` |
+| `oneHotEncoding` | `bool` | Return argmin result as one-hot encoding | `true` |
+| `useAltArgmin` | `bool` | Use alternative argmin requiring fewer automorphism keys | `false` |
 
- [src/pke/examples/scheme-switching.cpp L231-L382](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/examples/scheme-switching.cpp#L231-L382)
+### Configuration Workflow
 
-## Advanced Operations Using Scheme Switching
-
-Using the basic conversion operations, OpenFHE implements several higher-level functions that leverage the strengths of both schemes:
-
-### Comparison via Scheme Switching
-
-Compares two CKKS ciphertexts by:
-
-1. Computing their difference in CKKS
-2. Converting to FHEW
-3. Evaluating the sign function in FHEW
-4. Converting back to CKKS
-
-```mermaid
-flowchart TD
-
-CKKS_A["CKKS Ciphertext A"]
-Difference["Compute A-B (CKKS)"]
-CKKS_B["CKKS Ciphertext B"]
-ToFHEW["Convert to FHEW"]
-Sign["Evaluate Sign (FHEW)"]
-ToCKKS["Convert to CKKS"]
-Result["Result: A>B or A"]
-
-    Difference --> ToFHEW
-    ToFHEW --> Sign
-    Sign --> ToCKKS
-    ToCKKS --> Result
 ```
 
-**Diagram: Comparison via Scheme Switching**
-
-Sources: [src/pke/examples/scheme-switching.cpp L384-L497](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/examples/scheme-switching.cpp#L384-L497)
-
-### Min/Max and Argmin/Argmax
-
-Computes the minimum/maximum value and its position (argmin/argmax) in a vector encrypted in a CKKS ciphertext through an iterative binary tree approach:
-
-```mermaid
-flowchart TD
-
-Input["CKKS vector [a,b,c,d]"]
-Split["Split into pairs [a,b] and [c,d]"]
-Diff1["Compute differences a-b, c-d (CKKS)"]
-ConvertFHEW1["Convert to FHEW"]
-Sign1["Evaluate signs (FHEW)"]
-ConvertCKKS1["Convert back to CKKS"]
-Select1["Select smaller elements via multiplication (CKKS)"]
-NewVec["New vector [min(a,b), min(c,d)]"]
-Diff2["Compute difference min(a,b)-min(c,d) (CKKS)"]
-ConvertFHEW2["Convert to FHEW"]
-Sign2["Evaluate sign (FHEW)"]
-ConvertCKKS2["Convert back to CKKS"]
-Select2["Select minimum and its position (CKKS)"]
-Result["Result: min value and argmin"]
-
-    Input --> Split
-    Split --> Diff1
-    Diff1 --> ConvertFHEW1
-    ConvertFHEW1 --> Sign1
-    Sign1 --> ConvertCKKS1
-    ConvertCKKS1 --> Select1
-    Select1 --> NewVec
-    NewVec --> Diff2
-    Diff2 --> ConvertFHEW2
-    ConvertFHEW2 --> Sign2
-    Sign2 --> ConvertCKKS2
-    ConvertCKKS2 --> Select2
-    Select2 --> Result
 ```
 
-**Diagram: Min/Argmin Computation via Scheme Switching**
+**Important**: The method `SetParamsFromCKKSCryptocontextCalled()` must be invoked (typically by `EvalCKKStoFHEWSetup()`) before any getter methods work. Attempting to access parameters before this initialization throws an exception.
 
-Sources: [src/pke/examples/scheme-switching.cpp L498-L644](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/examples/scheme-switching.cpp#L498-L644)
+**Sources**: [src/pke/include/scheme/scheme-swch-params.h L45-L229](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/include/scheme/scheme-swch-params.h#L45-L229)
 
-## Setup and Usage
+---
 
-### Parameter Configuration
+## CKKS to FHEW Switching
 
-The following table summarizes important parameters for scheme switching:
+Switching from CKKS to FHEW extracts individual values from a packed CKKS ciphertext and converts them to separate LWE ciphertexts for Boolean operations.
 
-| Parameter | Description | Typical Values |
+### Switching Process Overview
+
+```
+
+```
+
+### Key Parameters
+
+* **`levelLTrCKKStoFHEW`**: The CKKS level at which the linear transform is performed (default: 1). Lower levels have smaller moduli, affecting precision.
+* **`bStepLTrCKKStoFHEW`**: Baby-step parameter for the baby-step giant-step strategy in the linear transform. Trades off computation time vs. automorphism key storage.
+* **`ctxtModSizeFHEWIntermedSwch`**: Intermediate modulus size (in bits) used during the switch to ensure security with the FHEW ring dimension.
+* **`arbitraryFunctionEvaluation`**: If `true`, configures the BinFHE context with plaintext modulus `q = ringDim` instead of `q = 2*ringDim`, enabling arbitrary function evaluation via `EvalFunc`.
+
+### Linear Transform Configuration
+
+The linear transform extracts specific slots from the CKKS ciphertext. The baby-step parameter controls the automorphism key usage:
+
+* **Smaller `bStepLTrCKKStoFHEW`**: More automorphism keys required, faster computation
+* **Larger `bStepLTrCKKStoFHEW`**: Fewer automorphism keys required, slower computation
+
+**Sources**: [src/pke/include/scheme/scheme-swch-params.h L55-L63](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/include/scheme/scheme-swch-params.h#L55-L63)
+
+---
+
+## FHEW to CKKS Switching
+
+Switching from FHEW to CKKS packs multiple LWE ciphertexts back into a single CKKS ciphertext, enabling further arithmetic operations.
+
+### Switching Process Overview
+
+```
+
+```
+
+### Key Parameters
+
+* **`levelLTrFHEWtoCKKS`**: The CKKS level at which the resulting ciphertext is placed (default: 0). This is typically the highest level (smallest tower) to maximize remaining multiplicative depth.
+* **`bStepLTrFHEWtoCKKS`**: Baby-step parameter for the linear transform in this direction.
+* **`numValues`**: Number of LWE ciphertexts to pack into the CKKS ciphertext. Must be ≤ `numSlotsCKKS`.
+
+### Modulus Considerations
+
+The switch must account for:
+
+1. **FHEW modulus size**: Determined by `ctxtModSizeFHEWLargePrec` for large-precision operations
+2. **CKKS modulus chain**: The initial CKKS modulus and scaling factor affect the precision after switching
+3. **Noise growth**: Each switch introduces noise; must ensure sufficient noise budget remains
+
+**Sources**: [src/pke/include/scheme/scheme-swch-params.h L60-L65](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/include/scheme/scheme-swch-params.h#L60-L65)
+
+---
+
+## Common Use Cases
+
+### Functional Bootstrapping (Lookup Table Evaluation)
+
+Functional bootstrapping enables evaluation of arbitrary functions via discrete lookup tables:
+
+```
+
+```
+
+**BinFHE Operations**:
+
+* **`EvalFunc(ct, LUT)`**: Evaluates the lookup table on a single LWE ciphertext. The LUT is a vector of `NativeInteger` values indexed by the plaintext value modulo the plaintext modulus. [src/binfhe/include/binfhecontext.h L326-L332](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/binfhe/include/binfhecontext.h#L326-L332)
+* **`GenerateLUTviaFunction(f, p)`**: Generates a lookup table by evaluating function `f` at each possible plaintext value in Z_p. [src/binfhe/include/binfhecontext.h L335-L342](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/binfhe/include/binfhecontext.h#L335-L342)
+
+**Configuration**: Set `arbitraryFunctionEvaluation = true` when creating `SchSwchParams` to configure the BinFHE context appropriately (sets plaintext modulus to `ringDim` instead of `2*ringDim`).
+
+**Sources**: [src/binfhe/lib/binfhecontext.cpp L340-L387](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/binfhe/lib/binfhecontext.cpp#L340-L387)
+
+ [src/pke/include/scheme/scheme-swch-params.h
+
+67](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/include/scheme/scheme-swch-params.h#L67-L67)
+
+---
+
+### Sign Function and Comparisons
+
+The `EvalSign` operation in FHEW computes the sign of an encrypted value, enabling comparison operations:
+
+```
+
+```
+
+**Method**: `EvalSign(ct, schemeSwitch)` where:
+
+* **`ct`**: LWE ciphertext encrypting a value
+* **`schemeSwitch`**: Boolean flag indicating compatibility with scheme switching (default: `false`)
+* **Returns**: LWE ciphertext encrypting 0 if value < 0, or 1 if value ≥ 0
+
+The sign function uses ciphertext decomposition (`EvalDecomp`) internally for large-precision evaluation:
+
+* **`EvalDecomp(ct)`**: Decomposes a single LWE ciphertext into multiple ciphertexts, each encrypting a binary digit. [src/binfhe/include/binfhecontext.h L363-L368](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/binfhe/include/binfhecontext.h#L363-L368)
+
+**Sources**: [src/binfhe/include/binfhecontext.h L353-L360](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/binfhe/include/binfhecontext.h#L353-L360)
+
+ [src/binfhe/lib/binfhecontext.cpp L359-L370](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/binfhe/lib/binfhecontext.cpp#L359-L370)
+
+---
+
+### Argmin Computation
+
+The `computeArgmin` feature enables finding the index of the minimum (or maximum) value in an encrypted vector:
+
+```
+
+```
+
+**Configuration**:
+
+* **`computeArgmin = true`**: Enables argmin computation
+* **`oneHotEncoding = true`**: Returns index as one-hot vector (e.g., for n=5, index 2 → [0,0,1,0,0])
+* **`oneHotEncoding = false`**: Returns index in binary representation (e.g., index 5 → [1,0,1] for binary 101)
+* **`useAltArgmin = true`**: Uses alternative argmin algorithm requiring fewer automorphism keys but potentially slower
+
+**Use Case**: Finding the minimum value in an encrypted dataset without revealing the data, useful for encrypted machine learning inference (e.g., finding nearest neighbor, winner-take-all).
+
+**Sources**: [src/pke/include/scheme/scheme-swch-params.h L69-L73](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/include/scheme/scheme-swch-params.h#L69-L73)
+
+---
+
+## Parameter Selection Guidelines
+
+### Security Level Coordination
+
+The security levels for CKKS and FHEW must be coordinated:
+
+```
+
+```
+
+**Recommended Pairings**:
+
+| CKKS Security | FHEW Parameter Set | Description |
 | --- | --- | --- |
-| `ringDim` | Ring dimension for CKKS | 4096, 8192, 16384 |
-| `multDepth` | Multiplicative depth for CKKS | 3 (CKKS→FHEW) + 9 (FHEW→CKKS) + additional levels for operations |
-| `scaleModSize` | Bit-size of scaling factor modulus | 50-60 bits |
-| `logQ_ccLWE` | Bit-size of FHEW ciphertext modulus | 23-28 bits |
-| `slots` | Number of slots in CKKS ciphertext | Varies, typically ≤ ringDim/2 |
-| `numValues` | Number of values to convert | Varies, typically ≤ slots |
+| `HEStd_128_classic` | `STD128` | 128-bit classical security |
+| `HEStd_128_quantum` | `STD128Q` | 128-bit quantum security |
+| `HEStd_192_classic` | `STD192` | 192-bit classical security |
+| `HEStd_192_quantum` | `STD192Q` | 192-bit quantum security |
+| `HEStd_256_classic` | `STD256` | 256-bit classical security |
+| `HEStd_256_quantum` | `STD256Q` | 256-bit quantum security |
 
-Sources: [src/pke/examples/scheme-switching.cpp L75-L99](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/examples/scheme-switching.cpp#L75-L99)
+**Sources**: [src/pke/include/scheme/scheme-swch-params.h L47-L49](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/include/scheme/scheme-swch-params.h#L47-L49)
 
- [src/pke/examples/scheme-switching.cpp L222-L250](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/examples/scheme-switching.cpp#L222-L250)
+ [src/binfhe/include/binfhe-constants.h L49-L96](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/binfhe/include/binfhe-constants.h#L49-L96)
 
-### Usage Steps
+---
 
-To use scheme switching capabilities, follow these steps:
+### Modulus Size Selection
 
-1. **Create CKKS context and keys**:
+The FHEW modulus sizes affect precision and security:
+
+| Parameter | Typical Range | Impact |
+| --- | --- | --- |
+| `ctxtModSizeFHEWLargePrec` | 11-29 bits | Larger = more precision, but requires larger FHEW ring dimension for security |
+| `ctxtModSizeFHEWIntermedSwch` | 25-29 bits | Should be chosen to maintain security with the FHEW ring dimension |
+
+**Guidelines**:
+
+* For functional bootstrapping with high precision, use `ctxtModSizeFHEWLargePrec = 25-27`
+* For simple Boolean operations, `ctxtModSizeFHEWLargePrec = 11-13` may suffice
+* The intermediate modulus should typically be 1-2 bits larger than the large precision modulus
+
+**Sources**: [src/pke/include/scheme/scheme-swch-params.h L55-L57](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/include/scheme/scheme-swch-params.h#L55-L57)
+
+ [src/binfhe/lib/binfhecontext.cpp L55-L105](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/binfhe/lib/binfhecontext.cpp#L55-L105)
+
+---
+
+### Linear Transform Baby-Step Selection
+
+The baby-step parameters control the tradeoff between key storage and computation time:
+
+**Baby-Step Giant-Step Strategy**:
+
+* Linear transforms in scheme switching use automorphism operations (rotations)
+* For extracting/packing n slots, naively requires n-1 automorphism keys
+* Baby-step giant-step reduces this to approximately 2√n keys at the cost of more operations
+
+**Selection Guidance**:
+
+* **`bStepLTrCKKStoFHEW = 0`**: Auto-select based on number of slots (recommended)
+* **Manual selection**: For n values, baby-step ≈ √n is optimal
+* Example: n=100 → baby-step ≈ 10
+* Example: n=1024 → baby-step ≈ 32
+
+**Sources**: [src/pke/include/scheme/scheme-swch-params.h L59-L62](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/include/scheme/scheme-swch-params.h#L59-L62)
+
+---
+
+## Example Usage Pattern
+
+### Complete Scheme Switching Workflow
 
 ```
-CCParams<CryptoContextCKKSRNS> parameters;
-parameters.SetMultiplicativeDepth(multDepth);
-parameters.SetScalingModSize(scaleModSize);
-parameters.SetRingDim(ringDim);
-parameters.SetBatchSize(slots);
-CryptoContext<DCRTPoly> cc = GenCryptoContext(parameters);
-cc->Enable(PKE);
-cc->Enable(KEYSWITCH);
-cc->Enable(LEVELEDSHE);
-cc->Enable(SCHEMESWITCH);
-auto keys = cc->KeyGen();
-```
-2. **Setup for scheme switching**:
 
 ```
-SchSwchParams params;
-params.SetSecurityLevelCKKS(sl);
-params.SetSecurityLevelFHEW(slBin);
-params.SetCtxtModSizeFHEWLargePrec(logQ_ccLWE);
-params.SetNumSlotsCKKS(slots);
-params.SetNumValues(numValues);
-auto privateKeyFHEW = cc->EvalSchemeSwitchingSetup(params);
-auto ccLWE = cc->GetBinCCForSchemeSwitch();
-cc->EvalSchemeSwitchingKeyGen(keys, privateKeyFHEW);
-```
-3. **Precomputation for CKKS to FHEW conversion**:
+
+### Typical Code Structure
+
+The following demonstrates the typical structure for using scheme switching (pseudocode based on documented APIs):
 
 ```
-auto pLWE = modulus_LWE / (2 * beta);  // Large precision
-double scaleCF = 1.0 / pLWE;
-cc->EvalCKKStoFHEWPrecompute(scaleCF);
-```
-4. **Conversion from CKKS to FHEW**:
+// 1. Create CKKS CryptoContext
+CCParams<CryptoContextCKKS> parameters;
+parameters.SetMultiplicativeDepth(5);
+parameters.SetScalingModSize(50);
+parameters.SetBatchSize(8);
+parameters.SetSecurityLevel(HEStd_128_classic);
 
-```
-std::vector<double> x = {0.0, 1.0, 2.0, 3.0};
-Plaintext ptxt = cc->MakeCKKSPackedPlaintext(x);
-auto c = cc->Encrypt(keys.publicKey, ptxt);
-auto cTemp = cc->EvalCKKStoFHEW(c, numValues);
-```
-5. **Performing operations in FHEW**:
+auto ccCKKS = GenCryptoContext(parameters);
+ccCKKS->Enable(PKE);
+ccCKKS->Enable(KEYSWITCH);
+ccCKKS->Enable(LEVELEDSHE);
+ccCKKS->Enable(SCHEMESWITCH);  // Enable scheme switching feature
 
-```
-// Example: Floor operation
-std::vector<LWECiphertext> cFloor(cTemp.size());
-for (uint32_t i = 0; i < cTemp.size(); i++) {
-    cFloor[i] = ccLWE->EvalFloor(cTemp[i], bits);
+// 2. Generate CKKS keys
+auto keyPair = ccCKKS->KeyGen();
+ccCKKS->EvalMultKeyGen(keyPair.secretKey);
+ccCKKS->EvalRotateKeyGen(keyPair.secretKey);
+
+// 3. Configure scheme switching parameters
+SchSwchParams schemeSwchParams;
+schemeSwchParams.SetSecurityLevelCKKS(HEStd_128_classic);
+schemeSwchParams.SetSecurityLevelFHEW(STD128);
+schemeSwchParams.SetNumSlotsCKKS(8);
+schemeSwchParams.SetNumValues(8);
+schemeSwchParams.SetArbitraryFunctionEvaluation(true);
+
+// 4. Initialize scheme switching
+ccCKKS->EvalCKKStoFHEWSetup(schemeSwchParams);
+ccCKKS->EvalCKKStoFHEWKeyGen(keyPair);
+
+// 5. Encrypt data in CKKS
+std::vector<double> x = {0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0};
+Plaintext ptxt = ccCKKS->MakeCKKSPackedPlaintext(x);
+auto ct = ccCKKS->Encrypt(keyPair.publicKey, ptxt);
+
+// 6. Switch to FHEW
+auto ctFHEW = ccCKKS->EvalCKKStoFHEW(ct, 8);
+
+// 7. Evaluate function in FHEW domain
+auto ccFHEW = ccCKKS->GetBinFHEContext();
+// Generate lookup table for f(x) = floor(x)
+auto LUT = ccFHEW->GenerateLUTviaFunction(
+    [](NativeInteger x, NativeInteger p) -> NativeInteger {
+        return x;  // Custom function
+    },
+    p
+);
+
+std::vector<LWECiphertext> ctFHEWResults;
+for (auto& ct : ctFHEW) {
+    ctFHEWResults.push_back(ccFHEW->EvalFunc(ct, LUT));
 }
-```
-6. **Conversion back to CKKS**:
 
-```
-auto cResult = cc->EvalFHEWtoCKKS(cFloor, numValues, slots, pLWE/(1<<bits), 0, pLWE/(1<<bits));
+// 8. Switch back to CKKS
+auto ctResult = ccCKKS->EvalFHEWtoCKKS(ctFHEWResults, 8, 8);
+
+// 9. Decrypt result
 Plaintext result;
-cc->Decrypt(keys.secretKey, cResult, &result);
+ccCKKS->Decrypt(keyPair.secretKey, ctResult, &result);
 ```
 
-Sources: [src/pke/examples/scheme-switching.cpp L383-L497](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/examples/scheme-switching.cpp#L383-L497)
+**Sources**: [src/pke/examples/README.md L41-L42](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/examples/README.md#L41-L42)
 
-## Advanced Use Cases
+ [src/pke/include/constants.h
 
-### Floor Function via Scheme Switching
+63](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/include/constants.h#L63-L63)
 
-The floor function is implemented by converting CKKS ciphertexts to FHEW, applying the `EvalFloor` operation in FHEW, and then converting back to CKKS.
-
-Sources: [src/pke/examples/scheme-switching.cpp L384-L497](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/examples/scheme-switching.cpp#L384-L497)
-
-### Polynomial Evaluation via Scheme Switching
-
-Complex polynomials can be evaluated by switching from FHEW to CKKS, performing polynomial evaluation in CKKS, and optionally switching back to FHEW.
-
-Sources: [src/pke/examples/scheme-switching.cpp L499-L644](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/examples/scheme-switching.cpp#L499-L644)
-
-### Min/Max Finding via Scheme Switching
-
-Finding minimum/maximum values and their positions in a vector requires multiple scheme switches in a binary tree pattern, alternating between comparing values in FHEW and selecting elements in CKKS.
-
-Sources: [src/pke/examples/scheme-switching.cpp L645-L772](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/examples/scheme-switching.cpp#L645-L772)
-
-## Serialization Support
-
-OpenFHE provides serialization capabilities for scheme switching contexts and keys:
-
-```mermaid
-flowchart TD
-
-subgraph Serializable_Components ["Serializable Components"]
-end
-
-cryptoContext["CryptoContext"]
-publicKey["Public Key"]
-switchingKeys["Switching Keys"]
-ciphertexts["Ciphertexts"]
-binfheContext["BinFHE Context"]
-bootstrappingKeys["Bootstrapping Keys"]
-schemeSwitch["SchemeSwitch Data"]
-serializedData["Serialized Data"]
-
-    schemeSwitch --> serializedData
-    serializedData --> schemeSwitch
-```
-
-**Diagram: Serialization Support for Scheme Switching**
-
-Sources: [src/pke/examples/scheme-switching-serial.cpp L209-L257](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/examples/scheme-switching-serial.cpp#L209-L257)
-
- [src/pke/include/scheme/ckksrns/ckksrns-schemeswitching.h L143-L185](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/ckksrns/ckksrns-schemeswitching.h#L143-L185)
-
-## Limitations and Considerations
-
-The current implementation of scheme switching has several limitations:
-
-1. **Supported Schemes**: Scheme switching is currently supported only between CKKS and FHEW/TFHE.
-2. **Slot Limitations**: When switching from CKKS to FHEW, only the first consecutive slots in the CKKS ciphertext are supported.
-3. **Function Evaluation**: Switching to CKKS after arbitrary function evaluation in FHEW is not fully supported. Only functions with binary outputs or small outputs with respect to the FHEW plaintext space work reliably.
-4. **Vector Size Constraints**: Computing min/max via scheme switching is only implemented for vectors of size that are powers of two.
-5. **Memory Usage**: Large memory consumption for operations with a large number of slots due to the linear transform required in the switching and the creation of keys with maximum levels.
-6. **Secret Key Distribution**: Only GINX with uniform ternary secrets is currently supported for scheme switching.
-7. **Precision**: When switching from CKKS to FHEW, the CKKS values are rounded to integers, which may lead to precision loss.
-
-Sources: [src/pke/examples/SCHEME_SWITCHING_CAPABILITY.md L132-L139](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/examples/SCHEME_SWITCHING_CAPABILITY.md#L132-L139)
+---
 
 ## Performance Considerations
 
-Scheme switching operations are computationally intensive. The performance depends on:
+### Switching Overhead
 
-1. **Ring Dimension**: Higher dimensions increase security but reduce performance.
-2. **Number of Slots**: More slots require more computation during conversions.
-3. **Ciphertext Modulus Size**: Larger moduli provide more precision but reduce performance.
-4. **Operation Complexity**: Complex operations requiring multiple switches have higher overhead.
+Scheme switching introduces computational overhead:
 
-For optimal performance, consider:
+| Operation | Cost Factor | Dominant Operations |
+| --- | --- | --- |
+| CKKS → FHEW | ~10-50× single CKKS mult | Linear transform, modulus switching, format conversion |
+| FHEW → CKKS | ~10-50× single CKKS mult | Format conversion, modulus switching, linear transform |
+| FHEW `EvalFunc` | ~1ms per value (TOY params) | Bootstrapping with LUT |
 
-* Using the minimum required security parameters
-* Processing only the necessary number of slots
-* Minimizing the number of switches between schemes
-* Grouping operations within each scheme to reduce conversions
+**Optimization Strategies**:
 
-Sources: [src/pke/extras/scheme-switching-timing.cpp L70-L205](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/extras/scheme-switching-timing.cpp#L70-L205)
+1. **Minimize switches**: Batch operations in each domain before switching
+2. **Use dynamic mode**: Set `useDynamicModeFHEW = true` for time-optimized bootstrapping [src/pke/include/scheme/scheme-swch-params.h
 
- [src/pke/extras/scheme-switching-timing.cpp L207-L302](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/extras/scheme-switching-timing.cpp#L207-L302)
+68](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/include/scheme/scheme-swch-params.h#L68-L68)
+3. **Reduce values**: Only switch the minimum necessary number of values
+4. **Tune baby-step**: Optimize `bStepLTrCKKStoFHEW` and `bStepLTrFHEWtoCKKS` for your hardware
+
+### Memory Considerations
+
+Scheme switching maintains two separate cryptographic contexts:
+
+* **CKKS Context**: Stores CKKS parameters, evaluation keys (mult keys, rotation keys)
+* **BinFHE Context**: Stores FHEW parameters, bootstrapping keys (refresh key, switching key)
+* **Total Memory**: Sum of both contexts, plus temporary storage during switching
+
+For resource-constrained environments, consider serializing and loading contexts on-demand.
+
+**Sources**: [src/binfhe/lib/binfhecontext.cpp L285-L307](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/binfhe/lib/binfhecontext.cpp#L285-L307)
+
+---
+
+## Serialization Support
+
+Scheme switching supports serialization for persistent storage and network transmission:
+
+```
+
+```
+
+**Example Application**: `scheme-switching-serial.cpp` demonstrates serialization of scheme switching setup, including both CKKS and FHEW contexts and keys.
+
+**Sources**: [src/pke/examples/README.md
+
+42](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/examples/README.md#L42-L42)
+
+ [src/binfhe/include/binfhecontext.h L410-L430](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/binfhe/include/binfhecontext.h#L410-L430)
+
+---
+
+## Related Topics
+
+* **CKKS Bootstrapping** [4.3](/pfsongzw/openfhe-development/4.3-ckks-bootstrapping): CKKS also has its own bootstrapping for noise reduction, separate from FHEW bootstrapping
+* **BinFHE Operations** [7.1](/pfsongzw/openfhe-development/7.1-binfhe-context-and-operations): Details on Boolean gate evaluation, `EvalFunc`, and other FHEW operations
+* **BinFHE Bootstrapping** [7.2](/pfsongzw/openfhe-development/7.2-binfhe-bootstrapping-methods): Internal details of FHEW bootstrapping methods (GINX, AP, LMKCDEY)
+* **CKKS Encoding** [4.1](/pfsongzw/openfhe-development/4.1-ckks-encoding-and-basic-operations): Understanding CKKS plaintext encoding is crucial for interpreting switched values
+* **Advanced Operations** [9](/pfsongzw/openfhe-development/9-advanced-homomorphic-operations): Rotations and summations used in the linear transforms during switching
+
+**Sources**: [src/pke/examples/README.md L1-L212](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/examples/README.md#L1-L212)

@@ -1,352 +1,474 @@
 # Number Theoretic Transform (NTT)
 
 > **Relevant source files**
-> * [native/src/seal/util/dwthandler.h](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/dwthandler.h)
-> * [native/src/seal/util/ntt.cpp](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/ntt.cpp)
-> * [native/src/seal/util/ntt.h](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/ntt.h)
-> * [native/src/seal/util/polyarithsmallmod.cpp](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/polyarithsmallmod.cpp)
-> * [native/src/seal/util/polyarithsmallmod.h](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/polyarithsmallmod.h)
-> * [native/src/seal/util/rns.cpp](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/rns.cpp)
-> * [native/src/seal/util/rns.h](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/rns.h)
-> * [native/src/seal/util/uintarithsmallmod.h](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/uintarithsmallmod.h)
+> * [native/bench/bench.cpp](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/bench/bench.cpp)
+> * [native/bench/bench.h](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/bench/bench.h)
+> * [native/bench/bfv.cpp](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/bench/bfv.cpp)
+> * [native/bench/bgv.cpp](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/bench/bgv.cpp)
+> * [native/bench/ckks.cpp](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/bench/ckks.cpp)
+> * [native/bench/keygen.cpp](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/bench/keygen.cpp)
+> * [native/bench/ntt.cpp](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/bench/ntt.cpp)
+> * [native/src/seal/evaluator.cpp](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp)
+> * [native/src/seal/evaluator.h](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.h)
+> * [native/src/seal/util/dwthandler.h](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/dwthandler.h)
+> * [native/src/seal/util/iterator.h](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/iterator.h)
+> * [native/src/seal/util/ntt.cpp](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.cpp)
+> * [native/src/seal/util/ntt.h](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.h)
+> * [native/src/seal/util/polyarithsmallmod.cpp](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/polyarithsmallmod.cpp)
+> * [native/src/seal/util/polyarithsmallmod.h](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/polyarithsmallmod.h)
+> * [native/src/seal/util/rns.cpp](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/rns.cpp)
+> * [native/src/seal/util/rns.h](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/rns.h)
+> * [native/src/seal/util/uintarithsmallmod.h](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/uintarithsmallmod.h)
 
 ## Purpose and Scope
 
-This page describes the Number Theoretic Transform (NTT) implementation in Microsoft SEAL, a core mathematical component that enables efficient polynomial multiplication for homomorphic encryption operations. NTT is crucial for the performance of the library as it reduces the complexity of polynomial multiplication from O(n²) to O(n log n). For related mathematical components, see [Residue Number System (RNS)](/microsoft/SEAL/4.1-residue-number-system-(rns)) and [Modular Arithmetic](/microsoft/SEAL/4.3-modular-arithmetic).
+The Number Theoretic Transform (NTT) is a critical optimization technique in Microsoft SEAL that enables fast polynomial multiplication over finite fields. This page documents the NTT implementation in SEAL, including the core data structures, forward and inverse transforms, and integration with homomorphic encryption operations.
 
-## Overview of NTT
+For information about the Residue Number System that works alongside NTT, see [Residue Number System (RNS)](/pfsongzw/SEAL/5.1-residue-number-system-(rns)). For polynomial arithmetic primitives that use NTT, see [Polynomial and Modular Arithmetic](/pfsongzw/SEAL/5.3-polynomial-and-modular-arithmetic).
 
-The Number Theoretic Transform (NTT) is an integer version of the Discrete Fourier Transform (DFT) that operates over finite fields or rings rather than complex numbers. In homomorphic encryption, NTT is used to efficiently perform polynomial multiplication, which is one of the most computationally intensive operations.
-
-```mermaid
-flowchart TD
-
-subgraph NTT_Operation_Overview ["NTT Operation Overview"]
-end
-
-A["Polynomial A in coefficient form"]
-B["Forward NTT"]
-C["Polynomial B in coefficient form"]
-D["Forward NTT"]
-E["Element-wise Multiplication"]
-F["Inverse NTT"]
-G["Resulting Polynomial C = A * B"]
-
-    A --> B
-    C --> D
-    B --> E
-    D --> E
-    E --> F
-    F --> G
-```
-
-Sources:
-
-* [native/src/seal/util/ntt.h L195-L231](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/ntt.h#L195-L231)
-* [native/src/seal/util/ntt.h L266-L302](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/ntt.h#L266-L302)
+---
 
 ## Mathematical Foundation
 
-### NTT Definition
+### NTT as Discrete Weighted Transform
 
-The NTT of a polynomial a(x) = a₀ + a₁x + a₂x² + ... + aₙ₋₁xⁿ⁻¹ is defined as:
+The NTT in SEAL is implemented as a **Discrete Weighted Transform (DWT)**, which is a variation of the Discrete Fourier Transform (DFT) that enables **negacyclic convolution**. While the DFT requires a primitive n-th root of unity, the DWT requires a primitive 2n-th root of unity (ψ).
 
-A(k) = Σⁿ⁻¹ᵢ₌₀ aᵢ · ωⁱᵏ mod q
+The DWT process consists of:
 
-where:
+1. **Forward Transform**: Input is multiplied element-wise by powers of ψ, then transformed using ψ²
+2. **Inverse Transform**: Transformed data uses ψ⁻² for the inverse transform, then multiplied by powers of ψ⁻¹
 
-* ω is a primitive n-th root of unity in the ring Z_q
-* q is the modulus
-* n is the transform length (typically a power of 2)
+This allows polynomial multiplication in the ring Z_q[X]/(X^N + 1) to be performed efficiently:
 
-Unlike the DFT which uses complex roots of unity (e^(-2πi/N)), NTT uses modular arithmetic with primitive roots in a finite field.
+* Without NTT: O(N²) operations
+* With NTT: O(N log N) operations
 
-### Negacyclic NTT
+Sources: [native/src/seal/util/dwthandler.h L40-L67](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/dwthandler.h#L40-L67)
 
-SEAL primarily uses the negacyclic NTT, where the polynomial is considered under the ring Z_q[x]/(x^n + 1). This requires a primitive 2n-th root of unity. The negacyclic property refers to the boundary condition where x^n = -1, which is crucial for homomorphic encryption schemes.
+ [native/src/seal/util/ntt.cpp L229-L299](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.cpp#L229-L299)
 
-```mermaid
-flowchart TD
+---
 
-subgraph Requirements_for_Negacyclic_NTT ["Requirements for Negacyclic NTT"]
-end
+## Core Data Structures
 
-A["Modulus q"]
-B["Must be prime"]
-C["q = 1 mod 2n"]
-D["Allows existence of2n-th roots of unity"]
-E["Root ψ"]
-F["Primitive 2n-th root of unity"]
-G["ψ^n = -1 mod q"]
-H["Enables negacyclic convolution"]
+### NTTTables Class
 
-    A --> B
-    B --> C
-    C --> D
-    E --> F
-    F --> G
-    G --> H
-```
-
-Sources:
-
-* [native/src/seal/util/ntt.cpp L229-L300](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/ntt.cpp#L229-L300)
-* [native/src/seal/util/dwthandler.h L46-L59](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/dwthandler.h#L46-L59)
-
-## NTT Tables and Precomputation
-
-The `NTTTables` class stores precomputed values to accelerate NTT operations. These include:
-
-1. Powers of the root of unity in bit-reversed order
-2. Powers of the inverse root of unity
-3. The modulus and related constants
-
-The precomputation is done during initialization to avoid redundant calculations during encryption, decryption, and homomorphic operations.
-
-```mermaid
-classDiagram
-    class NTTTables {
-        -uint64_t root_
-        -uint64_t inv_root_
-        -int coeff_count_power_
-        -size_t coeff_count_
-        -Modulus modulus_
-        -MultiplyUIntModOperand inv_degree_modulo_
-        -Pointer<MultiplyUIntModOperand> root_powers_
-        -Pointer<MultiplyUIntModOperand> inv_root_powers_
-        -ModArithLazy mod_arith_lazy_
-        -NTTHandler ntt_handler_
-        +NTTTables(int coeff_count_power, const Modulus& modulus)
-        +get_root() : uint64_t
-        +get_from_root_powers() : const MultiplyUIntModOperand
-        +get_from_inv_root_powers() : const MultiplyUIntModOperand
-        +inv_degree_modulo() : const MultiplyUIntModOperand&
-        +modulus() : const Modulus&
-        +coeff_count_power() : const int
-        +coeff_count() : const size_t
-    }
-```
-
-Sources:
-
-* [native/src/seal/util/ntt.h L69-L183](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/ntt.h#L69-L183)
-* [native/src/seal/util/ntt.cpp L229-L299](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/ntt.cpp#L229-L299)
-
-## NTT Algorithm Implementation
-
-SEAL implements the NTT using the Harvey butterfly method, which is an optimization of the Cooley-Tukey algorithm. The implementation supports both "lazy" and standard reduction variants.
-
-### Forward NTT (Coefficient to Evaluation Representation)
-
-The forward NTT transforms a polynomial from coefficient form to evaluation form. The algorithm is implemented in the `ntt_negacyclic_harvey` and `ntt_negacyclic_harvey_lazy` functions.
+The `NTTTables` class stores precomputed values needed for NTT operations on a specific modulus.
 
 ```mermaid
 flowchart TD
 
-subgraph Forward_NTT_Process ["Forward NTT Process"]
-end
-
-subgraph Butterfly_Operation ["Butterfly Operation"]
-end
-
-E["X = a[j]"]
-F["Y = a[j+m]·ω^k"]
-G["a[j] = X + Y"]
-H["a[j+m] = X - Y"]
-A["Input: Polynomial coefficients"]
-B["Bit-reverse shuffle (implicit)"]
-C["Butterfly operationsacross log(n) stages"]
-D["Output: Evaluation form"]
-
-    A --> B
-    B --> C
-    C --> D
-    E --> F
-    F --> G
-    F --> H
+NTTTables["NTTTables"]
+root_["root_Primitive 2N-th root of unity"]
+inv_root_["inv_root_Inverse root"]
+root_powers_["root_powers_[N]Powers of root in bit-reversed order"]
+inv_root_powers_["inv_root_powers_[N]Powers of inverse root"]
+inv_degree_modulo_["inv_degree_modulo_N^(-1) mod q"]
+modulus_["modulus_Modulus for this NTT"]
+ntt_handler_["ntt_handler_DWTHandler instance"]
 ```
 
-Sources:
+**Key Members:**
 
-* [native/src/seal/util/ntt.cpp L394-L437](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/ntt.cpp#L394-L437)
-* [native/src/seal/util/dwthandler.h L94-L191](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/dwthandler.h#L94-L191)
-
-### Inverse NTT (Evaluation to Coefficient Representation)
-
-The inverse NTT transforms a polynomial from evaluation form back to coefficient form. It is implemented in the `inverse_ntt_negacyclic_harvey` and `inverse_ntt_negacyclic_harvey_lazy` functions.
-
-```mermaid
-flowchart TD
-
-subgraph Inverse_NTT_Process ["Inverse NTT Process"]
-end
-
-subgraph Inverse_Butterfly_Operation ["Inverse Butterfly Operation"]
-end
-
-E["X = a[j]"]
-F["Y = a[j+m]"]
-G["a[j] = X + Y"]
-H["a[j+m] = (X - Y)·ω^(-k)"]
-A["Input: Polynomial in evaluation form"]
-B["Inverse butterflyoperations across log(n) stages"]
-C["Multiply by n^(-1) mod q"]
-D["Output: Coefficient form"]
-
-    A --> B
-    B --> C
-    C --> D
-    E --> F
-    F --> G
-    F --> H
-```
-
-Sources:
-
-* [native/src/seal/util/ntt.cpp L439-L474](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/ntt.cpp#L439-L474)
-* [native/src/seal/util/dwthandler.h L202-L356](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/dwthandler.h#L202-L356)
-
-## Lazy Reduction Technique
-
-SEAL implements "lazy" variants of NTT operations that delay modular reductions until necessary, reducing the total number of modular reductions required.
-
-The "lazy" variants allow intermediate results to grow beyond the modulus (but within controlled bounds), performing fewer modular reductions during the transform. The final reduction step brings all values back within the proper range.
-
-```mermaid
-flowchart TD
-
-subgraph Standard_vs_Lazy_Reduction ["Standard vs. Lazy Reduction"]
-end
-
-A["Standard Reduction"]
-B["Reduce after each operation"]
-C["Values always < q"]
-D["Lazy Reduction"]
-E["Fewer reductions during transform"]
-F["Final values may be up to 4q"]
-G["Final reduction step at the end"]
-
-    A --> B
-    B --> C
-    D --> E
-    E --> F
-    F --> G
-```
-
-Sources:
-
-* [native/src/seal/util/ntt.cpp L394-L400](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/ntt.cpp#L394-L400)
-* [native/src/seal/util/ntt.cpp L417-L436](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/ntt.cpp#L417-L436)
-* [native/src/seal/util/uintarithsmallmod.h L313-L326](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/uintarithsmallmod.h#L313-L326)
-
-## Integration with RNS Representation
-
-For large polynomials, SEAL uses the Residue Number System (RNS) to represent polynomials as a collection of smaller polynomials modulo different primes. NTT operations are performed independently on each RNS component.
-
-```mermaid
-flowchart TD
-
-subgraph NTT_with_RNS ["NTT with RNS"]
-end
-
-subgraph Parallel_NTT_Operations ["Parallel NTT Operations"]
-end
-
-B["RNS Decompositioninto multiple components"]
-A["Large polynomial"]
-C["NTT mod q₁"]
-D["NTT mod q₂"]
-E["NTT mod q₃"]
-F["..."]
-G["Component-wise operations"]
-H["Inverse NTT on each component"]
-I["RNS Reconstruction"]
-
-    A --> B
-    B --> C
-    B --> D
-    B --> E
-    B --> F
-    C --> G
-    D --> G
-    E --> G
-    F --> G
-    G --> H
-    H --> I
-```
-
-Sources:
-
-* [native/src/seal/util/ntt.h L197-L229](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/ntt.h#L197-L229)
-* [native/src/seal/util/rns.h L192-L240](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/rns.h#L192-L240)
-* [native/src/seal/util/rns.cpp L564-L787](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/rns.cpp#L564-L787)
-
-## Hardware Acceleration
-
-SEAL can be optionally compiled with Intel HEXL (Intel® Homomorphic Encryption Acceleration Library) support for hardware-accelerated NTT operations.
-
-```mermaid
-flowchart TD
-
-subgraph NTT_Implementation_Options ["NTT Implementation Options"]
-end
-
-A["NTT Implementation"]
-B["SEAL_USE_INTEL_HEXLdefined?"]
-C["Intel HEXL ImplementationHardware-accelerated"]
-D["Native SEAL Implementation"]
-E["HEXL NTT Implementationwith AVX2/AVX512 optimizations"]
-F["Software-basedHarvey butterfly implementation"]
-
-    A --> B
-    B --> C
-    B --> D
-    C --> E
-    D --> F
-```
-
-Sources:
-
-* [native/src/seal/util/ntt.cpp L8-L223](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/ntt.cpp#L8-L223)
-* [native/src/seal/util/ntt.cpp L396-L415](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/ntt.cpp#L396-L415)
-
-## Table of Key NTT Functions
-
-| Function Name | Description | Source |
+| Member | Type | Purpose |
 | --- | --- | --- |
-| `ntt_negacyclic_harvey` | Forward NTT transform with full modular reduction | [native/src/seal/util/ntt.cpp L408-L437](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/ntt.cpp#L408-L437) |
-| `ntt_negacyclic_harvey_lazy` | Forward NTT transform with lazy reduction | [native/src/seal/util/ntt.cpp L394-L406](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/ntt.cpp#L394-L406) |
-| `inverse_ntt_negacyclic_harvey` | Inverse NTT transform with full modular reduction | [native/src/seal/util/ntt.cpp L454-L474](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/ntt.cpp#L454-L474) |
-| `inverse_ntt_negacyclic_harvey_lazy` | Inverse NTT transform with lazy reduction | [native/src/seal/util/ntt.cpp L439-L452](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/ntt.cpp#L439-L452) |
-| `CreateNTTTables` | Creates tables for NTT operations | [native/src/seal/util/ntt.cpp L377-L392](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/ntt.cpp#L377-L392) |
+| `root_` | `uint64_t` | Primitive 2N-th root of unity modulo q |
+| `root_powers_` | `Pointer<MultiplyUIntModOperand>` | Precomputed powers in scrambled order for forward NTT |
+| `inv_root_powers_` | `Pointer<MultiplyUIntModOperand>` | Precomputed inverse powers for inverse NTT |
+| `inv_degree_modulo_` | `MultiplyUIntModOperand` | N^(-1) mod q for final scaling |
+| `modulus_` | `Modulus` | The coefficient modulus |
+| `ntt_handler_` | `NTTHandler` | Performs the actual transform |
 
-## NTT in Polynomial Arithmetic
+Sources: [native/src/seal/util/ntt.h L69-L151](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.h#L69-L151)
 
-NTT is primarily used to accelerate polynomial multiplication, which is the core operation in homomorphic encryption. By transforming polynomials to the evaluation domain, multiplication becomes a simple element-wise product.
+ [native/src/seal/util/ntt.cpp L229-L299](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.cpp#L229-L299)
+
+### DWTHandler Template
+
+The `DWTHandler` is a template class that implements the Cooley-Tukey FFT algorithm specialized for negacyclic convolution.
 
 ```mermaid
 flowchart TD
 
-subgraph Polynomial_Multiplication_using_NTT ["Polynomial Multiplication using NTT"]
-end
+DWTHandler["DWTHandler<ValueType, RootType, ScalarType>"]
+Arithmetic["Arithmetic<...>Provides add, sub, mul operations"]
+forward["transform_to_revForward DWT"]
+inverse["transform_from_revInverse DWT"]
+ModArithLazy["Specialized forMultiplyUIntModOperand"]
 
-A["a(x) and b(x) incoefficient form"]
-B["NTT(a) and NTT(b)"]
-C["Element-wise multiplicationNTT(a) · NTT(b)"]
-D["Inverse NTT to getc(x) = a(x) · b(x)"]
-
-    A --> B
-    B --> C
-    C --> D
+    DWTHandler --> Arithmetic
+    DWTHandler --> forward
+    DWTHandler --> inverse
+    Arithmetic --> ModArithLazy
 ```
 
-This approach reduces the complexity of polynomial multiplication from O(n²) to O(n log n), which is essential for the performance of homomorphic encryption operations.
+Sources: [native/src/seal/util/dwthandler.h L69-L260](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/dwthandler.h#L69-L260)
 
-Sources:
+ [native/src/seal/util/ntt.h L20-L67](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.h#L20-L67)
 
-* [native/src/seal/util/polyarithsmallmod.cpp L226-L283](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/polyarithsmallmod.cpp#L226-L283)
-* [native/src/seal/util/dwthandler.h L46-L59](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/util/dwthandler.h#L46-L59)
+---
 
-## Conclusion
+## NTT Operations
 
-The Number Theoretic Transform is a fundamental component of Microsoft SEAL that enables efficient polynomial operations. Its implementation is highly optimized through techniques like lazy reduction, bit-reversal optimization, and hardware acceleration. The NTT, together with the RNS representation, forms the mathematical foundation that makes homomorphic encryption practical for real-world applications.
+### Forward NTT Transform
+
+The forward NTT transforms a polynomial from coefficient representation to NTT (evaluation) form. In NTT form, polynomial multiplication becomes element-wise multiplication.
+
+```mermaid
+flowchart TD
+
+Input["Polynomial Coefficientsa(X) = Σ a_i X^i"]
+WeightInput["Multiply by powers of ψ"]
+FFT["Cooley-Tukey FFTusing ψ²"]
+NTTForm["NTT FormEvaluations at powers of ψ"]
+
+    Input --> WeightInput
+    WeightInput --> FFT
+    FFT --> NTTForm
+```
+
+**Key Functions:**
+
+| Function | Description | Lazy Reduction |
+| --- | --- | --- |
+| `ntt_negacyclic_harvey` | Standard forward NTT | No - fully reduced |
+| `ntt_negacyclic_harvey_lazy` | Lazy forward NTT | Yes - faster but values may exceed modulus |
+
+**Usage Example in Code:**
+
+The forward NTT is used extensively in multiplication operations:
+
+```
+// BFV multiplication step: convert to NTT form
+set_poly(get<0>(I), coeff_count, base_q_size, get<1>(I));
+ntt_negacyclic_harvey_lazy(get<1>(I), base_q_size, base_q_ntt_tables);
+```
+
+Sources: [native/src/seal/evaluator.cpp L456-L460](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L456-L460)
+
+ [native/src/seal/util/ntt.h L181-L226](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.h#L181-L226)
+
+### Inverse NTT Transform
+
+The inverse NTT transforms from NTT form back to coefficient representation.
+
+```mermaid
+flowchart TD
+
+NTTForm["NTT FormEvaluations"]
+InverseFFT["Inverse FFTusing ψ^(-2)"]
+WeightOutput["Multiply by powers of ψ^(-1)and by N^(-1)"]
+Coeffs["Polynomial Coefficients"]
+
+    NTTForm --> InverseFFT
+    InverseFFT --> WeightOutput
+    WeightOutput --> Coeffs
+```
+
+**Key Functions:**
+
+| Function | Description | Lazy Reduction |
+| --- | --- | --- |
+| `inverse_ntt_negacyclic_harvey` | Standard inverse NTT | No - fully reduced |
+| `inverse_ntt_negacyclic_harvey_lazy` | Lazy inverse NTT | Yes - faster |
+
+**Usage Example in Code:**
+
+After multiplication in NTT form, results are transformed back:
+
+```
+// BFV multiplication step 5: transform from NTT form
+inverse_ntt_negacyclic_harvey_lazy(temp_dest_q, dest_size, base_q_ntt_tables);
+inverse_ntt_negacyclic_harvey_lazy(temp_dest_Bsk, dest_size, base_Bsk_ntt_tables);
+```
+
+Sources: [native/src/seal/evaluator.cpp L543-L546](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L543-L546)
+
+ [native/src/seal/util/ntt.h L228-L273](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.h#L228-L273)
+
+---
+
+## Integration with SEAL Operations
+
+### NTT in Polynomial Multiplication
+
+NTT is fundamental to efficient polynomial multiplication across all SEAL schemes. The pattern differs by scheme:
+
+```mermaid
+flowchart TD
+
+subgraph CKKSBGV_Multiplication ["CKKS/BGV Multiplication"]
+end
+
+subgraph BFV_Multiplication ["BFV Multiplication"]
+end
+
+CKKS_Start["Input: Already in NTT Form"]
+CKKS_Mul["Dyadic Multiplication"]
+CKKS_End["Output: NTT Form"]
+BFV_Start["Input: Coefficient Form"]
+BFV_NTT["Forward NTT"]
+BFV_Mul["Dyadic Multiplication"]
+BFV_INTT["Inverse NTT"]
+BFV_End["Output: Coefficient Form"]
+```
+
+**BFV Scheme**: Ciphertexts stored in coefficient form
+
+* Convert to NTT before multiplication: [native/src/seal/evaluator.cpp L456-L473](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L456-L473)
+* Perform dyadic multiplication in NTT form: [native/src/seal/evaluator.cpp L529-L533](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L529-L533)
+* Convert back to coefficient form: [native/src/seal/evaluator.cpp L543-L546](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L543-L546)
+
+**CKKS/BGV Schemes**: Ciphertexts stored in NTT form
+
+* Multiplication is pure dyadic product: [native/src/seal/evaluator.cpp L638-L653](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L638-L653)
+* No transform needed before or after
+
+Sources: [native/src/seal/evaluator.cpp L395-L567](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L395-L567)
+
+ [native/src/seal/evaluator.cpp L569-L708](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L569-L708)
+
+ [native/src/seal/evaluator.cpp L710-L799](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L710-L799)
+
+### NTT Form State Management
+
+Each ciphertext tracks whether it's in NTT form via the `is_ntt_form()` flag:
+
+| Scheme | Default State | Transform Operations |
+| --- | --- | --- |
+| BFV | Coefficient form | `transform_to_ntt`, `transform_from_ntt` |
+| BGV | NTT form | `transform_to_ntt`, `transform_from_ntt` |
+| CKKS | NTT form | `transform_to_ntt`, `transform_from_ntt` |
+
+**Validation**: Operations check NTT form compatibility:
+
+```
+if (encrypted1.is_ntt_form() != encrypted2.is_ntt_form())
+{
+    throw invalid_argument("NTT form mismatch");
+}
+```
+
+Sources: [native/src/seal/evaluator.cpp L170-L173](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L170-L173)
+
+ [native/src/seal/evaluator.cpp L397-L400](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L397-L400)
+
+### Iterator-Based NTT Operations
+
+SEAL provides iterator-based NTT operations for efficient batch processing:
+
+```mermaid
+flowchart TD
+
+RNSIter["RNSIterIterates over RNS components"]
+NTT_Each["For each RNS component"]
+CoeffIter["CoeffIterAccess coefficients"]
+NTT_Tables["NTTTablesComponent-specific tables"]
+Transform["ntt_negacyclic_harvey"]
+```
+
+**Example**: Transforming all RNS components:
+
+```
+SEAL_ITERATE(iter(operand, tables), coeff_modulus_size, [&](auto I) {
+    ntt_negacyclic_harvey_lazy(get<0>(I), get<1>(I));
+});
+```
+
+Sources: [native/src/seal/util/ntt.cpp L421-L423](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.cpp#L421-L423)
+
+ [native/src/seal/util/iterator.h L28-L284](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/iterator.h#L28-L284)
+
+---
+
+## Intel HEXL Acceleration
+
+When compiled with Intel HEXL support, SEAL delegates NTT operations to highly optimized HEXL implementations.
+
+```mermaid
+flowchart TD
+
+SEAL_NTT["SEAL NTT Call"]
+Check["SEAL_USE_INTEL_HEXLdefined?"]
+HEXL["Intel HEXL NTTAVX-512 optimized"]
+Native["Native SEAL NTTharvey algorithm"]
+Cache["NTT object cacheindexed by (N, modulus)"]
+Forward["hexl::NTT::ComputeForward"]
+Inverse["hexl::NTT::ComputeInverse"]
+
+    Check --> HEXL
+    Check --> Native
+    HEXL --> Cache
+    Cache --> Forward
+    Cache --> Inverse
+```
+
+**HEXL Integration Points:**
+
+| Operation | Native Function | HEXL Function |
+| --- | --- | --- |
+| Forward NTT | `ntt_negacyclic_harvey_lazy` | `intel::seal_ext::compute_forward_ntt` |
+| Inverse NTT | `inverse_ntt_negacyclic_harvey_lazy` | `intel::seal_ext::compute_inverse_ntt` |
+| Dyadic Product | Manual loop | `intel::hexl::EltwiseMultMod` |
+
+**NTT Object Caching**: HEXL NTT objects are cached in a thread-safe map:
+
+```
+static unordered_map<pair<uint64_t, uint64_t>, hexl::NTT, HashPair> ntt_cache_;
+```
+
+The cache is indexed by `(polynomial_degree, modulus)` and uses reader-writer locks for thread safety.
+
+Sources: [native/src/seal/util/ntt.cpp L19-L223](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.cpp#L19-L223)
+
+ [native/src/seal/util/polyarithsmallmod.cpp L252-L254](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/polyarithsmallmod.cpp#L252-L254)
+
+---
+
+## Performance Characteristics
+
+### Lazy vs Non-Lazy Variants
+
+SEAL provides lazy reduction variants for better performance when values don't need to be fully reduced:
+
+| Variant | Output Range | Use Case | Performance |
+| --- | --- | --- | --- |
+| `ntt_negacyclic_harvey` | <FileRef file-url="[https://github.com/pfsongzw/SEAL/blob/c9c807c3/0](https://github.com/pfsongzw/SEAL/blob/c9c807c3/0), q) | Final results | Slower, fully reduced |
+
+### Benchmark Results
+
+The NTT benchmarks measure low-level performance:
+
+```mermaid
+flowchart TD
+
+Bench1["bm_util_ntt_forwardHigh-level API"]
+Bench2["bm_util_ntt_forward_low_levelDirect NTT call"]
+Bench3["bm_util_ntt_forward_low_level_lazyLazy variant"]
+Overhead["Includes validationand state management"]
+Pure["Pure NTT time"]
+Fastest["Fastest: ~15-20% fasterthan non-lazy"]
+
+    Bench1 --> Overhead
+    Bench2 --> Pure
+    Bench3 --> Fastest
+```
+
+**Key Observations:**
+
+* Lazy variants are ~15-20% faster for forward transforms
+* Intel HEXL provides 2-4× speedup on AVX-512 capable processors
+* Most time in multiplication is spent in NTT transforms and dyadic products
+
+Sources: [native/bench/ntt.cpp L1-L110](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/bench/ntt.cpp#L1-L110)
+
+ [native/bench/bench.h
+
+189](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/bench/bench.h#L189-L189)
+
+---
+
+## Root of Unity Computation
+
+### Primitive Root Finding
+
+NTT requires a primitive 2N-th root of unity modulo q. SEAL uses `try_minimal_primitive_root`:
+
+```mermaid
+flowchart TD
+
+Start["Input: 2N, modulus q"]
+Check["Check if φ(q) divides 2N"]
+Search["Search for generator g"]
+Compute["Compute ψ = g^(φ(q)/2N)"]
+Verify["Verify ψ^(2N) ≡ 1 mod qand ψ^N ≡ -1 mod q"]
+Store["Store ψ as root_"]
+Fail["Invalid modulus"]
+
+    Start --> Check
+    Check --> Search
+    Search --> Compute
+    Compute --> Verify
+    Verify --> Store
+    Check --> Fail
+    Verify --> Fail
+```
+
+**Power Tables**: Powers are stored in **bit-reversed order** for cache-efficient access during the Cooley-Tukey algorithm:
+
+```
+for (size_t i = 1; i < coeff_count; i++) {
+    root_powers_[reverse_bits(i, coeff_count_power_)].set(power, modulus_);
+    power = multiply_uint_mod(power, root, modulus_);
+}
+```
+
+Sources: [native/src/seal/util/ntt.cpp L254-L278](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.cpp#L254-L278)
+
+ [native/src/seal/util/ntt.cpp L280-L288](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.cpp#L280-L288)
+
+---
+
+## Memory Layout and Optimization
+
+### Scrambled Order Storage
+
+The root powers are stored in a scrambled (not bit-reversed) order to optimize memory access patterns during the DWT:
+
+```mermaid
+flowchart TD
+
+Linear["Linear Orderψ^0, ψ^1, ψ^2, ..."]
+BitRev["Bit-Reversed Orderfor forward NTT"]
+Scrambled["Scrambled Orderfor inverse NTT"]
+Forward["Forward NTT:Coalesced memory access"]
+Inverse["Inverse NTT:Coalesced memory access"]
+
+    Linear --> BitRev
+    Linear --> Scrambled
+    BitRev --> Forward
+    Scrambled --> Inverse
+```
+
+**Inverse Root Powers Scrambling**:
+
+```
+for (size_t i = 1; i < coeff_count; i++) {
+    inv_root_powers_[reverse_bits(i - 1, coeff_count_power_) + 1].set(power, modulus_);
+    power = multiply_uint_mod(power, root, modulus_);
+}
+```
+
+This ensures that as the DWT algorithm accesses roots in sequence, the memory accesses are contiguous, improving cache performance.
+
+Sources: [native/src/seal/util/ntt.cpp L280-L288](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.cpp#L280-L288)
+
+ [native/src/seal/util/dwthandler.h L62-L67](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/dwthandler.h#L62-L67)
+
+---
+
+## Code Entity Reference
+
+### Primary Classes
+
+| Class | File | Purpose |
+| --- | --- | --- |
+| `NTTTables` | [native/src/seal/util/ntt.h L69-L170](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.h#L69-L170) | Stores precomputed NTT data for a modulus |
+| `DWTHandler` | [native/src/seal/util/dwthandler.h L69-L260](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/dwthandler.h#L69-L260) | Implements Cooley-Tukey FFT algorithm |
+| `Arithmetic<uint64_t, MultiplyUIntModOperand, MultiplyUIntModOperand>` | [native/src/seal/util/ntt.h L20-L67](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.h#L20-L67) | Modular arithmetic for NTT |
+
+### Key Functions
+
+| Function | File | Description |
+| --- | --- | --- |
+| `ntt_negacyclic_harvey` | [native/src/seal/util/ntt.h L181-L226](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.h#L181-L226) | Forward NTT with full reduction |
+| `ntt_negacyclic_harvey_lazy` | [native/src/seal/util/ntt.h L181-L226](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.h#L181-L226) | Forward NTT with lazy reduction |
+| `inverse_ntt_negacyclic_harvey` | [native/src/seal/util/ntt.h L228-L273](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.h#L228-L273) | Inverse NTT with full reduction |
+| `inverse_ntt_negacyclic_harvey_lazy` | [native/src/seal/util/ntt.h L228-L273](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.h#L228-L273) | Inverse NTT with lazy reduction |
+| `dyadic_product_coeffmod` | [native/src/seal/util/polyarithsmallmod.cpp L226-L284](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/polyarithsmallmod.cpp#L226-L284) | Element-wise multiplication in NTT form |
+| `CreateNTTTables` | [native/src/seal/util/ntt.cpp L377-L396](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.cpp#L377-L396) | Factory for creating NTTTables for multiple moduli |
+
+Sources: [native/src/seal/util/ntt.h L1-L310](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.h#L1-L310)
+
+ [native/src/seal/util/ntt.cpp L1-L500](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/ntt.cpp#L1-L500)

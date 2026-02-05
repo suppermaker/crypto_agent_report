@@ -1,6 +1,5 @@
 from deepagents import CompiledSubAgent
 from langchain.agents import create_agent
-from packages.infra.src.crypto_agent_infra.llm.completion.qwen import qwen3_max
 
 from crypto_agent_domain.he.workflows.knowledge_qa.prompts import prompt_knowledge_qa
 from crypto_agent_domain.he.workflows.knowledge_qa.tools import (
@@ -8,6 +7,7 @@ from crypto_agent_domain.he.workflows.knowledge_qa.tools import (
     recommend_ckks_parameters,
     select_he_scheme,
 )
+from crypto_agent_infra.llm.completion.qwen import qwen3_max
 
 knowledge_qa_graph = create_agent(
     model=qwen3_max,

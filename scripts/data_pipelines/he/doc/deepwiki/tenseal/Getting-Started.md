@@ -1,462 +1,361 @@
 # Getting Started
 
 > **Relevant source files**
-> * [CMakeLists.txt](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/CMakeLists.txt)
-> * [README.md](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/README.md)
-> * [tutorials/Tutorial 0 - Getting Started.ipynb](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/tutorials/Tutorial 0 - Getting Started.ipynb)
-> * [tutorials/Tutorial 1 - Training and Evaluation of Logistic Regression on Encrypted Data.ipynb](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/tutorials/Tutorial 1 - Training and Evaluation of Logistic Regression on Encrypted Data.ipynb)
-> * [tutorials/Tutorial 2 - Working with Approximate Numbers.ipynb](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/tutorials/Tutorial 2 - Working with Approximate Numbers.ipynb)
-> * [tutorials/Tutorial 3 - Benchmarks.ipynb](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/tutorials/Tutorial 3 - Benchmarks.ipynb)
-> * [tutorials/Tutorial 4 - Encrypted Convolution on MNIST.ipynb](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/tutorials/Tutorial 4 - Encrypted Convolution on MNIST.ipynb)
-> * [tutorials/assets/he-black-box.png](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/tutorials/assets/he-black-box.png)
-> * [tutorials/data/framingham.csv](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/tutorials/data/framingham.csv)
+> * [Tutorial 0 - Getting Started.ipynb](https://github.com/pfsongzw/TenSEAL/blob/90faf603/Tutorial 0 - Getting Started.ipynb)
 
-This guide provides a step-by-step introduction to TenSEAL, a library for performing homomorphic encryption operations on tensors. You'll learn how to install TenSEAL, create your first encrypted computation, and understand the fundamental concepts needed to get started with privacy-preserving computations.
+**Purpose**: This page provides the essential first steps for working with TenSEAL: creating a TenSEALContext, encrypting vectors, performing basic operations, and understanding the difference between ciphertext-to-plaintext (c2p) and ciphertext-to-ciphertext (c2c) evaluation.
 
-For advanced usage patterns or detailed information about the architecture, please see [Architecture](/OpenMined/TenSEAL/2-architecture) and [Core Components](/OpenMined/TenSEAL/3-core-components).
+**Scope**: This guide covers the foundational BFV scheme for integer operations and basic context management. For detailed information on homomorphic encryption concepts, see [Homomorphic Encryption Fundamentals](/pfsongzw/TenSEAL/3.1-homomorphic-encryption-fundamentals). For CKKS scheme and real number operations, see [CKKS Scheme](/pfsongzw/TenSEAL/3.3.2-ckks-scheme). For parameter selection guidance, see [Understanding HE Parameters](/pfsongzw/TenSEAL/5.1-understanding-he-parameters).
 
-## What is TenSEAL?
+---
 
-TenSEAL is a library for doing homomorphic encryption operations on tensors, built on top of Microsoft SEAL. It provides ease of use through a Python API, while preserving efficiency by implementing most of its operations using C++.
+## Prerequisites
 
-Homomorphic encryption allows computations to be performed on encrypted data without needing to decrypt it first. The results, when decrypted, match those of the same operations performed on unencrypted data.
+TenSEAL requires:
 
-```mermaid
-flowchart TD
+* Python 3.6+
+* Installation via pip: `pip install tenseal`
 
-subgraph TenSEAL_Overview ["TenSEAL Overview"]
-end
+TenSEAL is built on Microsoft SEAL, a C++ library implementing BFV and CKKS homomorphic encryption schemes. TenSEAL provides a Python API while implementing core operations in C++ for efficiency.
 
-User["User Code"]
-PythonAPI["Python API"]
-Bindings["C++/Python Bindings"]
-Core["Core C++ Implementation"]
-SEAL["Microsoft SEAL"]
+**Sources**: [Tutorial 0 - Getting Started.ipynb
 
-    User --> PythonAPI
-    PythonAPI --> Bindings
-    Bindings --> Core
-    Core --> SEAL
-```
+11-12](https://github.com/pfsongzw/TenSEAL/blob/90faf603/Tutorial 0 - Getting Started.ipynb#L11-L12)
 
-Sources: [README.md L32-L33](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/README.md#L32-L33)
+---
 
- [tutorials/Tutorial 0 - Getting Started.ipynb
+## What is Homomorphic Encryption?
 
-9-11](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/tutorials/Tutorial 0 - Getting Started.ipynb#L9-L11)
-
-## Installation
-
-TenSEAL can be installed in several ways depending on your requirements:
-
-### Using pip
-
-The simplest way to install TenSEAL is using pip:
+Homomorphic Encryption (HE) allows computations on encrypted data without decryption. When you add two encrypted numbers, the decrypted result equals the sum of the original plaintexts.
 
 ```
-pip install tenseal
+x = 7
+y = 3
+
+x_encrypted = HE.encrypt(x)
+y_encrypted = HE.encrypt(y)
+
+z_encrypted = x_encrypted + y_encrypted
+
+# z equals x + y = 10
+z = HE.decrypt(z_encrypted)
 ```
 
-This installs the latest packaged version from PyPI, which is recommended for most users.
+TenSEAL supports addition, subtraction, and multiplication of encrypted vectors using two schemes:
 
-### Building from Source
+* **BFV**: Exact integer arithmetic
+* **CKKS**: Approximate arithmetic for real numbers
 
-To build from source, you'll need:
+**Sources**: [Tutorial 0 - Getting Started.ipynb
 
-* **Linux**: GNU G++ (>= 6.0) or Clang++ (>= 5.0)
-* **MacOS**: Xcode toolchain (>= 9.3)
-* **Windows**: Microsoft Visual Studio (>= 10.0.40219.1)
-* **CMake**: 3.14 or higher
+25-48](https://github.com/pfsongzw/TenSEAL/blob/90faf603/Tutorial 0 - Getting Started.ipynb#L25-L48)
 
-Clone the repository and initialize the submodules:
+---
 
-```
-git submodule init
-git submodule update
-```
+## Creating a TenSEALContext
 
-Then build and install:
+The `TenSEALContext` object manages encryption keys and parameters. You create a single context before performing encrypted computations.
 
-```
-pip install .
-```
-
-### Using Docker
-
-You can use the Docker image for a ready-to-use environment:
-
-```
-docker container run --interactive --tty openmined/tenseal
-```
-
-Sources: [README.md L82-L137](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/README.md#L82-L137)
-
-## Core Concepts
-
-Before diving into code, let's understand the main components of TenSEAL:
-
-```mermaid
-flowchart TD
-
-subgraph Key_Components ["Key Components"]
-end
-
-Context["TenSEALContext"]
-SchemeType["Encryption Scheme (BFV or CKKS)"]
-EncryptedVectors["Encrypted Vectors (BFVVector/CKKSVector)"]
-EncryptedTensors["Encrypted Tensors (BFVTensor/CKKSTensor)"]
-BFV["BFV"]
-CKKS["CKKS"]
-
-    Context --> SchemeType
-    Context --> EncryptedVectors
-    Context --> EncryptedTensors
-    SchemeType --> BFV
-    SchemeType --> CKKS
-```
-
-### TenSEALContext
-
-The `TenSEALContext` is a central object that holds encryption parameters and keys. You need to create a context before performing any encrypted computations.
-
-### Encryption Schemes
-
-TenSEAL supports two homomorphic encryption schemes:
-
-* **BFV**: For integers (exact arithmetic)
-* **CKKS**: For real numbers (approximate arithmetic)
-
-### Encrypted Data Types
-
-TenSEAL provides several types to represent encrypted data:
-
-* **BFVVector**: For vectors of integers (using BFV)
-* **CKKSVector**: For vectors of real numbers (using CKKS)
-* **BFVTensor**: For multi-dimensional arrays of integers
-* **CKKSTensor**: For multi-dimensional arrays of real numbers
-
-Sources: [README.md L34-L41](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/README.md#L34-L41)
-
- [tutorials/Tutorial 0 - Getting Started.ipynb
-
-57-59](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/tutorials/Tutorial 0 - Getting Started.ipynb#L57-L59)
-
-## Encrypted Tensor Class Hierarchy
-
-```mermaid
-classDiagram
-    class EncryptedTensor {
-        +decrypt()
-        +add()/add_()
-        +sub()/sub_()
-        +mul()/mul_()
-    }
-    class EncryptedVector {
-        +size()
-        +dot()/dot_()
-        +sum()/sum_()
-    }
-    class BFVVector {
-        +integer operations
-    }
-    class CKKSVector {
-        +floating-point operations
-        +scale()
-    }
-    class BFVTensor {
-        +integer operations
-        +reshape()
-    }
-    class CKKSTensor {
-        +floating-point operations
-        +reshape()
-    }
-    EncryptedTensor -- EncryptedVector
-    EncryptedVector -- BFVVector
-    EncryptedVector -- CKKSVector
-    EncryptedTensor -- BFVTensor
-    EncryptedTensor -- CKKSTensor
-```
-
-Sources: [tutorials/Tutorial 0 - Getting Started.ipynb
-
-181-182](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/tutorials/Tutorial 0 - Getting Started.ipynb#L181-L182)
-
- [tutorials/Tutorial 2 - Working with Approximate Numbers.ipynb
-
-218-282](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/tutorials/Tutorial 2 - Working with Approximate Numbers.ipynb#L218-L282)
-
-## Your First TenSEAL Program
-
-Let's walk through a simple example of using TenSEAL for encrypted computation:
-
-### 1. Import TenSEAL
+### Basic Context Creation
 
 ```
 import tenseal as ts
-```
 
-### 2. Create a TenSEALContext
-
-This example creates a context using the BFV scheme, which works with integers:
-
-```
-context = ts.context(ts.SCHEME_TYPE.BFV, poly_modulus_degree=4096, plain_modulus=1032193)
-```
-
-For real numbers, you would use the CKKS scheme:
-
-```
 context = ts.context(
-    ts.SCHEME_TYPE.CKKS,
-    poly_modulus_degree=8192,
-    coeff_mod_bit_sizes=[60, 40, 40, 60]
+    ts.SCHEME_TYPE.BFV,
+    poly_modulus_degree=4096,
+    plain_modulus=1032193
 )
-context.global_scale = 2**40
 ```
 
-For operations like dot products, you'll need to generate Galois keys:
-
-```
-context.generate_galois_keys()
-```
-
-### 3. Encrypt Data
-
-For BFV (integers):
-
-```
-vector = [1, 2, 3, 4, 5]
-encrypted_vector = ts.bfv_vector(context, vector)
-```
-
-For CKKS (real numbers):
-
-```
-vector = [0.1, 0.2, 0.3, 0.4, 0.5]
-encrypted_vector = ts.ckks_vector(context, vector)
-```
-
-### 4. Perform Operations on Encrypted Data
-
-Addition:
-
-```
-result_add = encrypted_vector + [1, 1, 1, 1, 1]
-```
-
-Multiplication:
-
-```
-result_mul = encrypted_vector * [2, 3, 4, 5, 6]
-```
-
-More complex operations (for CKKSVector):
-
-```
-# Dot product
-other_vector = ts.ckks_vector(context, [1, 2, 3, 4, 5])
-dot_product = encrypted_vector.dot(other_vector)
-
-# Matrix multiplication
-matrix = [
-  [1, 2],
-  [3, 4],
-  [5, 6],
-  [7, 8],
-  [9, 10]
-]
-matrix_mul = encrypted_vector.matmul(matrix)
-```
-
-### 5. Decrypt Results
-
-```
-decrypted_result = result_add.decrypt()
-print(decrypted_result)  # Will print [2, 3, 4, 5, 6] for the BFV example
-```
-
-Sources: [tutorials/Tutorial 0 - Getting Started.ipynb
-
-62-84](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/tutorials/Tutorial 0 - Getting Started.ipynb#L62-L84)
-
- [README.md L46-L80](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/README.md#L46-L80)
-
-## Homomorphic Encryption Workflow
+### Context Creation Flow
 
 ```mermaid
-sequenceDiagram
-  participant User
-  participant Context
-  participant Vector
-  participant SEAL
+flowchart TD
 
-  User->Context: Create context (scheme, parameters)
-  Context->SEAL: Initialize encryption scheme
-  User->Vector: Create encrypted vector
-  Vector->Context: Get encryption parameters
-  Context->SEAL: Encrypt data
-  SEAL-->Vector: Return encrypted data
-  User->Vector: Perform operations (add, mul, etc.)
-  Vector->Context: Get evaluation parameters
-  Context->SEAL: Perform homomorphic operations
-  SEAL-->Vector: Return modified encrypted data
-  User->Vector: decrypt()
-  Vector->Context: Get decryption parameters
-  Context->SEAL: Decrypt data
-  SEAL-->Vector: Return decrypted data
-  Vector-->User: Return plaintext result
+User["User Code"]
+ContextFunc["ts.context()"]
+SchemeType["ts.SCHEME_TYPE.BFVorts.SCHEME_TYPE.CKKS"]
+PolyMod["poly_modulus_degree(e.g., 4096, 8192)"]
+PlainMod["plain_modulus(BFV only)"]
+CoeffMod["coeff_mod_bit_sizes(CKKS only)"]
+ContextObj["TenSEALContext object"]
+SecretKey["secret_key()"]
+PublicKey["public_key()"]
+AutoFeatures["auto_relinauto_rescaleauto_mod_switch"]
+
+    User --> ContextFunc
+    ContextFunc --> SchemeType
+    ContextFunc --> PolyMod
+    ContextFunc --> PlainMod
+    ContextFunc --> CoeffMod
+    SchemeType --> ContextObj
+    PolyMod --> ContextObj
+    PlainMod --> ContextObj
+    CoeffMod --> ContextObj
+    ContextObj --> SecretKey
+    ContextObj --> PublicKey
+    ContextObj --> AutoFeatures
 ```
 
-Sources: [README.md L46-L80](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/README.md#L46-L80)
+### Required Parameters
 
- [tutorials/Tutorial 0 - Getting Started.ipynb
+| Parameter | Purpose | Example Values |
+| --- | --- | --- |
+| `scheme` | Encryption scheme selection | `ts.SCHEME_TYPE.BFV`, `ts.SCHEME_TYPE.CKKS` |
+| `poly_modulus_degree` | Determines polynomial ring size | 4096, 8192, 16384 |
+| `plain_modulus` | Plaintext modulus (BFV only) | 1032193, 786433 |
+| `coeff_mod_bit_sizes` | Coefficient modulus chain (CKKS) | `[60, 40, 40, 60]` |
 
-135-145](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/tutorials/Tutorial 0 - Getting Started.ipynb#L135-L145)
+**Notes**:
 
-## Advanced Features
+* The context is created with both public and secret keys by default
+* By default, automatic optimization features are enabled (see [Automatic Optimization Features](/pfsongzw/TenSEAL/4.4-automatic-optimization-features))
+* Parameter selection affects security, performance, and computational depth (see [Understanding HE Parameters](/pfsongzw/TenSEAL/5.1-understanding-he-parameters))
 
-### Context Management
+**Sources**: [Tutorial 0 - Getting Started.ipynb
 
-TenSEAL's context can be configured with various options:
+57-92](https://github.com/pfsongzw/TenSEAL/blob/90faf603/Tutorial 0 - Getting Started.ipynb#L57-L92)
 
-```
-# Automatic operations
-print("Automatic relinearization is:", ("on" if context.auto_relin else "off"))
-print("Automatic rescaling is:", ("on" if context.auto_rescale else "off"))
-print("Automatic modulus switching is:", ("on" if context.auto_mod_switch else "off"))
-```
+---
 
-### Public/Private Context Modes
+## Encrypting Data
 
-You can create a context that doesn't hold the secret key for secure delegation of computation:
+Once you have a context, you can encrypt data into vectors.
 
-```
-public_context = ts.context(ts.SCHEME_TYPE.BFV, poly_modulus_degree=4096, plain_modulus=1032193)
-secret_key = public_context.secret_key()
-public_context.make_context_public()  # Drops the secret key
-```
-
-### Serialization
-
-TenSEAL objects can be serialized for storage or network transmission:
+### Creating a BFVVector
 
 ```
-# Serialize context
-serialized_context = context.serialize()
-
-# Deserialize context
-restored_context = ts.context_from(serialized_context)
-
-# Serialize encrypted vector
-serialized_vector = encrypted_vector.serialize()
-
-# Deserialize encrypted vector
-restored_vector = ts.bfv_vector_from(context, serialized_vector)  # For BFV
-# or
-restored_vector = ts.ckks_vector_from(context, serialized_vector)  # For CKKS
-```
-
-Sources: [tutorials/Tutorial 0 - Getting Started.ipynb
-
-332-390](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/tutorials/Tutorial 0 - Getting Started.ipynb#L332-L390)
-
-## Examples
-
-### Integer Vector Operations (BFV)
-
-```
-# Create a context for BFV
-context = ts.context(ts.SCHEME_TYPE.BFV, poly_modulus_degree=4096, plain_modulus=1032193)
-
-# Encrypt a vector of integers
 plain_vector = [60, 66, 73, 81, 90]
 encrypted_vector = ts.bfv_vector(context, plain_vector)
 
-# Addition
+print(encrypted_vector.size())  # Output: 5
+```
+
+### Encryption Process
+
+```mermaid
+flowchart TD
+
+PlainData["plain_vector[60, 66, 73, 81, 90]"]
+EncryptFunc["ts.bfv_vector(context, plain_vector)"]
+ContextRef["context(TenSEALContext)"]
+EncVec["encrypted_vector(BFVVector object)"]
+SizeMethod[".size()"]
+DecryptMethod[".decrypt()"]
+AddOp[""]
+SubOp[""]
+MulOp[""]
+
+    PlainData --> EncryptFunc
+    ContextRef --> EncryptFunc
+    EncryptFunc --> EncVec
+    EncVec --> SizeMethod
+    EncVec --> DecryptMethod
+    EncVec --> AddOp
+    EncVec --> SubOp
+    EncVec --> MulOp
+```
+
+### Vector Types
+
+| Function | Scheme | Data Type | Object Type | Use Case |
+| --- | --- | --- | --- | --- |
+| `ts.bfv_vector()` | BFV | Integers | `BFVVector` | Exact integer arithmetic |
+| `ts.ckks_vector()` | CKKS | Floats | `CKKSVector` | Approximate real numbers, ML |
+| `ts.ckks_tensor()` | CKKS | Multi-dimensional floats | `CKKSTensor` | Neural network operations |
+
+**Note**: This tutorial focuses on `BFVVector`. For CKKS vectors and tensors, see [CKKSVector and CKKSTensor](/pfsongzw/TenSEAL/4.1-encrypted-vectors-and-tensors).
+
+**Sources**: [Tutorial 0 - Getting Started.ipynb
+
+136-182](https://github.com/pfsongzw/TenSEAL/blob/90faf603/Tutorial 0 - Getting Started.ipynb#L136-L182)
+
+---
+
+## Basic Operations
+
+Encrypted vectors support element-wise arithmetic operations with both encrypted and plain vectors.
+
+### Addition
+
+```
+# Ciphertext-to-plaintext addition
 add_result = encrypted_vector + [1, 2, 3, 4, 5]
 print(add_result.decrypt())  # [61, 68, 76, 85, 95]
 
-# Subtraction
+# Ciphertext-to-ciphertext addition
+encrypted_add = add_result + sub_result
+print(encrypted_add.decrypt())  # [120, 132, 146, 162, 180]
+```
+
+### Subtraction
+
+```
 sub_result = encrypted_vector - [1, 2, 3, 4, 5]
 print(sub_result.decrypt())  # [59, 64, 70, 77, 85]
+```
 
-# Multiplication
+### Multiplication
+
+```
 mul_result = encrypted_vector * [1, 2, 3, 4, 5]
 print(mul_result.decrypt())  # [60, 132, 219, 324, 450]
 ```
 
-### Real Number Vector Operations (CKKS)
+### Supported Operations
+
+| Operation | c2p (ciphertext-plaintext) | c2c (ciphertext-ciphertext) | BFVVector | CKKSVector |
+| --- | --- | --- | --- | --- |
+| Addition `+` | ✓ | ✓ | ✓ | ✓ |
+| Subtraction `-` | ✓ | ✓ | ✓ | ✓ |
+| Multiplication `*` | ✓ | ✓ | ✓ | ✓ |
+| Negation | ✓ | N/A | ✓ | ✓ |
+| Power `**` | ✗ | ✗ | ✗ | ✓ (CKKS only) |
+
+**Sources**: [Tutorial 0 - Getting Started.ipynb
+
+184-291](https://github.com/pfsongzw/TenSEAL/blob/90faf603/Tutorial 0 - Getting Started.ipynb#L184-L291)
+
+---
+
+## C2P vs C2C Evaluation
+
+TenSEAL performs two types of operations:
+
+* **c2p (ciphertext-to-plaintext)**: Operations between encrypted and plain data
+* **c2c (ciphertext-to-ciphertext)**: Operations between two encrypted values
+
+### Performance Comparison
+
+**Important**: Always use c2p operations when the plaintext doesn't need privacy. Encrypting plaintext unnecessarily degrades performance.
 
 ```
-# Create a context for CKKS
-context = ts.context(ts.SCHEME_TYPE.CKKS, poly_modulus_degree=8192, coeff_mod_bit_sizes=[60, 40, 40, 60])
-context.global_scale = 2**40
-context.generate_galois_keys()
+# c2c multiplication (slower)
+result_c2c = encrypted_add * encrypted_mul
 
-# Encrypt a vector of real numbers
-plain_vector = [0.1, 0.2, 0.3, 0.4, 0.5]
-encrypted_vector = ts.ckks_vector(context, plain_vector)
-
-# Addition
-add_result = encrypted_vector + [0.1, 0.1, 0.1, 0.1, 0.1]
-print(add_result.decrypt())  # Approximately [0.2, 0.3, 0.4, 0.5, 0.6]
-
-# Dot product
-other_vector = ts.ckks_vector(context, [0.5, 0.4, 0.3, 0.2, 0.1])
-dot_result = encrypted_vector.dot(other_vector)
-print(dot_result.decrypt())  # Approximately [0.1*0.5 + 0.2*0.4 + 0.3*0.3 + 0.4*0.2 + 0.5*0.1] = [0.35]
-
-# Polynomial evaluation (e.g., sigmoid approximation)
-sigmoid_approx = encrypted_vector.polyval([0.5, 0.197, 0, -0.004])
-print(sigmoid_approx.decrypt())  # Applying polynomial 0.5 + 0.197*x - 0.004*x^3 to each element
+# c2p multiplication (faster)
+result_c2p = encrypted_add * [1, 2, 3, 4, 5]
 ```
 
-Sources: [tutorials/Tutorial 0 - Getting Started.ipynb
+### Benchmark Results
 
-169-273](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/tutorials/Tutorial 0 - Getting Started.ipynb#L169-L273)
+| Operation Type | Typical Time | Relative Performance |
+| --- | --- | --- |
+| c2c multiply | ~18.7 ms | 1x (baseline) |
+| c2p multiply | ~1.5 ms | **12x faster** |
 
- [README.md L46-L80](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/README.md#L46-L80)
+### When to Use Each
 
- [tutorials/Tutorial 2 - Working with Approximate Numbers.ipynb
+| Use c2p when... | Use c2c when... |
+| --- | --- |
+| Operating with public constants | Both operands must remain private |
+| Working with model weights (server-side) | Aggregating multiple encrypted inputs |
+| Non-sensitive transformations | Client data interaction |
 
-338-495](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/tutorials/Tutorial 2 - Working with Approximate Numbers.ipynb#L338-L495)
+**Sources**: [Tutorial 0 - Getting Started.ipynb
 
-## Performance Considerations
+293-325](https://github.com/pfsongzw/TenSEAL/blob/90faf603/Tutorial 0 - Getting Started.ipynb#L293-L325)
 
-1. **Ciphertext-to-Plaintext vs. Ciphertext-to-Ciphertext Operations**:
+---
 
-* Operations between an encrypted vector and a plain vector (c2p) are significantly faster than operations between two encrypted vectors (c2c).
-* For data that doesn't need to be private, use plain vectors in operations.
-2. **Parameter Selection**:
+## Advanced Context Features
 
-* Larger `poly_modulus_degree` provides more security and supports more operations but increases computation time.
-* For CKKS, the `global_scale` parameter affects precision.
-3. **Memory Usage**:
+The `TenSEALContext` provides automatic optimization features enabled by default.
 
-* Encrypted data is much larger than plaintext data.
-* Consider serialization for storage or transmission.
+### Automatic Features
 
-Sources: [tutorials/Tutorial 0 - Getting Started.ipynb
+```
+print(context.auto_relin)       # True
+print(context.auto_rescale)     # True (CKKS only)
+print(context.auto_mod_switch)  # True
+```
 
-296-324](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/tutorials/Tutorial 0 - Getting Started.ipynb#L296-L324)
+| Feature | Purpose | Applies to |
+| --- | --- | --- |
+| `auto_relin` | Reduces ciphertext size after multiplication | BFV, CKKS |
+| `auto_rescale` | Manages scaling factors after multiplication | CKKS only |
+| `auto_mod_switch` | Switches to smaller modulus for efficiency | BFV, CKKS |
 
- [tutorials/Tutorial 3 - Benchmarks.ipynb
+### Global Scale (CKKS Only)
 
-35-94](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/tutorials/Tutorial 3 - Benchmarks.ipynb#L35-L94)
+The `global_scale` sets a default scale value for CKKS operations:
 
-## Next Steps
+```
+context.global_scale = 2 ** 20  # Common choice: 1048576
+print(context.global_scale)      # 1048576.0
+```
 
-Now that you understand the basics of TenSEAL, you can explore more advanced topics:
+**Note**: If not set, attempting to access `global_scale` raises a `ValueError`.
 
-1. **Working with Approximate Numbers**: See [Tutorial 2](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/Tutorial 2)
+**Sources**: [Tutorial 0 - Getting Started.ipynb
 
- for details on CKKS and real number operations.
-2. **Machine Learning with Encrypted Data**: Check out [Machine Learning Applications](/OpenMined/TenSEAL/9.2-machine-learning-applications) for examples of privacy-preserving machine learning.
-3. **Benchmarking and Performance Tuning**: Learn how to optimize TenSEAL for your use case in [Tutorial 3](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/Tutorial 3)
-4. **Exploring Advanced Features**: Dive deeper into TenSEAL's capabilities by reviewing the [Core Components](/OpenMined/TenSEAL/3-core-components) documentation.
-5. **Join the Community**: For support and discussion, join the #support channel in the [OpenMined Slack community](https://slack.openmined.org).
+328-391](https://github.com/pfsongzw/TenSEAL/blob/90faf603/Tutorial 0 - Getting Started.ipynb#L328-L391)
 
-Sources: [README.md L170-L195](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/README.md#L170-L195)
+---
 
- [README.md L193-L195](https://github.com/OpenMined/TenSEAL/blob/29eb3d64/README.md#L193-L195)
+## Context State Management
+
+The `TenSEALContext` can exist in two states: **private** (with secret key) or **public** (without secret key).
+
+### Context Lifecycle
+
+```
+#mermaid-t52f1lgzok{font-family:ui-sans-serif,-apple-system,system-ui,Segoe UI,Helvetica;font-size:16px;fill:#333;}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#mermaid-t52f1lgzok .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#mermaid-t52f1lgzok .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#mermaid-t52f1lgzok .error-icon{fill:#dddddd;}#mermaid-t52f1lgzok .error-text{fill:#222222;stroke:#222222;}#mermaid-t52f1lgzok .edge-thickness-normal{stroke-width:1px;}#mermaid-t52f1lgzok .edge-thickness-thick{stroke-width:3.5px;}#mermaid-t52f1lgzok .edge-pattern-solid{stroke-dasharray:0;}#mermaid-t52f1lgzok .edge-thickness-invisible{stroke-width:0;fill:none;}#mermaid-t52f1lgzok .edge-pattern-dashed{stroke-dasharray:3;}#mermaid-t52f1lgzok .edge-pattern-dotted{stroke-dasharray:2;}#mermaid-t52f1lgzok .marker{fill:#999;stroke:#999;}#mermaid-t52f1lgzok .marker.cross{stroke:#999;}#mermaid-t52f1lgzok svg{font-family:ui-sans-serif,-apple-system,system-ui,Segoe UI,Helvetica;font-size:16px;}#mermaid-t52f1lgzok p{margin:0;}#mermaid-t52f1lgzok defs #statediagram-barbEnd{fill:#999;stroke:#999;}#mermaid-t52f1lgzok g.stateGroup text{fill:#dddddd;stroke:none;font-size:10px;}#mermaid-t52f1lgzok g.stateGroup text{fill:#333;stroke:none;font-size:10px;}#mermaid-t52f1lgzok g.stateGroup .state-title{font-weight:bolder;fill:#333;}#mermaid-t52f1lgzok g.stateGroup rect{fill:#ffffff;stroke:#dddddd;}#mermaid-t52f1lgzok g.stateGroup line{stroke:#999;stroke-width:1;}#mermaid-t52f1lgzok .transition{stroke:#999;stroke-width:1;fill:none;}#mermaid-t52f1lgzok .stateGroup .composit{fill:#f4f4f4;border-bottom:1px;}#mermaid-t52f1lgzok .stateGroup .alt-composit{fill:#e0e0e0;border-bottom:1px;}#mermaid-t52f1lgzok .state-note{stroke:#e6d280;fill:#fff5ad;}#mermaid-t52f1lgzok .state-note text{fill:#333;stroke:none;font-size:10px;}#mermaid-t52f1lgzok .stateLabel .box{stroke:none;stroke-width:0;fill:#ffffff;opacity:0.5;}#mermaid-t52f1lgzok .edgeLabel .label rect{fill:#ffffff;opacity:0.5;}#mermaid-t52f1lgzok .edgeLabel{background-color:#ffffff;text-align:center;}#mermaid-t52f1lgzok .edgeLabel p{background-color:#ffffff;}#mermaid-t52f1lgzok .edgeLabel rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#mermaid-t52f1lgzok .edgeLabel .label text{fill:#333;}#mermaid-t52f1lgzok .label div .edgeLabel{color:#333;}#mermaid-t52f1lgzok .stateLabel text{fill:#333;font-size:10px;font-weight:bold;}#mermaid-t52f1lgzok .node circle.state-start{fill:#999;stroke:#999;}#mermaid-t52f1lgzok .node .fork-join{fill:#999;stroke:#999;}#mermaid-t52f1lgzok .node circle.state-end{fill:#dddddd;stroke:#f4f4f4;stroke-width:1.5;}#mermaid-t52f1lgzok .end-state-inner{fill:#f4f4f4;stroke-width:1.5;}#mermaid-t52f1lgzok .node rect{fill:#ffffff;stroke:#dddddd;stroke-width:1px;}#mermaid-t52f1lgzok .node polygon{fill:#ffffff;stroke:#dddddd;stroke-width:1px;}#mermaid-t52f1lgzok #statediagram-barbEnd{fill:#999;}#mermaid-t52f1lgzok .statediagram-cluster rect{fill:#ffffff;stroke:#dddddd;stroke-width:1px;}#mermaid-t52f1lgzok .cluster-label,#mermaid-t52f1lgzok .nodeLabel{color:#333;}#mermaid-t52f1lgzok .statediagram-cluster rect.outer{rx:5px;ry:5px;}#mermaid-t52f1lgzok .statediagram-state .divider{stroke:#dddddd;}#mermaid-t52f1lgzok .statediagram-state .title-state{rx:5px;ry:5px;}#mermaid-t52f1lgzok .statediagram-cluster.statediagram-cluster .inner{fill:#f4f4f4;}#mermaid-t52f1lgzok .statediagram-cluster.statediagram-cluster-alt .inner{fill:#f8f8f8;}#mermaid-t52f1lgzok .statediagram-cluster .inner{rx:0;ry:0;}#mermaid-t52f1lgzok .statediagram-state rect.basic{rx:5px;ry:5px;}#mermaid-t52f1lgzok .statediagram-state rect.divider{stroke-dasharray:10,10;fill:#f8f8f8;}#mermaid-t52f1lgzok .note-edge{stroke-dasharray:5;}#mermaid-t52f1lgzok .statediagram-note rect{fill:#fff5ad;stroke:#e6d280;stroke-width:1px;rx:0;ry:0;}#mermaid-t52f1lgzok .statediagram-note rect{fill:#fff5ad;stroke:#e6d280;stroke-width:1px;rx:0;ry:0;}#mermaid-t52f1lgzok .statediagram-note text{fill:#333;}#mermaid-t52f1lgzok .statediagram-note .nodeLabel{color:#333;}#mermaid-t52f1lgzok .statediagram .edgeLabel{color:red;}#mermaid-t52f1lgzok #dependencyStart,#mermaid-t52f1lgzok #dependencyEnd{fill:#999;stroke:#999;stroke-width:1;}#mermaid-t52f1lgzok .statediagramTitleText{text-anchor:middle;font-size:18px;fill:#333;}#mermaid-t52f1lgzok :root{--mermaid-font-family:"trebuchet ms",verdana,arial,sans-serif;}ts.context() creates contextsk = context.secret_key()context.make_context_public()Private Contexthas secret_key()can decryptis_private() = Trueis_public() = FalsePublic Contextno secret keycannot decryptis_private() = Falseis_public() = TrueGetKeyUsed for client-serverscenarios where servershould not decrypt
+```
+
+### Making Context Public
+
+```
+# Create context (private by default)
+public_context = ts.context(ts.SCHEME_TYPE.BFV, poly_modulus_degree=4096, plain_modulus=1032193)
+print(public_context.is_private())  # True
+print(public_context.is_public())   # False
+
+# Extract secret key before dropping it
+sk = public_context.secret_key()
+
+# Drop the secret key
+public_context.make_context_public()
+print(public_context.is_private())  # False
+print(public_context.is_public())   # True
+```
+
+### Use Cases
+
+| Context State | Use Case | Can Encrypt | Can Decrypt | Can Evaluate |
+| --- | --- | --- | --- | --- |
+| Private | Local computation, testing | ✓ | ✓ | ✓ |
+| Public | Server-side inference | ✓ | ✗ | ✓ |
+
+**Important**: After calling `make_context_public()`, attempting to access the secret key raises an error. The client must retain the secret key separately to decrypt results.
+
+For client-server deployment patterns, see [Client-Server Deployment](/pfsongzw/TenSEAL/6.2.3-client-server-deployment).
+
+**Sources**: [Tutorial 0 - Getting Started.ipynb
+
+93-130](https://github.com/pfsongzw/TenSEAL/blob/90faf603/Tutorial 0 - Getting Started.ipynb#L93-L130)
+
+---
+
+## Summary
+
+This guide covered:
+
+1. **Context Creation**: Use `ts.context()` with scheme type and parameters
+2. **Encryption**: Create encrypted vectors with `ts.bfv_vector(context, data)`
+3. **Operations**: Perform `+`, `-`, `*` on encrypted data
+4. **Performance**: Prefer c2p over c2c operations (12x faster)
+5. **Automatic Features**: `auto_relin`, `auto_rescale`, `auto_mod_switch` enabled by default
+6. **Context States**: Private (with secret key) vs Public (without secret key)
+
+### Next Steps
+
+* **For CKKS and real numbers**: See [CKKS Scheme](/pfsongzw/TenSEAL/3.3.2-ckks-scheme)
+* **For parameter selection**: See [Understanding HE Parameters](/pfsongzw/TenSEAL/5.1-understanding-he-parameters)
+* **For machine learning applications**: See [Machine Learning Applications](/pfsongzw/TenSEAL/6-machine-learning-applications)
+* **For advanced operations**: See [Advanced Operations](/pfsongzw/TenSEAL/4.3-advanced-operations)
+
+**Sources**: [Tutorial 0 - Getting Started.ipynb
+
+1-440](https://github.com/pfsongzw/TenSEAL/blob/90faf603/Tutorial 0 - Getting Started.ipynb#L1-L440)
