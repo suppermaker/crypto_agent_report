@@ -254,7 +254,7 @@ async def update_state(state: ReportState, config: RunnableConfig):
         res_core = requests.get(f"{API_URL}/measured/detail/chat/encapsulation/{thread_id}")
         res_core_json = res_core.json()
         key_info_chapter = res.get("data")
-        key_info_chapter["front_conclusion"] = res_core_json.get("data", "")
+        key_info_chapter["system_info_table"] = res_core_json.get("data", "")
         print("key_info_chapter is :", key_info_chapter)
         return {"info_end": True, "key_info_chapter": key_info_chapter, "key_info": key_info}
     # return {"info_end": True, "key_info_chapter": {}, "key_info": {}}
