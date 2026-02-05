@@ -195,6 +195,7 @@ async def update_state(state: ReportState, config: RunnableConfig):
     # 查询当前对话是否存在在线维护记录
     res = requests.get(f"{API_URL}/reportContent/getReportContent?chatId={thread_id}&userId={user_id}")
     res = res.json()
+    
     have_data = False
     for section, data_json in res.get("data", None).items():
         for key, v in data_json.items():
@@ -237,8 +238,6 @@ async def update_state(state: ReportState, config: RunnableConfig):
         }
         save_core_info = requests.post(f"{API_URL}/measured/save", json = m_j)
         print("关键信息表保存状态：", save_core_info)
-        # 接收关键信息表数据
-
 
         await adispatch_custom_event(
             "content::custom", # 事件名称
@@ -251,8 +250,13 @@ async def update_state(state: ReportState, config: RunnableConfig):
         return {"key_info": key_info}
     # 有记录 -> 获取接口数据，组装数据，info_end更新为true
     else:
-        print("key_info_chapter is :", res.get("data"))
-        return {"info_end": True, "key_info_chapter": res.get("data"), "key_info": key_info}
+        # 查询关键信息表
+        res_core = requests.get(f"http://10.19.1.16:8081/measured/detail/chat/encapsulation/{thread_id}")
+        res_core_json = res_core.json()
+        key_info_chapter = res.get("data")
+        key_info_chapter["front_conclusion"] = res_core_json.get("data", "")
+        print("key_info_chapter is :", key_info_chapter)
+        return {"info_end": True, "key_info_chapter": key_info_chapter, "key_info": key_info}
     # return {"info_end": True, "key_info_chapter": {}, "key_info": {}}
 def ask_user(state: ReportState):
     print("询问用户")
