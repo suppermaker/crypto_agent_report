@@ -127,6 +127,8 @@ def parse_user_info(state: ReportState):
     print("检索完毕：", file_text)
     # file_text = str(query("系统名称"))
     user_message = file_text + "\n" + text_message
+    # 为了防止模型报错，阿里模型限制token [1, 30720]
+    user_message = user_message[:20000]
 #     ret = model.invoke(
 #         [
 #             SystemMessage(
@@ -255,6 +257,10 @@ async def update_state(state: ReportState, config: RunnableConfig):
         res_core_json = res_core.json()
         key_info_chapter = res.get("data")
         key_info_chapter["system_info_table"] = res_core_json.get("data", "")
+        # TODO 临时这样写，需要后端优化
+        key_info_chapter["front_statement"] = {k: key_info[k] for k in key_info if k in ["系统名称"]}
+        key_info_chapter["front_conclusion"] = {k: key_info[k] for k in key_info if k in ["系统名称","部署环境","主要功能","网络结构","服务器部署","安全区域"]}
+        key_info_chapter["front_overall_3_10"] = {k: key_info[k] for k in key_info if k in ["系统名称"]}
         print("key_info_chapter is :", key_info_chapter)
         return {"info_end": True, "key_info_chapter": key_info_chapter, "key_info": key_info}
     # return {"info_end": True, "key_info_chapter": {}, "key_info": {}}

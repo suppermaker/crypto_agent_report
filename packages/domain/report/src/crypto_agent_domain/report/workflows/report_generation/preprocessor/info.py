@@ -285,7 +285,18 @@ info_json = {
 	"section_6": [],
 	"section_7": [
 		"系统名称"
-	]
+	],
+	"front_statement": ["系统名称"],
+	"front_conclusion": [
+            "系统名称",
+            "部署环境",
+            "主要功能",
+            "网络结构",
+            "服务器部署",
+            "安全区域"
+        ], 
+	"front_overall_3_10": ["系统名称"],
+	
 }
 info_json_bak = {
 	  "section_2_1": [
@@ -536,5 +547,7 @@ info_json_bak = {
     "section_4_2_4_2": [
         "系统名称",
         "全套密码安全管理制度"
-    ]
+    ],
+	
+	
 }

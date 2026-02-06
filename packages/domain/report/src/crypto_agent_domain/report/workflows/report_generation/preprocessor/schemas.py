@@ -43,7 +43,7 @@ schema = {
         "bIsKeyInfra": "被测信息系统-是否为关键信息基础设施【只允许输出：已认定/未认定】",
         "bKeyInfraDept": "被测信息系统-关键信息基础设施-所属安全保护工作部门【bIsKeyInfra已认定时填写，否则不输出此字段】",
         "bLevelFilingStatus": "被测信息系统-定级备案情况【只允许输出：已定级备案/未定级】",
-        "bLevelGrade": "被测信息系统-定级备案-等级【bLevelFilingStatus为已定级备案时输出，输出格式第x级；否则不输出此字段】",
+        "bLevelGrade": "被测信息系统-定级备案-等级【bLevelFilingStatus为已定级备案时输出，含义为第x级，你只输出x即可；否则不输出此字段】",
         "bLevelCode": "被测信息系统-定级备案-等级编码【bLevelFilingStatus为已定级备案时输出】",
         "bFilingCertNo": "被测信息系统-定级备案-备案证明编号【bLevelFilingStatus为已定级备案时输出】",
         "bIsSystemSame": "被测信息系统-本次系统与定级系统是否一致【只允许输出：是/否】",
