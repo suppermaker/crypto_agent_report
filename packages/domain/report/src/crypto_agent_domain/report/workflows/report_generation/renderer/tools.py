@@ -1,6 +1,6 @@
 import base64
 import io
-from docxtpl import InlineImage
+from docxtpl import InlineImage, RichText
 from docx.shared import Mm
 import re
 import os
@@ -488,10 +488,10 @@ def get_mock_context():
             ]
         },
         "var_B_2_table_1": {
-            "date_in": "",
-            "date_out": "",
-            "firm": "",
-            "personnel": "",
+            "date_in": "未提供",
+            "date_out": "未提供",
+            "firm": "未提供",
+            "personnel": "未提供",
         },
         "var_B_2_1_images": [
             {
@@ -501,11 +501,11 @@ def get_mock_context():
         ],
         "var_B_2_table_2": {
             "text": {
-                "date_in": "",
-                "date_out": "",
-                "firm": "",
-                "site": "",
-                "personnel": "",
+                "date_in": "未提供",
+                "date_out": "未提供",
+                "firm": "未提供",
+                "site": "未提供",
+                "personnel": "未提供",
             },
             "images": [
                 {
@@ -532,8 +532,8 @@ def get_mock_context():
         },
         "var_B_3_table_3": {
             "text": {
-                "name": "",
-                "date": "",
+                "name": "未提供",
+                "date": "未提供",
             },
             "images": [
                 {
@@ -544,7 +544,7 @@ def get_mock_context():
         },
         "var_B_3_table_4": {
             "text": {
-                "date": "",
+                "date": "未提供",
             },
             "images": [
                 {
@@ -556,22 +556,22 @@ def get_mock_context():
         "var_B_4_table_1": {
             "rooms": [{
                 "idx": 1,
-                "v1": "",
-                "v2": "",
-                "v3": "",
+                "v1": "未提供",
+                "v2": "未提供",
+                "v3": "未提供",
             }],
         },
         "var_B_4_1_images": [
             {
-                "img1": "",
-                "img2": "",
-                "img3": ""
+                "img1": "暂无图片",
+                "img2": "暂无图片",
+                "img3": "暂无图片"
             },
         ],
         "var_B_5_table_1": {
             "text": {
-                "name": "",
-                "date": "",
+                "name": "未提供",
+                "date": "未提供",
             },
             "images": [
                 {   
@@ -596,7 +596,27 @@ def _bool_to_checkbox(obj):
         for item in obj:
             _bool_to_checkbox(item)
 
+def fill_empty_values(data):
+    """
+    递归处理字典和列表，将所有空字符串 "" 替换为 "未提供"
+    """
+    # 情况 1: 如果是字典，遍历键值对
+    if isinstance(data, dict):
+        return {k: fill_empty_values(v) for k, v in data.items()}
+    
+    # 情况 2: 如果是列表，遍历其中的每个元素
+    elif isinstance(data, list):
+        return [fill_empty_values(item) for item in data]
+    
+    # 情况 3: 如果值恰好是空字符串，返回 "未提供"
+    elif data == "未提供" or data == "未生成":
+        return RichText("*未提供*", color='FF0000', highlight='yellow')
+    
+    # 情况 4: 其他情况（数字、布尔值、非空字符串等），保持原样
+    return data
 def pre_process_data(context: dict) -> dict:
+
+    context = fill_empty_values(context)
     """
     通用预处理函数：
     1. 扫描 context 中所有 key

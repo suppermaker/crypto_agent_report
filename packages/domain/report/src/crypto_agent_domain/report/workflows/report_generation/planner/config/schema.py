@@ -138,7 +138,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
     "section_1_4": ChapterSchema(
         prompts=["prompt_1_4_context_1"], 
         key_info_filter=["系统名称"], 
-        dep_chapters=[]
+        dep_chapters=["system_info_table"]
     ),
     # === 第二章 ===
     "section_2_1": ChapterSchema(
@@ -297,7 +297,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
     "section_2_4_10": ChapterSchema(
         prompts = ["prompt_2_4_10_table_1"],
         key_info_filter = [],
-        dep_chapters = []
+        dep_chapters = ["system_info_table"]
     ),
     "section_2_5": ChapterSchema(
         prompts = ["prompt_2_5_table_1"],
@@ -540,8 +540,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
     "section_6": ChapterSchema(
         prompts=["prompt_6"], 
         key_info_filter=[], 
-        dep_chapters=["appendix_a_1","appendix_a_2","appendix_a_3","appendix_a_4","appendix_a_5","appendix_a_6","appendix_a_7","appendix_a_8",
-                      "section_4_1_1_1","section_4_1_2_1","section_4_1_3_1","section_4_1_4_1","section_4_2_1_1","section_4_2_2_1","section_4_2_3_1","section_4_2_4_1"]
+        dep_chapters=["section_5_2","appendix_a_1","appendix_a_2","appendix_a_3","appendix_a_4","appendix_a_5","appendix_a_6","appendix_a_7","appendix_a_8"]
     ),
     "section_7": ChapterSchema(
         prompts=["prompt_7_content1"], 
