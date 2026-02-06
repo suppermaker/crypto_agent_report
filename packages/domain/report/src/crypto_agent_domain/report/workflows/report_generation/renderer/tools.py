@@ -35,8 +35,13 @@ def process_images_in_context(doc, context: dict) -> dict:
         if (key == 'images' or key.endswith('_images')) and isinstance(value, list):
             for item in value:
                 # 确保 item 是字典，且包含 'img' 键
-                if isinstance(item, dict) and 'img' in item:
-                    _convert_base64_to_image(doc, item, 'img')
+                if isinstance(item, dict):
+                    # 【核心修改】：不再只查 'img'，而是遍历该字典所有的 key
+                    # 使用 list(item.keys()) 创建副本进行遍历，以防在修改字典时报错（虽此处只修改值不增删键，但这是好习惯）
+                    for sub_key in list(item.keys()):
+                        # 判断子键是否以 img 开头 (覆盖了 img, img1, img2, img3 ...)
+                        if sub_key.startswith('img'):
+                            _convert_base64_to_image(doc, item, sub_key)
         elif isinstance(value, dict):
             process_images_in_context(doc, value)
     return context
