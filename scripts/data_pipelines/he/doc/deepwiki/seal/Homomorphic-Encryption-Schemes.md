@@ -1,420 +1,435 @@
 # Homomorphic Encryption Schemes
 
 > **Relevant source files**
-> * [dotnet/examples/1_BFV_Basics.cs](https://github.com/microsoft/SEAL/blob/7a931d55/dotnet/examples/1_BFV_Basics.cs)
-> * [dotnet/examples/2_Encoders.cs](https://github.com/microsoft/SEAL/blob/7a931d55/dotnet/examples/2_Encoders.cs)
-> * [dotnet/examples/3_Levels.cs](https://github.com/microsoft/SEAL/blob/7a931d55/dotnet/examples/3_Levels.cs)
-> * [native/examples/1_bfv_basics.cpp](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/1_bfv_basics.cpp)
-> * [native/examples/2_encoders.cpp](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/2_encoders.cpp)
-> * [native/examples/3_levels.cpp](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/3_levels.cpp)
-> * [native/examples/examples.h](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/examples.h)
-> * [native/src/seal/batchencoder.cpp](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/batchencoder.cpp)
-> * [native/src/seal/batchencoder.h](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/batchencoder.h)
-> * [native/src/seal/ckks.cpp](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/ckks.cpp)
-> * [native/src/seal/ckks.h](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/ckks.h)
+> * [native/examples/1_bfv_basics.cpp](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/examples/1_bfv_basics.cpp)
+> * [native/examples/2_encoders.cpp](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/examples/2_encoders.cpp)
+> * [native/examples/3_levels.cpp](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/examples/3_levels.cpp)
+> * [native/examples/examples.cpp](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/examples/examples.cpp)
+> * [native/examples/examples.h](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/examples/examples.h)
+> * [native/src/seal/batchencoder.cpp](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/batchencoder.cpp)
+> * [native/src/seal/batchencoder.h](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/batchencoder.h)
+> * [native/src/seal/ckks.cpp](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/ckks.cpp)
+> * [native/src/seal/ckks.h](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/ckks.h)
+> * [native/src/seal/evaluator.cpp](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp)
+> * [native/src/seal/evaluator.h](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.h)
+> * [native/src/seal/util/iterator.h](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/util/iterator.h)
 
-This page documents the homomorphic encryption schemes supported by the Microsoft SEAL library. It explains the characteristics, use cases, and technical foundations of each scheme, helping developers choose the appropriate scheme for their specific needs and understand how they work within the SEAL framework.
+## Purpose and Scope
 
-For information about setting encryption parameters, see [Encryption Parameters and Context](/microsoft/SEAL/3.1-encryption-parameters-and-context). For details on specific operations supported by these schemes, see [Homomorphic Operations](/microsoft/SEAL/3.4-homomorphic-operations).
+This page explains the three homomorphic encryption schemes supported by Microsoft SEAL: **BFV** (Brakerski-Fan-Vercauteren), **BGV** (Brakerski-Gentry-Vaikuntanathan), and **CKKS** (Cheon-Kim-Kim-Song). Each scheme has distinct characteristics, use cases, and parameter requirements. This page describes what each scheme does, when to use each one, and how they differ in implementation.
 
-## Overview of Homomorphic Encryption
+For information about encryption parameters and the `SEALContext` object that validates parameters for each scheme, see [Encryption Parameters and SEALContext](/pfsongzw/SEAL/3.1-encryption-parameters-and-sealcontext). For details about noise management specific to each scheme, see [Noise Budget and Modulus Switching](/pfsongzw/SEAL/3.3-noise-budget-and-modulus-switching).
 
-Homomorphic Encryption (HE) allows computations to be performed directly on encrypted data without requiring decryption first. The results of these computations remain encrypted and can only be decrypted by the owner of the secret key. This enables secure outsourced computation and privacy-preserving data analysis.
+## Scheme Overview
 
-Microsoft SEAL supports three homomorphic encryption schemes:
-
-1. **BFV** (Brakerski/Fan-Vercauteren): For exact integer arithmetic
-2. **BGV** (Brakerski-Gentry-Vaikuntanathan): For exact integer arithmetic
-3. **CKKS** (Cheon-Kim-Kim-Song): For approximate arithmetic on real/complex numbers
+SEAL supports three homomorphic encryption schemes, each designed for different computational needs:
 
 ```mermaid
 flowchart TD
 
-HE["Homomorphic Encryption Schemes"]
-BFV["BFV Scheme"]
-BGV["BGV Scheme"]
-CKKS["CKKS Scheme"]
-BFV_Features[""]
-BGV_Features[""]
-CKKS_Features[""]
-
-    HE --> BFV
-    HE --> BGV
-    HE --> CKKS
-    BFV --> BFV
-    BGV --> BGV
-    CKKS --> CKKS
-```
-
-Sources: [native/examples/1_bfv_basics.cpp](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/1_bfv_basics.cpp)
-
- [native/examples/2_encoders.cpp](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/2_encoders.cpp)
-
- [native/src/seal/ckks.h](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/ckks.h)
-
-## Scheme Selection Guide
-
-Each encryption scheme is designed for different computational needs:
-
-| Scheme | Data Type | Computation Type | Use Cases | Encoder |
-| --- | --- | --- | --- | --- |
-| BFV | Integers | Exact | Integer arithmetic, logical operations, comparisons | BatchEncoder |
-| BGV | Integers | Exact | Similar to BFV, with different noise growth characteristics | BatchEncoder |
-| CKKS | Real/Complex numbers | Approximate | Scientific computing, machine learning, statistics | CKKSEncoder |
-
-When selecting a scheme, consider:
-
-* **Data type requirements**: Use BFV/BGV for exact integer arithmetic, CKKS for real/complex numbers
-* **Precision needs**: BFV/BGV provide exact results (modulo plain_modulus), while CKKS provides approximate results with configurable precision
-* **Performance**: Different schemes have different performance characteristics and parameter requirements
-
-Sources: [native/examples/1_bfv_basics.cpp](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/1_bfv_basics.cpp)
-
- [native/examples/2_encoders.cpp](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/2_encoders.cpp)
-
- [dotnet/examples/2_Encoders.cs](https://github.com/microsoft/SEAL/blob/7a931d55/dotnet/examples/2_Encoders.cs)
-
-## Scheme Details and Components
-
-```mermaid
-flowchart TD
+subgraph Evaluator_Methods ["Evaluator Methods"]
+end
 
 subgraph Encoders ["Encoders"]
 end
 
-subgraph Scheme_Core_Components ["Scheme Core Components"]
+subgraph Scheme_Selection ["Scheme Selection"]
 end
 
-BFV_C["BFV Scheme"]
-BFV_P[""]
-BGV_C["BGV Scheme"]
-BGV_P[""]
-CKKS_C["CKKS Scheme"]
-CKKS_P[""]
-BE["BatchEncoder"]
-BE_F[""]
-CE["CKKSEncoder"]
-CE_F[""]
+SCHEME_TYPE["scheme_type enum(native/src/seal/encryptionparams.h)"]
+BFV["scheme_type::bfvExact Integer ArithmeticScale by Δ = q/t"]
+BGV["scheme_type::bgvExact Integer ArithmeticCorrection Factor Management"]
+CKKS["scheme_type::ckksApproximate Real/ComplexScale Management"]
+BATCH["BatchEncoder(native/src/seal/batchencoder.h)N slots (2×N/2 matrix)Integer mod t"]
+CKKS_ENC["CKKSEncoder(native/src/seal/ckks.h)N/2 slotsComplex numbers"]
+BFV_MUL["bfv_multiply()(native/src/seal/evaluator.cpp:395-567)BEHZ approach"]
+BGV_MUL["bgv_multiply()(native/src/seal/evaluator.cpp:710-848)Correction factors"]
+CKKS_MUL["ckks_multiply()(native/src/seal/evaluator.cpp:569-708)Scale multiplication"]
 
-    BE --> BE
-    CE --> CE
+    BFV --> BATCH
+    BGV --> BATCH
+    CKKS --> CKKS
+    BFV --> BFV
+    BGV --> BGV
 ```
 
-Sources: [native/examples/1_bfv_basics.cpp](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/1_bfv_basics.cpp)
+**Sources:** [native/src/seal/evaluator.cpp L369-L385](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L369-L385)
 
- [native/examples/2_encoders.cpp](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/2_encoders.cpp)
+ [native/src/seal/batchencoder.cpp L26-L29](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/batchencoder.cpp#L26-L29)
 
- [native/src/seal/batchencoder.h](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/batchencoder.h)
-
- [native/src/seal/ckks.h](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/ckks.h)
+ [native/src/seal/ckks.cpp L13-L25](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/ckks.cpp#L13-L25)
 
 ## BFV Scheme
 
-The BFV scheme supports exact integer arithmetic on encrypted data.
+### Overview
 
-### Key Characteristics
+BFV (Brakerski-Fan-Vercauteren) performs **exact integer arithmetic** on encrypted data. The scheme uses a scaling factor Δ = ⌊q/t⌋ where `q` is the coefficient modulus and `t` is the plaintext modulus. BFV is suitable for computations that require exact results, such as database queries, statistical computations on integers, and machine learning inference on quantized models.
 
-* Performs computations modulo the plaintext modulus (`plain_modulus`)
-* Works with integers
-* Consumes "noise budget" with each operation (especially multiplications)
-* Supports batch encoding for SIMD-like parallel operations
+### Parameter Requirements
 
-### Parameters
+```mermaid
+flowchart TD
 
-* `poly_modulus_degree`: Degree of the polynomial modulus (must be a power of 2)
-* `coeff_modulus`: Product of prime moduli that determines the ciphertext space
-* `plain_modulus`: Modulus for plaintext data (determines arithmetic behavior)
+subgraph BFV_Parameters ["BFV Parameters"]
+end
 
-### Noise Budget
+PARMS["EncryptionParametersscheme_type::bfv"]
+POLY["poly_modulus_degreePower of 2: 1024-32768"]
+COEFF["coeff_modulusProduct of primes"]
+PLAIN["plain_modulusInteger modulus tREQUIRED"]
+BATCHING["t ≡ 1 (mod 2N)t must be prime"]
 
-Operations on BFV ciphertexts consume a noise budget:
-
-* Fresh ciphertexts have a noise budget of approximately log₂(coeff_modulus/plain_modulus) bits
-* Multiplications consume approximately log₂(plain_modulus) bits
-* Additions consume negligible budget
-* When the noise budget reaches zero, decryption fails
-
-### Example Usage
-
-Here's how to set up BFV parameters:
-
-```
-EncryptionParameters parms(scheme_type::bfv);
-size_t poly_modulus_degree = 4096;
-parms.set_poly_modulus_degree(poly_modulus_degree);
-parms.set_coeff_modulus(CoeffModulus::BFVDefault(poly_modulus_degree));
-parms.set_plain_modulus(1024);
+    PARMS --> POLY
+    PARMS --> COEFF
+    PARMS --> PLAIN
+    PLAIN --> BATCHING
 ```
 
-Sources: [native/examples/1_bfv_basics.cpp L42-L120](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/1_bfv_basics.cpp#L42-L120)
+**Key characteristics:**
 
- [dotnet/examples/1_BFV_Basics.cs L44-L121](https://github.com/microsoft/SEAL/blob/7a931d55/dotnet/examples/1_BFV_Basics.cs#L44-L121)
+* **Requires `plain_modulus`**: Must be set to a positive integer (typically prime)
+* **Batching support**: If `plain_modulus` is prime and ≡ 1 (mod 2N), enables `BatchEncoder` for SIMD operations
+* **Noise budget**: Fresh ciphertext has ~log₂(q/t) bits of noise budget
+* **Noise consumption**: Multiplication consumes ~log₂(t) + overhead bits
+
+**Sources:** [native/examples/1_bfv_basics.cpp L43-L120](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/examples/1_bfv_basics.cpp#L43-L120)
+
+ [native/src/seal/evaluator.cpp L35-L38](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L35-L38)
+
+### Encoding and Encryption
+
+BFV uses `BatchEncoder` to pack multiple integers into a single plaintext:
+
+```mermaid
+flowchart TD
+
+subgraph BFV_Encoding_Flow ["BFV Encoding Flow"]
+end
+
+INPUT["vectorUp to N integersmod t"]
+BATCH_ENC["BatchEncoder::encode()(batchencoder.cpp:110-149)"]
+PLAIN["PlaintextPolynomial coefficients"]
+ENCRYPTOR["Encryptor::encrypt()"]
+CIPHER["CiphertextSize 2NTT form: false"]
+
+    PLAIN --> ENCRYPTOR
+    ENCRYPTOR --> CIPHER
+```
+
+The `BatchEncoder` views the plaintext as a 2×(N/2) matrix, enabling efficient SIMD operations. The first N/2 elements form the first row, and the second N/2 elements form the second row.
+
+**Sources:** [native/src/seal/batchencoder.cpp L110-L149](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/batchencoder.cpp#L110-L149)
+
+ [native/examples/2_encoders.cpp L30-L204](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/examples/2_encoders.cpp#L30-L204)
+
+### Multiplication Implementation
+
+BFV multiplication uses the BEHZ (Bajard-Eynard-Hasan-Zucca) RNS variant:
+
+```mermaid
+flowchart TD
+
+START["Input: encrypted1, encrypted2Both in coefficient form"]
+CHECK["Check: NOT in NTT form(evaluator.cpp:397-400)"]
+EXTEND["Step 1-2: Extend to base q∪Bsk∪{m_tilde}Montgomery reduction(evaluator.cpp:456-469)"]
+NTT["Step 3: Transform to NTT form(evaluator.cpp:460,472)"]
+DYADIC["Step 4: Dyadic multiplication(evaluator.cpp:496-541)"]
+INTT["Step 5: Inverse NTT(evaluator.cpp:545-546)"]
+SCALE["Step 6: Multiply by t(evaluator.cpp:554,556)"]
+FLOOR["Step 7: Fast floor(·/q)(evaluator.cpp:562)"]
+CONVERT["Step 8: Convert back to base q(evaluator.cpp:565)"]
+RESULT["Output: encrypted1Size 3 (2+2-1)"]
+
+    START --> CHECK
+    CHECK --> EXTEND
+    EXTEND --> NTT
+    NTT --> DYADIC
+    DYADIC --> INTT
+    INTT --> SCALE
+    SCALE --> FLOOR
+    FLOOR --> CONVERT
+    CONVERT --> RESULT
+```
+
+**Sources:** [native/src/seal/evaluator.cpp L395-L567](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L395-L567)
 
 ## BGV Scheme
 
-The BGV scheme is similar to BFV but with different noise management characteristics.
+### Overview
 
-### Key Characteristics
+BGV (Brakerski-Gentry-Vaikuntanathan) is similar to BFV but uses **correction factors** to manage ciphertext scaling. BGV is more efficient for certain computation patterns and provides better noise management for deep circuits compared to BFV.
 
-* Performs exact integer arithmetic like BFV
-* Uses the same parameter structure as BFV
-* Uses the same BatchEncoder as BFV for SIMD operations
-* Different internal noise growth behavior than BFV
+### Correction Factors
 
-### Parameters
+The key difference between BGV and BFV is the use of correction factors stored in `Ciphertext::correction_factor()`:
 
-* Uses the same parameter set as BFV: `poly_modulus_degree`, `coeff_modulus`, and `plain_modulus`
-* Configuration and set up are nearly identical to BFV
+```mermaid
+flowchart TD
 
-### Switching Between BFV and BGV
+subgraph BGV_Addition_with_Different_Factors ["BGV Addition with Different Factors"]
+end
 
-In many cases, changing from BFV to BGV requires only changing the scheme type:
+CT1["Ciphertext 1correction_factor = f1"]
+BALANCE["balance_correction_factors()(evaluator.cpp:56-118)Find e1, e2 such thate1·f1 = e2·f2 = f (mod t)"]
+CT2["Ciphertext 2correction_factor = f2"]
+SCALE1["Multiply CT1 by e1"]
+SCALE2["Multiply CT2 by e2"]
+ADD["Coefficient-wise addition"]
+RESULT["Resultcorrection_factor = f"]
 
+    CT1 --> BALANCE
+    CT2 --> BALANCE
+    BALANCE --> SCALE1
+    BALANCE --> SCALE2
+    SCALE1 --> ADD
+    SCALE2 --> ADD
+    ADD --> RESULT
 ```
-// For BFV
-EncryptionParameters parms(scheme_type::bfv);
 
-// For BGV
-EncryptionParameters parms(scheme_type::bgv);
+When adding ciphertexts with different correction factors, BGV balances them using the Extended Euclidean Algorithm to minimize the absolute values of the scaling factors.
+
+**Sources:** [native/src/seal/evaluator.cpp L56-L118](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L56-L118)
+
+ [native/src/seal/evaluator.cpp L197-L216](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L197-L216)
+
+### Multiplication Implementation
+
+BGV multiplication is similar to BFV but operates in NTT form and maintains correction factors:
+
+```mermaid
+flowchart TD
+
+START["Input: encrypted1, encrypted2Both in NTT form"]
+CHECK["Check: Must be in NTT form(evaluator.cpp:712-715)"]
+DYADIC["Dyadic multiplicationTiled implementation(evaluator.cpp:740-798)"]
+FACTOR["Update correction_factorproduct of input factors"]
+RESULT["Output: encrypted1Size 3Still in NTT form"]
+
+    START --> CHECK
+    CHECK --> DYADIC
+    DYADIC --> FACTOR
+    FACTOR --> RESULT
 ```
 
-Sources: [native/examples/2_encoders.cpp L46-L49](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/2_encoders.cpp#L46-L49)
-
- [dotnet/examples/2_Encoders.cs L51-L54](https://github.com/microsoft/SEAL/blob/7a931d55/dotnet/examples/2_Encoders.cs#L51-L54)
+**Sources:** [native/src/seal/evaluator.cpp L710-L848](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L710-L848)
 
 ## CKKS Scheme
 
-The CKKS scheme enables approximate arithmetic on real and complex numbers.
+### Overview
 
-### Key Characteristics
+CKKS (Cheon-Kim-Kim-Song) performs **approximate arithmetic on real or complex numbers**. Unlike BFV/BGV which provide exact results, CKKS introduces a controlled amount of error to enable efficient floating-point-like operations. CKKS is ideal for machine learning, signal processing, and numerical computations where approximate results are acceptable.
 
-* Designed for real and complex number arithmetic
-* Provides approximate results with configurable precision
-* Uses a scale parameter instead of a plaintext modulus
-* Operations affect both precision and scale
+### Parameter Requirements
 
-### Parameters
+```mermaid
+flowchart TD
 
-* `poly_modulus_degree`: Same as in BFV (must be a power of 2)
-* `coeff_modulus`: Product of primes that affects scale range and precision
-* No `plain_modulus` parameter (a key difference from BFV/BGV)
-* `scale`: A floating-point value that controls encoding precision
+subgraph CKKS_Parameters ["CKKS Parameters"]
+end
+
+PARMS["EncryptionParametersscheme_type::ckks"]
+POLY["poly_modulus_degreePower of 2"]
+COEFF["coeff_modulusCarefully selected primes"]
+PLAIN["plain_modulusNOT USED (set to 0)"]
+SCALE["scale parameterEncoding precisionTypically 2^30 to 2^60"]
+NOTE["Message storedmodulo coeff_modulus"]
+
+    PARMS --> POLY
+    PARMS --> COEFF
+    PARMS --> PLAIN
+    PARMS --> SCALE
+    PLAIN --> NOTE
+```
+
+**Key characteristics:**
+
+* **No `plain_modulus`**: Set to 0 or omitted; not used in CKKS
+* **Scale parameter**: Specified during encoding, determines precision
+* **Always in NTT form**: All operations performed in NTT domain
+* **N/2 slots**: Half the polynomial degree, each slot holds a complex number
+
+**Sources:** [native/examples/2_encoders.cpp L218-L229](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/examples/2_encoders.cpp#L218-L229)
+
+ [native/src/seal/evaluator.cpp L39-L41](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L39-L41)
+
+### Encoding and Encryption
+
+CKKS uses `CKKSEncoder` to encode real or complex vectors:
+
+```mermaid
+flowchart TD
+
+subgraph CKKS_Encoding_Flow ["CKKS Encoding Flow"]
+end
+
+INPUT["vector orvector>Up to N/2 values"]
+CKKS_ENC["CKKSEncoder::encode()(ckks.cpp:75-214)"]
+SCALE_PARAM["scale parametere.g., 2^30"]
+PLAIN["PlaintextN coefficients in NTT formscale metadata"]
+ENCRYPTOR["Encryptor::encrypt()"]
+CIPHER["CiphertextSize 2NTT form: truescale metadata"]
+
+    PLAIN --> ENCRYPTOR
+    ENCRYPTOR --> CIPHER
+```
+
+The encoding process:
+
+1. Apply DFT (Discrete Fourier Transform) to input vector
+2. Scale by the `scale` parameter
+3. Round to nearest integers
+4. Perform inverse NTT to get polynomial coefficients
+5. Decompose into RNS representation
+
+**Sources:** [native/src/seal/ckks.cpp L75-L214](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/ckks.cpp#L75-L214)
+
+ [native/examples/2_encoders.cpp L262-L346](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/examples/2_encoders.cpp#L262-L346)
 
 ### Scale Management
 
-* The scale parameter acts as a form of fixed-point representation
-* Multiplication causes scales to multiply (e.g., if inputs have scale 2³⁰, the result has scale 2⁶⁰)
-* Scale management is critical for deep computations (see [Levels](/microsoft/SEAL/6.1-cmake-configuration) for more details)
+CKKS multiplication multiplies the scales of input ciphertexts:
 
-### Example Usage
+```mermaid
+flowchart TD
 
-Here's how to set up CKKS parameters:
+START["Input: CT1 (scale s1)CT2 (scale s2)"]
+CHECK["Check: Both in NTT form(evaluator.cpp:571-574)"]
+DYADIC["Dyadic multiplicationOptimized tiling for size=3(evaluator.cpp:604-663)"]
+SCALE["Result scale = s1 × s2(evaluator.cpp:703)"]
+RESCALE["Rescaling requiredto reduce scale back(separate operation)"]
+
+    START --> CHECK
+    CHECK --> DYADIC
+    DYADIC --> SCALE
+    SCALE --> RESCALE
+```
+
+After multiplication, the scale grows (e.g., 2³⁰ × 2³⁰ = 2⁶⁰). The **rescaling** operation must be applied to reduce the scale back down by dividing by a coefficient modulus prime and switching down one level in the modulus chain.
+
+**Sources:** [native/src/seal/evaluator.cpp L569-L708](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L569-L708)
+
+## Scheme Comparison
+
+| Feature | BFV | BGV | CKKS |
+| --- | --- | --- | --- |
+| **Arithmetic Type** | Exact integers | Exact integers | Approximate real/complex |
+| **plain_modulus** | Required (integer) | Required (integer) | Not used (0) |
+| **Encoding** | `BatchEncoder` | `BatchEncoder` | `CKKSEncoder` |
+| **Slot Count** | N | N | N/2 |
+| **Slot Type** | Integer mod t | Integer mod t | Complex number |
+| **Default NTT Form** | No (coefficient) | Yes (NTT) | Yes (NTT) |
+| **Scale Management** | Implicit (Δ=q/t) | Correction factors | Explicit scale parameter |
+| **Multiplication Output** | Size 3, coefficient | Size 3, NTT | Size 3, NTT |
+| **Post-Multiply Operation** | Relinearize | Relinearize | Rescale then relinearize |
+| **Best For** | Integer computations, exact results | Integer circuits, better noise control | ML, signal processing, approximate |
+
+**Sources:** [native/src/seal/evaluator.cpp L369-L385](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L369-L385)
+
+ [native/examples/examples.h L58-L108](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/examples/examples.h#L58-L108)
+
+## Choosing a Scheme
+
+```mermaid
+flowchart TD
+
+START["Select Encryption Scheme"]
+EXACT["Need exactinteger results?"]
+COMPLEX["Working withreal/complex numbers?"]
+NOISE["Need better noisemanagement fordeep circuits?"]
+BFV_USE["Use BFVscheme_type::bfvExample: 1_bfv_basics.cpp"]
+BGV_USE["Use BGVscheme_type::bgvExample: 4_bgv_basics.cpp"]
+CKKS_USE["Use CKKSscheme_type::ckksExample: 5_ckks_basics.cpp"]
+
+    START --> EXACT
+    EXACT --> NOISE
+    EXACT --> COMPLEX
+```
+
+**Use BFV when:**
+
+* You need exact integer arithmetic
+* Results must be deterministic
+* Application: database queries, voting systems, simple statistics
+
+**Use BGV when:**
+
+* You need exact integer arithmetic
+* You have deep multiplicative circuits
+* You want better control over noise growth
+* Application: complex integer computations, some ML inference
+
+**Use CKKS when:**
+
+* Working with real or complex numbers
+* Approximate results are acceptable
+* Need efficient floating-point-like operations
+* Application: machine learning training/inference, signal processing, numerical analysis
+
+**Sources:** [native/examples/1_bfv_basics.cpp L9-L42](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/examples/1_bfv_basics.cpp#L9-L42)
+
+ [native/examples/2_encoders.cpp L210-L223](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/examples/2_encoders.cpp#L210-L223)
+
+## Implementation Code Mapping
+
+### Setting the Scheme
 
 ```
+// Define in EncryptionParameters constructor
+EncryptionParameters parms(scheme_type::bfv);   // or
+EncryptionParameters parms(scheme_type::bgv);   // or
 EncryptionParameters parms(scheme_type::ckks);
-size_t poly_modulus_degree = 8192;
-parms.set_poly_modulus_degree(poly_modulus_degree);
-parms.set_coeff_modulus(CoeffModulus::Create(
-    poly_modulus_degree, { 40, 40, 40, 40, 40 }));
 ```
 
-Sources: [native/examples/2_encoders.cpp L224-L228](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/2_encoders.cpp#L224-L228)
+**Source:** [native/examples/1_bfv_basics.cpp
 
- [dotnet/examples/2_Encoders.cs L226-L231](https://github.com/microsoft/SEAL/blob/7a931d55/dotnet/examples/2_Encoders.cs#L226-L231)
+43](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/examples/1_bfv_basics.cpp#L43-L43)
 
- [native/src/seal/ckks.h L85-L104](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/ckks.h#L85-L104)
+### Scheme Detection in Evaluator
 
-## Encoders for Homomorphic Encryption Schemes
-
-Encoders transform data into plaintext polynomials that can be encrypted and computed upon. The encoding method depends on the encryption scheme.
+The `Evaluator::multiply_inplace()` method dispatches to scheme-specific implementations:
 
 ```mermaid
 flowchart TD
 
-subgraph Code_Entity_Mapping ["Code Entity Mapping"]
-end
+MULT["Evaluator::multiply_inplace()(evaluator.cpp:352-393)"]
+SWITCH["switch(scheme())"]
+BFV["case scheme_type::bfv:bfv_multiply()(line 372)"]
+CKKS["case scheme_type::ckks:ckks_multiply()(line 376)"]
+BGV["case scheme_type::bgv:bgv_multiply()(line 380)"]
 
-BatchEncoder["BatchEncoder class(batchencoder.h)"]
-BF_Enc[""]
-CKKSEncoder["CKKSEncoder class(ckks.h)"]
-CKKS_Enc["CKKS encoding"]
-BE_Methods["Methods:- encode()- decode()- slot_count()"]
-CKKS_Methods["Methods:- encode()- decode()- slot_count()"]
-BE_Data["Data format:2×(N/2) matrix of integers modulo plain_modulus"]
-CKKS_Data["Data format:Vector of N/2 real or complex numbers"]
+    MULT --> SWITCH
+    SWITCH --> BFV
+    SWITCH --> CKKS
+    SWITCH --> BGV
 ```
 
-Sources: [native/src/seal/batchencoder.h](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/batchencoder.h)
+**Source:** [native/src/seal/evaluator.cpp L369-L385](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/evaluator.cpp#L369-L385)
 
- [native/src/seal/ckks.h](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/ckks.h)
+### Encoder Validation
 
- [native/examples/2_encoders.cpp](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/2_encoders.cpp)
+Both `BatchEncoder` and `CKKSEncoder` validate the scheme during construction:
 
-### BatchEncoder (For BFV and BGV)
-
-The BatchEncoder enables SIMD-like operations by viewing plaintexts as 2×(N/2) matrices.
-
-Key properties:
-
-* Works with both BFV and BGV schemes
-* Encodes integers modulo the plaintext modulus
-* Number of "slots" equals the polynomial modulus degree (N)
-* Arranged as a 2×(N/2) matrix for efficient vector operations
-
-Requirements:
-
-* The plaintext modulus must be a prime number congruent to 1 modulo 2N
-* The function `PlainModulus::Batching(poly_modulus_degree, bit_size)` helps find suitable primes
-
-Example usage:
+**BatchEncoder:**
 
 ```
-// Create a BatchEncoder
-BatchEncoder batch_encoder(context);
-
-// Create a vector of values
-vector<uint64_t> pod_matrix(slot_count, 0ULL);
-// Fill the vector...
-
-// Encode into a plaintext
-Plaintext plain_matrix;
-batch_encoder.encode(pod_matrix, plain_matrix);
+// Checks scheme is BFV or BGV
+if (context_data.parms().scheme() != scheme_type::bfv && 
+    context_data.parms().scheme() != scheme_type::bgv)
+{
+    throw invalid_argument("unsupported scheme");
+}
 ```
 
-Sources: [native/examples/2_encoders.cpp L85-L136](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/2_encoders.cpp#L85-L136)
-
- [dotnet/examples/2_Encoders.cs L89-L136](https://github.com/microsoft/SEAL/blob/7a931d55/dotnet/examples/2_Encoders.cs#L89-L136)
-
- [native/src/seal/batchencoder.h L16-L50](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/batchencoder.h#L16-L50)
-
-### CKKSEncoder (For CKKS)
-
-The CKKSEncoder transforms vectors of real or complex numbers into plaintext polynomials.
-
-Key properties:
-
-* Works only with the CKKS scheme
-* Encodes real or complex numbers (approximate representation)
-* Number of "slots" is N/2 (half the polynomial modulus degree)
-* Uses a scale parameter to control precision
-
-Example usage:
+**CKKSEncoder:**
 
 ```
-// Create a CKKSEncoder
-CKKSEncoder encoder(context);
-
-// Create array of values
-vector<double> input{ 0.0, 1.1, 2.2, 3.3 };
-
-// Encode with a scale parameter
-double scale = pow(2.0, 30);
-Plaintext plain;
-encoder.encode(input, scale, plain);
+// Checks scheme is CKKS
+if (context_data.parms().scheme() != scheme_type::ckks)
+{
+    throw invalid_argument("unsupported scheme");
+}
 ```
 
-Sources: [native/examples/2_encoders.cpp L262-L307](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/2_encoders.cpp#L262-L307)
+**Sources:** [native/src/seal/batchencoder.cpp L26-L29](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/batchencoder.cpp#L26-L29)
 
- [dotnet/examples/2_Encoders.cs L263-L308](https://github.com/microsoft/SEAL/blob/7a931d55/dotnet/examples/2_Encoders.cs#L263-L308)
-
- [native/src/seal/ckks.h L84-L105](https://github.com/microsoft/SEAL/blob/7a931d55/native/src/seal/ckks.h#L84-L105)
-
-## Modulus Switching and Levels
-
-All three encryption schemes in SEAL support the concept of "levels" through modulus switching.
-
-```mermaid
-flowchart TD
-
-subgraph Modulus_Switching_Chain_Example ["Modulus Switching Chain Example"]
-end
-
-L4["Level 4 (Key Level)"]
-L3["Level 3 (Data Level)"]
-L2["Level 2"]
-L1["Level 1"]
-L0["Level 0"]
-CM4["coeff_modulus: {50, 30, 30, 50, 50}"]
-CM3["coeff_modulus: {50, 30, 30, 50}"]
-CM2["coeff_modulus: {50, 30, 30}"]
-CM1["coeff_modulus: {50, 30}"]
-CM0["coeff_modulus: {50}"]
-
-    L4 --> L3
-    L3 --> L2
-    L2 --> L1
-    L1 --> L0
-    L4 --> CM4
-    L3 --> CM3
-    L2 --> CM2
-    L1 --> CM1
-    L0 --> CM0
-```
-
-Key points:
-
-* Each level corresponds to a different subset of the coefficient modulus primes
-* Moving down the chain removes primes from the coefficient modulus
-* Keys are created at the highest level (key level)
-* Ciphertexts typically start at the highest data level (one below key level)
-* Modulus switching can reduce ciphertext size and improve performance
-* In BFV/BGV, modulus switching can be done without affecting noise budget
-* In CKKS, modulus switching is essential for scale management
-
-Sources: [native/examples/3_levels.cpp L16-L44](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/3_levels.cpp#L16-L44)
-
- [dotnet/examples/3_Levels.cs L16-L46](https://github.com/microsoft/SEAL/blob/7a931d55/dotnet/examples/3_Levels.cs#L16-L46)
-
- [native/examples/3_levels.cpp L84-L85](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/3_levels.cpp#L84-L85)
-
-## Benefits and Limitations of Each Scheme
-
-### BFV
-
-* **Benefits**: Exact integer arithmetic, straightforward parameter selection, well-understood noise behavior
-* **Limitations**: Limited to integer operations, requires careful management of plaintext modulus size
-
-### BGV
-
-* **Benefits**: Exact integer arithmetic, similar to BFV but with different noise growth characteristics
-* **Limitations**: Same as BFV, limited to integer operations
-
-### CKKS
-
-* **Benefits**: Supports real and complex numbers, enables scientific computing applications
-* **Limitations**: Approximate results (not exact), requires careful scale management, more complex to use correctly
-
-Sources: [native/examples/2_encoders.cpp L194-L204](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/2_encoders.cpp#L194-L204)
-
- [dotnet/examples/2_Encoders.cs L196-L205](https://github.com/microsoft/SEAL/blob/7a931d55/dotnet/examples/2_Encoders.cs#L196-L205)
-
- [native/examples/2_encoders.cpp L340-L346](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/2_encoders.cpp#L340-L346)
-
-## Scheme Selection and Parameter Considerations
-
-When designing a homomorphic encryption application, consider:
-
-1. **Data type requirements**:
-
-* For integers with exact results: Use BFV or BGV
-* For real/complex numbers with approximate results: Use CKKS
-2. **Computational depth**:
-
-* More sequential multiplications require larger parameters
-* BFV/BGV: Higher plaintext modulus consumes more noise budget
-* CKKS: Deeper computations require more levels in the modulus switching chain
-3. **Performance vs. security tradeoffs**:
-
-* Larger polynomial modulus degree increases security and computational capacity but reduces performance
-* Careful selection of coefficient modulus affects noise budget and security
-4. **Batch processing needs**:
-
-* Both schemes support batching for parallel operations
-* BFV/BGV: Up to N slots (where N is polynomial modulus degree)
-* CKKS: Up to N/2 slots
-
-Sources: [native/examples/1_bfv_basics.cpp L25-L41](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/1_bfv_basics.cpp#L25-L41)
-
- [native/examples/2_encoders.cpp L10-L29](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/2_encoders.cpp#L10-L29)
-
- [native/examples/2_encoders.cpp L210-L223](https://github.com/microsoft/SEAL/blob/7a931d55/native/examples/2_encoders.cpp#L210-L223)
+ [native/src/seal/ckks.cpp L22-L25](https://github.com/pfsongzw/SEAL/blob/c9c807c3/native/src/seal/ckks.cpp#L22-L25)

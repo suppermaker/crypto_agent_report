@@ -8,6 +8,7 @@ from .markdown_patterns import FENCE_OPEN_RE
 
 _CITATION_BLOCK_RE = re.compile(r"\[@[^\]]+\]")
 _CITE_TOKEN_RE = re.compile(r"^\s*(-?@)([A-Za-z0-9_:\-]+)(.*)$")
+_QUARTO_XREF_KEY_RE = re.compile(r"^(?:tbl|fig|eq|sec)-[A-Za-z0-9][A-Za-z0-9_-]*$")
 
 
 def _map_citekey(key: str, *, known_ids: Set[str]) -> Tuple[str, bool]:
@@ -58,6 +59,16 @@ def normalize_citations(
         block = m.group(0)
         inner = block[1:-1]  # strip [ ]
 
+        # Pandoc citations typically use `;` to separate cite tokens, but LLM output
+        # often (incorrectly) uses commas to separate tokens, e.g.
+        #   [@src_x, @tbl-y]
+        # This is problematic because `, @tbl-y` becomes a suffix on @src_x and
+        # survives normalization, producing self-referential table captions.
+        #
+        # Only rewrite commas that are followed by a new cite token; keep commas
+        # used for locators/suffixes like `[@src_x, p. 3]`.
+        inner = re.sub(r",\s*(?=-?@)", "; ", inner)
+
         # Most outputs use `;` to separate citations.
         parts = [p.strip() for p in inner.split(";")]
         out_parts: List[str] = []
@@ -72,6 +83,13 @@ def normalize_citations(
                 continue
 
             at, key, rest = m2.group(1), m2.group(2), m2.group(3)
+
+            # Quarto crossref tokens (e.g. @tbl-..., @fig-...) are not bibliographic
+            # citations and must never be kept inside citation blocks.
+            if _QUARTO_XREF_KEY_RE.match(key or ""):
+                _log_unknown(key)
+                continue
+
             mapped, ok = _map_citekey(key, known_ids=known_ids)
             if not ok:
                 _log_unknown(key)

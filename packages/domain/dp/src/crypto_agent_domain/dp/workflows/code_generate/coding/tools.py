@@ -4,10 +4,10 @@ import re
 from collections import defaultdict
 from copy import deepcopy
 from typing import List, Any, Annotated, Coroutine
-import aiohttp
-import nest_asyncio
+
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
+
 
 from crypto_agent_domain.dp.workflows.code_generate.coding.prompts import DP_RULE, CEGIS_PROMPT
 
@@ -81,15 +81,15 @@ def skip_tool():
     )
 
 
-async def run_python_interpreter(code_snippets: List[str], ports: List[int] = [5010, 5011, 5012]) -> list[Any]:
-    response = await _sync_post_requests(code_snippets, ports)
-    print("[解释器] 代码执行结果:", response)
-    if len(response) == 0:
-        return ["There is no code implementation in the recent context. Please call the interpreter after providing the code."]
-    # if len(response)==1:
-    # return ["Please provide the implementation code for differential privacy"]
-    # 移除了这个限制条件，允许执行单个代码片段
-    return [response, DP_RULE]
+# async def run_python_interpreter(code_snippets: List[str], ports: List[int] = [5010, 5011, 5012]) -> list[Any]:
+#     response = await _sync_post_requests(code_snippets, ports)
+#     print("[解释器] 代码执行结果:", response)
+#     if len(response) == 0:
+#         return ["There is no code implementation in the recent context. Please call the interpreter after providing the code."]
+#     # if len(response)==1:
+#     # return ["Please provide the implementation code for differential privacy"]
+#     # 移除了这个限制条件，允许执行单个代码片段
+#     return [response, DP_RULE]
 
 # def has_errors(response: list) -> bool:
 #     return any(r['error'] is not None for r in response)
@@ -159,60 +159,82 @@ async def _sync_post_requests(code_snippets: List[str], ports: List[int]) -> Lis
 
 #     return loop.run_until_complete(run_python_interpreter(codes, ports))
 
-@tool
-def run_python_interpreter(state: Annotated[dict, InjectedState]) -> dict:
+def create_run_python_interpreter(backend):
     """
-    在隔离的执行器中执行 Agent 生成的 CEGIS Python 代码。
+    工厂函数：创建一个绑定了 DaytonaBackend 的 run_python_interpreter 工具。
     
-    **返回值格式：**
-    工具返回一个格式化的字符串，包含：
-    - 执行状态（成功/失败）
-    - 标准输出（stdout）
-    - 标准错误（stderr，如果有）
-    - 返回码（returncode）
+    Args:
+        backend: DaytonaBackend 实例，用于在沙箱中执行代码
     
-    
-    **执行结果处理：**
-    - 如果执行成功，从 stdout 中提取 Proof/Holes 等优化参数
-    - 如果执行失败，检查 stderr 中的错误信息并修复代码
-    - 只有当 CEGIS 循环收敛（failures=0）且隐私成本不超过 ε 时，才能进入下一步生成最终代码
+    Returns:
+        绑定了 backend 的 run_python_interpreter 工具
     """
+    
+    @tool
+    def run_python_interpreter(state: Annotated[dict, InjectedState]) -> str:
+        """
+        在 Daytona 沙箱中执行 Agent 生成的 CEGIS Python 代码。
+        
+        **返回值格式：**
+        工具返回一个格式化的字符串，包含：
+        - 执行状态（成功/失败）
+        - 标准输出（stdout）
+        - 返回码（exit_code）
+        
+        
+        **执行结果处理：**
+        - 如果执行成功，从 stdout 中提取 Proof/Holes 等优化参数
+        - 如果执行失败，检查输出中的错误信息并修复代码
+        - 只有当 CEGIS 循环收敛（failures=0）且隐私成本不超过 ε 时，才能进入下一步生成最终代码
+        """
 
-    # 从最后一条assistant消息里抽取CEGIS代码块
-    m = re.findall(r"```python\n(.*?)\n```", state["messages"][-1].content, re.DOTALL)
-    code = m[-1] if m else ""
+        # 从最后一条assistant消息里抽取CEGIS代码块
+        m = re.findall(r"```python\n(.*?)\n```", state["messages"][-1].content, re.DOTALL)
+        code = m[-1] if m else ""
+        
+        if not code:
+            return str({
+                "status": "error",
+                "error": "No Python code block found in the last message."
+            })
 
-    import requests
-    resp = requests.post(
-        "http://127.0.0.1:9001/execute",
-        json={"code": code},
-        timeout=1800
-    )
-    print(resp)
-    data = resp.json()
+        # 将代码写入临时文件并在沙箱中执行
+        import tempfile
+        import os
+        
+        # 创建临时 Python 脚本路径
+        script_path = "/tmp/cegis_script.py"
+        
+        # 【关键修复】兼容处理：如果 backend 是工厂函数（Callable），则实例化它。
+        # 必须这样做，因为 agent.py 传入的是 init_sandbox_backend 函数而非实例。
+        # 如果不加上这一步，会报 AttributeError: 'function' object has no attribute 'upload_files'
+        sandbox = backend() if callable(backend) else backend
 
-    if data["status"] == "ok":
-        result={
-            "status": "ok",
-            "stdout": data.get("stdout", ""),
-            "stderr": data.get("stderr", ""),
-            "returncode": data.get("returncode", 0)
-        }
-        strresult=str(result)
-
-        return strresult
-    else:
-        result={
-            "status": "error",
-            "error": data
-        }
-        strresult=str(result)
-
-        return strresult
-
-if __name__ =='__main__':
-    code='print("hello world")'
-    resp=run_cegis_interpreter(code)
-    print(resp)
-
-
+        # 使用 backend 上传代码文件到沙箱
+        try:
+            sandbox.upload_files([(script_path, code.encode("utf-8"))])
+            
+            # 在沙箱中执行 Python 脚本
+            exec_result = sandbox.execute(f"python {script_path}")
+            
+            if exec_result.exit_code == 0:
+                result = {
+                    "status": "ok",
+                    "stdout": exec_result.output,
+                    "exit_code": exec_result.exit_code
+                }
+            else:
+                result = {
+                    "status": "error",
+                    "output": exec_result.output,
+                    "exit_code": exec_result.exit_code
+                }
+        except Exception as e:
+            result = {
+                "status": "error",
+                "error": str(e)
+            }
+        
+        return str(result)
+    
+    return run_python_interpreter
