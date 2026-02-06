@@ -1,6 +1,6 @@
 import base64
 import io
-from docxtpl import InlineImage
+from docxtpl import InlineImage, RichText
 from docx.shared import Mm
 import re
 import os
@@ -596,7 +596,27 @@ def _bool_to_checkbox(obj):
         for item in obj:
             _bool_to_checkbox(item)
 
+def fill_empty_values(data):
+    """
+    递归处理字典和列表，将所有空字符串 "" 替换为 "未提供"
+    """
+    # 情况 1: 如果是字典，遍历键值对
+    if isinstance(data, dict):
+        return {k: fill_empty_values(v) for k, v in data.items()}
+    
+    # 情况 2: 如果是列表，遍历其中的每个元素
+    elif isinstance(data, list):
+        return [fill_empty_values(item) for item in data]
+    
+    # 情况 3: 如果值恰好是空字符串，返回 "未提供"
+    elif data == "未提供" or data == "未生成":
+        return RichText("*未提供*", color='FF0000', highlight='yellow')
+    
+    # 情况 4: 其他情况（数字、布尔值、非空字符串等），保持原样
+    return data
 def pre_process_data(context: dict) -> dict:
+
+    context = fill_empty_values(context)
     """
     通用预处理函数：
     1. 扫描 context 中所有 key
