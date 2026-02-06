@@ -1,0 +1,14 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+src/crypto_agent_domain/report/workflows/report_generation/writer/output/
+src/crypto_agent_domain/report/workflows/report_generation/preprocessor/data/
+src/crypto_agent_domain/report/workflows/report_generation/renderer/generated_report/
+src/crypto_agent_domain/report/workflows/image/nodes/sessions_data/

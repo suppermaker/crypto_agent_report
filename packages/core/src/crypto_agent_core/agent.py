@@ -3,6 +3,7 @@ from typing import Annotated, TypedDict
 from langchain.agents import create_agent
 from langchain_core.messages import AnyMessage
 from langgraph.graph import StateGraph, add_messages
+from typing import Annotated, Optional
 
 from crypto_agent_core.runtime.context import global_checkpointer
 from crypto_agent_core.runtime.orchestrator.orchestrator import build_orchestrator
