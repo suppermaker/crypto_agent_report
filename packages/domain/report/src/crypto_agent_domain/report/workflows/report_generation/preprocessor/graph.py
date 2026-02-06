@@ -53,8 +53,9 @@ def update_or_generate(content):
     res1 = model.invoke([SystemMessage(content = """
     你是一个意图分析路由工具，请你分析用户消息，判断用户此次对话是否是希望生成报告。
     如果用户希望直接生成报告，则返回'generate'；
-    如果用户希望解析信息，则返回'update'；
-    注意：只有用户的语义里面只有生成报告的意图时你才可以返回'generate'，如果用户希望解析信息并生成报告，你应该返回'update'
+    如果用户希望解析/提取信息，则返回'update'；
+    注意：只有用户的语义里面只有生成报告的意图时你才可以返回'generate'，如果用户希望解析/提取信息并生成报告，你应该返回'update'；
+    如果用户意图显然不是关于信息提取/解析与报告生成，请你返回other
             """), HumanMessage(content = content)], config={"callbacks": []}).content
     
     if res1 == "generate" or res1 == "update":
