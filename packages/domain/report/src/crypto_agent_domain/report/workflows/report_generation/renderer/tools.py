@@ -488,10 +488,10 @@ def get_mock_context():
             ]
         },
         "var_B_2_table_1": {
-            "date_in": "",
-            "date_out": "",
-            "firm": "",
-            "personnel": "",
+            "date_in": "未提供",
+            "date_out": "未提供",
+            "firm": "未提供",
+            "personnel": "未提供",
         },
         "var_B_2_1_images": [
             {
@@ -501,11 +501,11 @@ def get_mock_context():
         ],
         "var_B_2_table_2": {
             "text": {
-                "date_in": "",
-                "date_out": "",
-                "firm": "",
-                "site": "",
-                "personnel": "",
+                "date_in": "未提供",
+                "date_out": "未提供",
+                "firm": "未提供",
+                "site": "未提供",
+                "personnel": "未提供",
             },
             "images": [
                 {
@@ -532,8 +532,8 @@ def get_mock_context():
         },
         "var_B_3_table_3": {
             "text": {
-                "name": "",
-                "date": "",
+                "name": "未提供",
+                "date": "未提供",
             },
             "images": [
                 {
@@ -544,7 +544,7 @@ def get_mock_context():
         },
         "var_B_3_table_4": {
             "text": {
-                "date": "",
+                "date": "未提供",
             },
             "images": [
                 {
@@ -556,22 +556,22 @@ def get_mock_context():
         "var_B_4_table_1": {
             "rooms": [{
                 "idx": 1,
-                "v1": "",
-                "v2": "",
-                "v3": "",
+                "v1": "未提供",
+                "v2": "未提供",
+                "v3": "未提供",
             }],
         },
         "var_B_4_1_images": [
             {
-                "img1": "",
-                "img2": "",
-                "img3": ""
+                "img1": "暂无图片",
+                "img2": "暂无图片",
+                "img3": "暂无图片"
             },
         ],
         "var_B_5_table_1": {
             "text": {
-                "name": "",
-                "date": "",
+                "name": "未提供",
+                "date": "未提供",
             },
             "images": [
                 {   
