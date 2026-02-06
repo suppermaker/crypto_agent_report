@@ -49,7 +49,7 @@ def finish_task() -> Command[Literal[END]]:
 # --- 2. REPORTAgent 类定义 ---
 
 class REPORTAgent(DomainAgent):
-    name = "REPORT Agent"
+    name = "密测智能体"
     description = "密评报告生成专家"
     
     def router_node(self, state: ReportState):
