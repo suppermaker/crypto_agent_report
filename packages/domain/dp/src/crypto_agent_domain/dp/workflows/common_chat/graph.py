@@ -10,6 +10,8 @@
 from deepagents import CompiledSubAgent
 from langchain.agents import create_agent
 
+from crypto_agent_core.tools.files import return_sandbox_file
+from crypto_agent_domain.dp.utils.middleware import build_chat_middlewares
 from crypto_agent_domain.dp.workflows.common_chat.prompts import prompt_common
 from crypto_agent_domain.dp.workflows.common_chat.tools import recall
 
@@ -27,17 +29,28 @@ from crypto_agent_infra.llm.completion.qwen import qwen3_max
 # from crypto_agent.toolkits.code_search import explore_tree_structure, search_code_snippets, get_entity_contents
 
 # ========== 当前使用的工作流实现 ==========
-common_chat_graph = create_agent(
-    model=qwen3_max,
-    tools=[recall],
-    system_prompt=prompt_common
-)
+def build_common_chat_graph(backend=None):
+    tools = [recall]
+    if backend is not None:
+        tools.append(return_sandbox_file(backend))
+    return create_agent(
+        model=qwen3_max,
+        tools=tools,
+        system_prompt=prompt_common,
+        middleware=build_chat_middlewares(backend),
+    ).with_config(tags=["internal::progress"])
 
-common_chat = CompiledSubAgent(
-    name="common_chat",
-    description="差分隐私领域专家助手，专注于回答DP相关理论和知识问题",
-    runnable=common_chat_graph
-)
+
+def build_common_chat(backend=None):
+    return CompiledSubAgent(
+        name="common_chat",
+        description="差分隐私领域专家助手，专注于回答DP相关理论和知识问题",
+        runnable=build_common_chat_graph(backend=backend),
+    )
+
+
+common_chat_graph = build_common_chat_graph()
+common_chat = build_common_chat()
 
 
 # checkpointer = InMemorySaver()
@@ -47,5 +60,3 @@ common_chat = CompiledSubAgent(
 #         checkpointer=checkpointer,
 #         prompt=prompt_common
 #     )
-
-

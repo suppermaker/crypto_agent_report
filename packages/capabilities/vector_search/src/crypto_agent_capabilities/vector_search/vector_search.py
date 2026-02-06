@@ -64,6 +64,7 @@ def vector_search_with_rerank(
     rerank_top_n: int = 15,
     output_fields: Optional[List[str]] = None,
     filter_expr: Optional[str] = None,
+    vector_field: str = "vector",
 ) -> List[Dict[str, Any]]:
     """
     从向量数据库中召回相关文档，并使用 Qwen3 Reranker 进行重排序。
@@ -103,6 +104,7 @@ def vector_search_with_rerank(
             limit=top_k,
             filter_expr=filter_expr,
             output_fields=output_fields or ["*"],
+            vector_field=vector_field,
         )
 
         # search_results 是 List[List[VectorSearchResult]]
@@ -121,7 +123,16 @@ def vector_search_with_rerank(
                             "metadata": {
                                 k: v
                                 for k, v in hit.metadata.items()
-                                if k not in ["text", "content", "vector"]
+                                if k
+                                not in {
+                                    "text",
+                                    "content",
+                                    "page_content",
+                                    vector_field,
+                                    # Backward-compat: common vector field names
+                                    "embedding",
+                                    "vector",
+                                }
                             },
                             "vector_score": hit.score,
                             "id": hit.id,

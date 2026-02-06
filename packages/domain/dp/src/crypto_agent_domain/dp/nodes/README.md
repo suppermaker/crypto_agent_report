@@ -29,7 +29,7 @@
 - `route_to_code_generate()`: 跳转到代码生成工作流
 - `route_to_common_chat()`: 跳转到通用问答工作流
 
-这两个工具都返回 `Command` 对象，使用 `Command.PARENT` 在父级图中进行节点跳转。
+这两个工具返回 `Command(goto=...)`，由 LangGraph 在父级图中完成节点跳转。
 
 ## 使用示例
 
@@ -59,25 +59,19 @@
 
 ## 集成方式
 
-在 `agent.py` 中，路由器被集成到主工作流图中：
+在 `agent.py` 中，路由器作为图的入口节点使用：
 
 ```python
-from crypto_agent_domain.dp.nodes.router import router_agent
+from crypto_agent_domain.dp.nodes.router import build_router_agent
 
 def build_graph(self, checkpointer: BaseCheckpointSaver = None, backend = None):
+    router_agent = build_router_agent(backend=backend)
     builder = StateGraph(AgentState)
-    
-    # 添加路由节点作为入口点
     builder.add_node("router", router_agent)
-    # 添加两个工作流节点
-    builder.add_node("code_generate_workflow", code_generate_graph)
-    builder.add_node("common_chat_workflow", common_chat_graph)
-    
-    # 设置路由节点为入口点
+    builder.add_node("code_generate_workflow", build_code_generate_graph(backend))
+    builder.add_node("common_chat_workflow", build_common_chat_graph(backend))
     builder.set_entry_point("router")
-    
-    agent = builder.compile(checkpointer=checkpointer)
-    return agent
+    return builder.compile(checkpointer=checkpointer)
 ```
 
 ## 提示词设计
@@ -100,6 +94,6 @@ def build_graph(self, checkpointer: BaseCheckpointSaver = None, backend = None):
 ## 技术栈
 
 - **LangChain**: Agent框架
-- **LangGraph**: 工作流编排
-- **Command**: 节点跳转机制
+- **LangGraph**: 工作流编排（内部工作流）
+- **Command 路由**: 通过 `Command(goto=...)` 跳转到子工作流
 - **qwen3_max**: 大模型API（用于路由决策）

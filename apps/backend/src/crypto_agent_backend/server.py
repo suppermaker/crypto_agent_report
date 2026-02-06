@@ -4,6 +4,7 @@ import os
 import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI
+from starlette.middleware.cors import CORSMiddleware
 
 from crypto_agent_backend.api.endpoints import router
 from crypto_agent_core.runtime.registry.registry import get_agent_registry
@@ -13,6 +14,14 @@ log_level = os.getenv("LOG_LEVEL", "INFO").upper()
 logging.basicConfig(level=log_level)
 
 app = FastAPI(title="玄知 Agent API", version="3.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.include_router(router)
 
 get_agent_registry()  # Preload the agent registry

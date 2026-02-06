@@ -1,443 +1,442 @@
 # Parameter Generation
 
 > **Relevant source files**
-> * [src/pke/include/scheme/bfvrns/bfvrns-cryptoparameters.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/bfvrns/bfvrns-cryptoparameters.h)
-> * [src/pke/include/scheme/bfvrns/gen-cryptocontext-bfvrns-internal.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/bfvrns/gen-cryptocontext-bfvrns-internal.h)
-> * [src/pke/include/scheme/bgvrns/bgvrns-cryptoparameters.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/bgvrns/bgvrns-cryptoparameters.h)
-> * [src/pke/include/scheme/bgvrns/gen-cryptocontext-bgvrns-internal.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/bgvrns/gen-cryptocontext-bgvrns-internal.h)
-> * [src/pke/include/scheme/ckksrns/ckksrns-cryptoparameters.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/ckksrns/ckksrns-cryptoparameters.h)
-> * [src/pke/include/scheme/ckksrns/gen-cryptocontext-ckksrns-internal.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/ckksrns/gen-cryptocontext-ckksrns-internal.h)
-> * [src/pke/include/schemebase/base-cryptoparameters.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/schemebase/base-cryptoparameters.h)
-> * [src/pke/include/schemebase/rlwe-cryptoparameters.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/schemebase/rlwe-cryptoparameters.h)
+> * [src/core/include/lattice/stdlatticeparms.h](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/core/include/lattice/stdlatticeparms.h)
+> * [src/core/lib/lattice/stdlatticeparms.cpp](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/core/lib/lattice/stdlatticeparms.cpp)
+> * [src/core/lib/math/dftransform.cpp](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/core/lib/math/dftransform.cpp)
+> * [src/pke/include/constants.h](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/include/constants.h)
+> * [src/pke/include/scheme/bfvrns/bfvrns-leveledshe.h](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/include/scheme/bfvrns/bfvrns-leveledshe.h)
+> * [src/pke/include/scheme/scheme-swch-params.h](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/include/scheme/scheme-swch-params.h)
+> * [src/pke/lib/constants-impl.cpp](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/constants-impl.cpp)
+> * [src/pke/lib/scheme/bfvrns/bfvrns-leveledshe.cpp](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/bfvrns/bfvrns-leveledshe.cpp)
+> * [src/pke/lib/scheme/bfvrns/bfvrns-parametergeneration.cpp](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/bfvrns/bfvrns-parametergeneration.cpp)
+> * [src/pke/lib/scheme/bgvrns/bgvrns-parametergeneration.cpp](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/bgvrns/bgvrns-parametergeneration.cpp)
+> * [src/pke/lib/scheme/ckksrns/ckksrns-parametergeneration.cpp](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/ckksrns/ckksrns-parametergeneration.cpp)
 
-This page documents the parameter generation system in OpenFHE, which is responsible for creating and configuring cryptographic parameters that determine the security, performance, and functionality of homomorphic encryption schemes. Parameter generation is a critical first step in using any encryption scheme within OpenFHE, as it establishes the mathematical foundations upon which all cryptographic operations are built.
+## Purpose and Scope
 
-For information about CryptoContext, which uses these parameters, see [CryptoContext](/openfheorg/openfhe-development/2.1-cryptocontext). For information about the mathematical foundations underlying these parameters, see [Mathematical Foundations](/openfheorg/openfhe-development/2.3-mathematical-foundations).
+This document explains the **parameter generation subsystem** in OpenFHE, which automatically computes cryptographic parameters that satisfy security requirements and correctness constraints. Parameter generation occurs after parameter configuration ([3.1](/pfsongzw/openfhe-development/3.1-parameter-configuration)) and produces the fundamental values needed for homomorphic encryption: ring dimension, noise bounds, and the RNS modulus chain.
 
-## Parameter Hierarchy
+The generation process takes user-specified requirements (security level, multiplicative depth, scaling technique) and outputs concrete parameters (ring dimension `n`, prime moduli `Q = q₀ × q₁ × ... × qₙ`) that guarantee both security and computational correctness. For information about the resulting RNS structure, see [RNS Representation and ILDCRTParams](/pfsongzw/openfhe-development/3.3-rns-representation-and-ildcrtparams). For security level definitions, see [Security Levels and Standards](/pfsongzw/openfhe-development/3.4-security-levels-and-standards).
 
-OpenFHE implements a hierarchical parameter system that allows for specialization across different encryption schemes while sharing common functionality.
+---
 
-```mermaid
-classDiagram
-    class CryptoParametersBase {
-        +GetPlaintextModulus()
-        +GetElementParams()
-        +GetEncodingParams()
-        +SetPlaintextModulus()
-        +SetElementParams()
-        +SetEncodingParams()
-    }
-    class CryptoParametersRLWE {
-        +GetDistributionParameter()
-        +GetAssuranceMeasure()
-        +GetNoiseScale()
-        +GetDigitSize()
-        +GetSecretKeyDist()
-        +GetStdLevel()
-        +GetMaxRelinSkDeg()
-        +SetDistributionParameter()
-        +SetNoiseScale()
-        +SetDigitSize()
-    }
-    class CryptoParametersRNS {
-        +GetScalingTechnique()
-        +GetKeySwitchTechnique()
-        +GetEncryptionTechnique()
-        +GetMultiplicationTechnique()
-        +PrecomputeCRTTables()
-    }
-    class CryptoParametersBFVRNS {
-        +PrecomputeCRTTables()
-        +FindAuxPrimeStep()
-    }
-    class CryptoParametersBGVRNS {
-        +PrecomputeCRTTables()
-        +FindAuxPrimeStep()
-    }
-    class CryptoParametersCKKSRNS {
-        +PrecomputeCRTTables()
-        +FindAuxPrimeStep()
-    }
-    CryptoParametersBase -- CryptoParametersRLWE
-    CryptoParametersRLWE -- CryptoParametersRNS
-    CryptoParametersRNS -- CryptoParametersBFVRNS
-    CryptoParametersRNS -- CryptoParametersBGVRNS
-    CryptoParametersRNS -- CryptoParametersCKKSRNS
-```
+## Parameter Generation Flow
 
-Sources: [src/pke/include/schemebase/base-cryptoparameters.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/schemebase/base-cryptoparameters.h)
+The parameter generation process follows a three-stage pipeline: ring dimension computation, noise estimation, and moduli generation. Each scheme (BGV, CKKS, BFV) implements this pipeline with scheme-specific constraints.
 
- [src/pke/include/schemebase/rlwe-cryptoparameters.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/schemebase/rlwe-cryptoparameters.h)
-
- [src/pke/include/scheme/bfvrns/bfvrns-cryptoparameters.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/bfvrns/bfvrns-cryptoparameters.h)
-
- [src/pke/include/scheme/bgvrns/bgvrns-cryptoparameters.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/bgvrns/bgvrns-cryptoparameters.h)
-
- [src/pke/include/scheme/ckksrns/ckksrns-cryptoparameters.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/ckksrns/ckksrns-cryptoparameters.h)
-
-### Base Parameters
-
-At the foundation of parameter generation is the `CryptoParametersBase` class, which contains:
-
-* Element parameters (ring dimension, modulus)
-* Encoding parameters (plaintext modulus, batch size)
-
-These base parameters are essential for all encryption schemes and provide the fundamental mathematical structures required for homomorphic operations.
-
-Source: [src/pke/include/schemebase/base-cryptoparameters.h L53-L208](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/schemebase/base-cryptoparameters.h#L53-L208)
-
-### RLWE Parameters
-
-The `CryptoParametersRLWE` class extends the base parameters with Ring Learning With Error (RLWE) specific settings:
-
-* Distribution parameter (standard deviation for Gaussian distribution)
-* Assurance measure (security parameter)
-* Noise scale (controls noise growth)
-* Digit size (for key switching)
-* Secret key distribution (Gaussian or uniform ternary)
-* Security level (based on HomomorphicEncryption.org standards)
-
-These parameters are crucial for the security and correctness of RLWE-based schemes.
-
-Source: [src/pke/include/schemebase/rlwe-cryptoparameters.h L56-L543](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/schemebase/rlwe-cryptoparameters.h#L56-L543)
-
-### Scheme-Specific Parameters
-
-Each encryption scheme (BFV, BGV, CKKS) has its own parameter class that inherits from the RLWE parameters and adds scheme-specific functionality:
-
-* `CryptoParametersBFVRNS`: Parameters for the BFV scheme with RNS optimization
-* `CryptoParametersBGVRNS`: Parameters for the BGV scheme with RNS optimization
-* `CryptoParametersCKKSRNS`: Parameters for the CKKS scheme with RNS optimization
-
-These classes implement scheme-specific methods like `PrecomputeCRTTables()` that prepare the necessary Chinese Remainder Theorem tables for efficient polynomial operations.
-
-Sources: [src/pke/include/scheme/bfvrns/bfvrns-cryptoparameters.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/bfvrns/bfvrns-cryptoparameters.h)
-
- [src/pke/include/scheme/bgvrns/bgvrns-cryptoparameters.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/bgvrns/bgvrns-cryptoparameters.h)
-
- [src/pke/include/scheme/ckksrns/ckksrns-cryptoparameters.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/ckksrns/ckksrns-cryptoparameters.h)
-
-## Parameter Generation Process
-
-The parameter generation process follows a consistent pattern across all encryption schemes in OpenFHE.
+**Diagram: Parameter Generation Pipeline**
 
 ```mermaid
 flowchart TD
 
-subgraph CryptoContext_Creation ["CryptoContext Creation"]
-end
+Input["User ParametersmultiplicativeDepthsecurityLevelscalingTechnique"]
+Estimate["Estimate logQ BoundBased on depth and operations"]
+RingDim["computeRingDimension()StdLatticeParm::FindRingDim()"]
+Security["SecurityCompliant?"]
+Increase["Increase nDouble ring dimension"]
+Noise["computeNoiseEstimates()Berr, Bkey, expansion factors"]
+Moduli["computeModuli()Generate prime chain Q"]
+Validate["Validate actual logQ(P)against security requirements"]
+Valid["Valid?"]
+Error["OPENFHE_THROW()"]
+Output["ILDCRTParamsRing dimension nModuli QRoots of unity"]
 
-subgraph Parameter_Configuration ["Parameter Configuration"]
-end
-
-subgraph Internal_Generation ["Internal Generation"]
-end
-
-subgraph User_Interface ["User Interface"]
-end
-
-CCParams["CCParams Object"]
-BFVGen["genCryptoContextBFVRNSInternal"]
-BGVGen["genCryptoContextBGVRNSInternal"]
-CKKSGen["genCryptoContextCKKSRNSInternal"]
-GenType["Scheme Type"]
-EP["EncodingParams"]
-SecParam["Security Parameters"]
-Technique["Technical Parameters"]
-schemeParams["SchemeParams"]
-Scheme["Encryption Scheme"]
-CC["CryptoContext"]
-
-    CCParams --> GenType
-    GenType --> BFVGen
-    GenType --> BGVGen
-    GenType --> CKKSGen
-    BFVGen --> EP
-    BFVGen --> SecParam
-    BFVGen --> Technique
-    BGVGen --> EP
-    BGVGen --> SecParam
-    BGVGen --> Technique
-    CKKSGen --> EP
-    CKKSGen --> SecParam
-    CKKSGen --> Technique
-    EP --> schemeParams
-    SecParam --> schemeParams
-    Technique --> schemeParams
-    schemeParams --> Params
-    Params --> Scheme
-    Scheme --> CC
+    Input --> Estimate
+    Estimate --> RingDim
+    RingDim --> Security
+    Security --> Increase
+    Increase --> RingDim
+    Security --> Noise
+    Noise --> Moduli
+    Moduli --> Validate
+    Validate --> Valid
+    Valid --> Error
+    Valid --> Output
 ```
 
-Sources: [src/pke/include/scheme/bfvrns/gen-cryptocontext-bfvrns-internal.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/bfvrns/gen-cryptocontext-bfvrns-internal.h)
+**Sources:**
 
- [src/pke/include/scheme/bgvrns/gen-cryptocontext-bgvrns-internal.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/bgvrns/gen-cryptocontext-bgvrns-internal.h)
+* [src/pke/lib/scheme/bgvrns/bgvrns-parametergeneration.cpp L363-L653](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/bgvrns/bgvrns-parametergeneration.cpp#L363-L653)
+* [src/pke/lib/scheme/ckksrns/ckksrns-parametergeneration.cpp L58-L209](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/ckksrns/ckksrns-parametergeneration.cpp#L58-L209)
+* [src/pke/lib/scheme/bfvrns/bfvrns-parametergeneration.cpp L49-L412](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/bfvrns/bfvrns-parametergeneration.cpp#L49-L412)
 
- [src/pke/include/scheme/ckksrns/gen-cryptocontext-ckksrns-internal.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/ckksrns/gen-cryptocontext-ckksrns-internal.h)
+---
 
-### User-Defined Parameters (CCParams)
+## Ring Dimension Computation
 
-Users initialize parameter generation by creating a `CCParams` object and configuring it with desired settings. This object serves as a high-level interface for specifying:
+The `computeRingDimension()` function determines the ring dimension `n` (where cyclotomic order = `2n`) based on security requirements. It uses the `StdLatticeParm` lookup tables to ensure compliance with the Homomorphic Encryption Standard.
 
-* Scheme type (BFV, BGV, CKKS)
-* Security level
-* Ring dimension
-* Multiplicative depth
-* Batch size
-* Key switching technique
-* Scaling technique
-* Other scheme-specific settings
+**Diagram: Ring Dimension Selection Process**
 
-Example settings that can be configured in CCParams:
+```mermaid
+flowchart TD
 
-| Parameter | Description | Default |
+Start["computeRingDimension()cryptoParams, qBound, cyclOrder"]
+GetDist["Determine DistributionTypeGAUSSIAN → HEStd_errorUNIFORM_TERNARY → HEStd_ternary"]
+GetLevel["Get SecurityLevelHEStd_128_classicHEStd_192_classicHEStd_256_classicHEStd_*_quantum"]
+CalcN["Initial n = cyclOrder / 2"]
+CheckLevel["SecurityLevel== HEStd_NotSet?"]
+CheckManual["Manual nspecified?"]
+Error1["OPENFHE_THROW:Specify ring dimensionor security level"]
+Return["Return n"]
+Lookup["StdLatticeParm::FindRingDim()distType, stdLevel, qBound"]
+GetStdN["he_std_n = recommendedring dimension"]
+CompareN["n specified?"]
+UseStd["n = he_std_n"]
+Validate["n >= he_std_n?"]
+Error2["OPENFHE_THROW:Ring dimension too small"]
+
+    Start --> GetDist
+    GetDist --> GetLevel
+    GetLevel --> CalcN
+    CalcN --> CheckLevel
+    CheckLevel --> CheckManual
+    CheckManual --> Error1
+    CheckManual --> Return
+    CheckLevel --> Lookup
+    Lookup --> GetStdN
+    GetStdN --> CompareN
+    CompareN --> UseStd
+    CompareN --> Validate
+    Validate --> Error2
+    Validate --> Return
+    UseStd --> Return
+```
+
+**Key Code Entities:**
+
+| Function/Class | Location | Purpose |
 | --- | --- | --- |
-| SecurityLevel | Security level (e.g., HEStd_128_classic) | HEStd_NotSet |
-| RingDim | Ring dimension (power of 2) | 0 |
-| PlaintextModulus | Modulus for plaintext space | 0 |
-| MultiplicativeDepth | Maximum circuit depth | 0 |
-| ScalingModSize | Bit-length of scaling factor | 0 |
-| BatchSize | Number of slots for packed encoding | 0 |
-| DigitSize | Digit size for key switching | 0 |
-| StandardDeviation | Standard deviation for error distribution | 3.19 |
-| SecretKeyDist | Secret key distribution (GAUSSIAN/UNIFORM_TERNARY) | GAUSSIAN |
-| MaxRelinSkDeg | Maximum relinearization key degree | 2 |
-| KesSwitchTechnique | Key switching method (BV/HYBRID) | BV |
-| ScalingTechnique | Scaling method (FIXEDMANUAL/FIXEDAUTO/FLEXIBLEAUTO/...) | FIXEDMANUAL |
+| `ParameterGenerationBGVRNS::computeRingDimension()` | [bgvrns-parametergeneration.cpp L49-L80](https://github.com/pfsongzw/openfhe-development/blob/d8676598/bgvrns-parametergeneration.cpp#L49-L80) | BGV ring dimension computation |
+| `StdLatticeParm::FindRingDim()` | [stdlatticeparms.h L129-L144](https://github.com/pfsongzw/openfhe-development/blob/d8676598/stdlatticeparms.h#L129-L144) | Security standard lookup |
+| `StdLatticeParm::byLogQ` | [stdlatticeparms.h <br> 100](https://github.com/pfsongzw/openfhe-development/blob/d8676598/stdlatticeparms.h#L100-L100) | Static lookup table by log(Q) |
+| `DistributionType` | [stdlatticeparms.h L62-L66](https://github.com/pfsongzw/openfhe-development/blob/d8676598/stdlatticeparms.h#L62-L66) | Secret key distribution enum |
 
-### Internal Parameter Generation
+**Sources:**
 
-Once configured, the CCParams object is passed to an internal generation function specific to the chosen scheme:
+* [src/pke/lib/scheme/bgvrns/bgvrns-parametergeneration.cpp L49-L80](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/bgvrns/bgvrns-parametergeneration.cpp#L49-L80)
+* [src/core/include/lattice/stdlatticeparms.h L129-L144](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/core/include/lattice/stdlatticeparms.h#L129-L144)
+* [src/core/lib/lattice/stdlatticeparms.cpp L116-L144](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/core/lib/lattice/stdlatticeparms.cpp#L116-L144)
 
-* `genCryptoContextBFVRNSInternal` for BFV
-* `genCryptoContextBGVRNSInternal` for BGV
-* `genCryptoContextCKKSRNSInternal` for CKKS
+---
 
-These functions process the user-defined parameters to create appropriate cryptographic parameters for each scheme. They handle important tasks like:
+## Noise Estimation
 
-1. Creating encoding parameters
-2. Setting security-related parameters (distribution parameter, assurance measure)
-3. Configuring technique-specific parameters (key switching, scaling)
-4. Setting scheme-specific parameters (noise scale)
+Noise estimation computes bounds on error growth during homomorphic operations. The `computeNoiseEstimates()` function calculates critical noise parameters used to determine minimum modulus sizes.
 
-Source: [src/pke/include/scheme/bfvrns/gen-cryptocontext-bfvrns-internal.h L53-L103](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/bfvrns/gen-cryptocontext-bfvrns-internal.h#L53-L103)
+### Noise Parameters
 
- [src/pke/include/scheme/bgvrns/gen-cryptocontext-bgvrns-internal.h L52-L108](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/bgvrns/gen-cryptocontext-bgvrns-internal.h#L52-L108)
+**Table: Noise Estimation Components**
 
- [src/pke/include/scheme/ckksrns/gen-cryptocontext-ckksrns-internal.h L54-L139](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/ckksrns/gen-cryptocontext-ckksrns-internal.h#L54-L139)
+| Parameter | Symbol | Formula | Purpose |
+| --- | --- | --- | --- |
+| Error bound | `Berr` | `σ × √α` | Bound on Gaussian error polynomial |
+| Key bound | `Bkey` | `√thresholdParties × Berr` (GAUSSIAN)`thresholdParties` (ternary) | Bound on secret key coefficients |
+| Expansion factor | `δ` | `2√n` | Multiplication expansion factor |
+| Modulus switching expansion | `δ_MS` | `4√n` | Modulus switching expansion |
+| Fresh encryption noise | `Vnorm` | `Berr(1 + 2δBkey)` | Initial ciphertext noise |
+| Key switching noise | `V_KS` | Depends on technique (BV/HYBRID) | Noise from relinearization/rotation |
+| Modulus switching noise | `V_MS` | `(1 + δ_MS × Bkey) / 2` | Noise from level reduction |
+| Noise per level | `V_c` | Operation-dependent | Total noise after operations |
 
-### Parameter Initialization
+**Diagram: BGV Noise Estimation Flow**
 
-After parameter generation, each scheme calls a specific initialization function:
+```mermaid
+flowchart TD
 
-* `ParamsGenBFVRNS` for BFV
-* `ParamsGenBGVRNS` for BGV
-* `ParamsGenCKKSRNS` for CKKS
+Start["computeNoiseEstimates()cryptoParams, ringDimension,evalAddCount, keySwitchCount"]
+GetParams["Extract parameters:σ (distributionParameter)α (assuranceMeasure)digitSizekeySwitchTechnique"]
+CalcBerr["Berr = σ × √αGaussian error bound"]
+CalcBkey["Bkey calculation:GAUSSIAN: √thresholdParties × BerrUNIFORM_TERNARY: thresholdParties"]
+CalcExp["Expansion factors:δ = 2√nδ_MS = 4√n"]
+CalcVnorm["Vnorm = Berr(1 + 2δBkey)Fresh encryption noise"]
+CheckKS["Key SwitchTechnique?"]
+CalcBV["numWindows = ⌈modSize/digitSize⌉ + 1V_KS = numWindows × numPrimes × δ × relinBase × Berr/2"]
+CalcHybrid["V_KS = numTowersPerDigit × numDigits × δ × Berr     + auxTowers × (1 + δ_MS × Bkey)"]
+CalcVMS["V_MS = (1 + δ_MS × Bkey) / 2"]
+CheckScale["ScalingTechnique?"]
+FlexAuto["V_c = 1 + δ_MS × Bkey"]
+Standard["V_c = (evalAddCount + 1) × Vnorm   + (keySwitchCount + 1) × V_KS"]
+Return["Return BGVNoiseEstimatesBerr, Bkey, δ,Vnorm, V_KS, V_MS, V_c"]
 
-These functions initialize the necessary moduli chains, create Chinese Remainder Theorem tables, and prepare the scheme for cryptographic operations.
+    Start --> GetParams
+    GetParams --> CalcBerr
+    CalcBerr --> CalcBkey
+    CalcBkey --> CalcExp
+    CalcExp --> CalcVnorm
+    CalcVnorm --> CheckKS
+    CheckKS --> CalcBV
+    CheckKS --> CalcHybrid
+    CalcBV --> CalcVMS
+    CalcHybrid --> CalcVMS
+    CalcVMS --> CheckScale
+    CheckScale --> FlexAuto
+    CheckScale --> Standard
+    FlexAuto --> Return
+    Standard --> Return
+```
+
+**Sources:**
+
+* [src/pke/lib/scheme/bgvrns/bgvrns-parametergeneration.cpp L82-L143](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/bgvrns/bgvrns-parametergeneration.cpp#L82-L143)
+* [src/pke/lib/scheme/bfvrns/bfvrns-leveledshe.cpp L96-L196](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/bfvrns/bfvrns-leveledshe.cpp#L96-L196)
+
+---
+
+## Moduli Chain Generation
+
+The `computeModuli()` function generates the RNS prime modulus chain `Q = q₀ × q₁ × ... × qₙ`. Each prime must satisfy:
+
+1. Bit size constraints (typically 30-60 bits per prime)
+2. Congruence requirements: `qᵢ ≡ 1 (mod 2n)` for NTT compatibility
+3. Uniqueness: no duplicate primes
+4. Noise bounds: sufficient total modulus for correctness
+
+### Prime Generation Process
+
+**Diagram: Moduli Chain Generation**
+
+```mermaid
+flowchart TD
+
+Start["computeModuli()cryptoParams, ringDimension,evalAddCount, keySwitchCount,auxTowers, numPrimes"]
+GetNoise["Call computeNoiseEstimates()Get Vnorm, V_KS, V_c"]
+GetCyclic["getCyclicOrder()cyclOrder = 2nHandle FIXEDAUTO plaintext constraint"]
+CheckScaling["ScalingTechnique?"]
+CalcFirst1["firstModLowerBound =2 × ptm × Vnorm - ptm"]
+CalcFirst2["firstModLowerBound =2 × ptm × V_c - ptm"]
+FirstSize["firstModSize = ⌈log₂(bound)⌉Check < MAX_SIZE (60 bits)"]
+GenFirst["moduliQ[0] = FirstPrime(firstModSize, cyclOrder)"]
+CheckFlex["FLEXIBLEAUTOEXT?"]
+GenExtra["Compute extraModSizemoduliQ[numPrimes] = FirstPrime(extraModSize, cyclOrder)Avoid duplicates with q₀, ptm"]
+CheckNum["numPrimes > 1?"]
+Done["Return moduli vectorand total bit size"]
+CalcBound["Calculate modLowerBoundbased on noise constraints"]
+ModSize["modSize = ⌈log₂(modLowerBound)⌉"]
+GenMod1["moduliQ[1] = FirstPrime(modSize, cyclOrder)"]
+Loop["For i = 2 to numPrimes-1:moduliQ[i] = NextPrime(moduliQ[i-1], cyclOrder)"]
+Avoid["Avoid duplicates:Skip if moduliQ[i] == q₀Skip if moduliQ[i] == ptmSkip if moduliQ[i] == extraMod"]
+Composite["Compute composite = ∏moduliQ[i]Return (moduliQ, composite.MSB)"]
+
+    Start --> GetNoise
+    GetNoise --> GetCyclic
+    GetCyclic --> CheckScaling
+    CheckScaling --> CalcFirst1
+    CheckScaling --> CalcFirst2
+    CalcFirst1 --> FirstSize
+    CalcFirst2 --> FirstSize
+    FirstSize --> GenFirst
+    GenFirst --> CheckFlex
+    CheckFlex --> GenExtra
+    CheckFlex --> CheckNum
+    GenExtra --> CheckNum
+    CheckNum --> Done
+    CheckNum --> CalcBound
+    CalcBound --> ModSize
+    ModSize --> GenMod1
+    GenMod1 --> Loop
+    Loop --> Avoid
+    Avoid --> Composite
+    Composite --> Done
+```
+
+**Prime Utility Functions:**
+
+| Function | Location | Purpose |
+| --- | --- | --- |
+| `FirstPrime<NativeInteger>(bitSize, m)` | Math utilities | Find first prime ≥ 2^bitSize with p ≡ 1 (mod m) |
+| `LastPrime<NativeInteger>(bitSize, m)` | Math utilities | Find largest prime < 2^bitSize with p ≡ 1 (mod m) |
+| `NextPrime<NativeInteger>(p, m)` | Math utilities | Find next prime > p with p ≡ 1 (mod m) |
+| `PreviousPrime<NativeInteger>(p, m)` | Math utilities | Find previous prime < p with p ≡ 1 (mod m) |
+| `RootOfUnity<NativeInteger>(m, q)` | Math utilities | Compute m-th root of unity modulo q |
+
+**Sources:**
+
+* [src/pke/lib/scheme/bgvrns/bgvrns-parametergeneration.cpp L172-L284](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/bgvrns/bgvrns-parametergeneration.cpp#L172-L284)
+* [src/pke/lib/scheme/bgvrns/bgvrns-parametergeneration.cpp L145-L170](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/bgvrns/bgvrns-parametergeneration.cpp#L145-L170)
+
+---
 
 ## Scheme-Specific Parameter Generation
 
-Each encryption scheme requires different parameter configurations due to their distinct mathematical structures and operational requirements.
-
-### BFV Parameter Generation
-
-BFV (Brakerski/Fan-Vercauteren) is designed for integer arithmetic and uses the following specific parameters:
-
-* Noise scale is always set to 1
-* Uses moduli sized according to multiplicative depth requirements
-* Parameter generation focuses on optimal selection of CRT moduli for efficient RNS operations
-
-The BFV parameter generation process is implemented in `genCryptoContextBFVRNSInternal` and includes:
-
-1. Setting up encoding parameters with the user-specified plaintext modulus
-2. Creating crypto parameters with the specified security settings
-3. Setting the noise scale to 1 (specific to BFV)
-4. Initializing the scheme with the necessary parameters
-
-Source: [src/pke/include/scheme/bfvrns/gen-cryptocontext-bfvrns-internal.h L53-L103](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/bfvrns/gen-cryptocontext-bfvrns-internal.h#L53-L103)
-
 ### BGV Parameter Generation
 
-BGV (Brakerski-Gentry-Vaikuntanathan) also handles integer arithmetic but uses a different approach:
+BGV implements `ParamsGenBGVRNSInternal()` which orchestrates the complete parameter generation process. It supports multiple scaling techniques (FIXEDMANUAL, FIXEDAUTO, FLEXIBLEAUTO, FLEXIBLEAUTOEXT) and proxy re-encryption modes.
 
-* Noise scale is set to the plaintext modulus
-* Requires careful selection of modulus chain for leveled homomorphic operations
-* Supports both leveled and fully homomorphic operations
+**Key BGV-Specific Features:**
 
-The BGV parameter generation process is similar to BFV but has critical differences:
+| Feature | Implementation | Location |
+| --- | --- | --- |
+| NOISE_FLOODING_HRA | Specialized moduli sizing for HRA-secure PRE | [bgvrns-parametergeneration.cpp L389-L446](https://github.com/pfsongzw/openfhe-development/blob/d8676598/bgvrns-parametergeneration.cpp#L389-L446) |
+| InitializeFloodingDgg | Compute flooding distribution parameter | [bgvrns-parametergeneration.cpp L286-L361](https://github.com/pfsongzw/openfhe-development/blob/d8676598/bgvrns-parametergeneration.cpp#L286-L361) |
+| FIXEDAUTO cyclic order | LCM of cyclOrder and plaintext modulus | [bgvrns-parametergeneration.cpp L145-L170](https://github.com/pfsongzw/openfhe-development/blob/d8676598/bgvrns-parametergeneration.cpp#L145-L170) |
+| Multiparty flooding | Additional moduli for threshold FHE | [bgvrns-parametergeneration.cpp L547-L567](https://github.com/pfsongzw/openfhe-development/blob/d8676598/bgvrns-parametergeneration.cpp#L547-L567) |
+| Batch size computation | GCD-based batch size if not specified | [bgvrns-parametergeneration.cpp L581-L625](https://github.com/pfsongzw/openfhe-development/blob/d8676598/bgvrns-parametergeneration.cpp#L581-L625) |
 
-1. Noise scale is set to the plaintext modulus (not 1 as in BFV)
-2. The modulus chain is constructed differently to support BGV's specific noise growth patterns
-3. Special handling for the number of "large digits" based on multiplicative depth or PRE operations
+**Sources:**
 
-Source: [src/pke/include/scheme/bgvrns/gen-cryptocontext-bgvrns-internal.h L52-L108](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/bgvrns/gen-cryptocontext-bgvrns-internal.h#L52-L108)
+* [src/pke/lib/scheme/bgvrns/bgvrns-parametergeneration.cpp L363-L653](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/bgvrns/bgvrns-parametergeneration.cpp#L363-L653)
 
 ### CKKS Parameter Generation
 
-CKKS (Cheon-Kim-Kim-Song) is designed for approximate arithmetic on real numbers:
+CKKS has two distinct moduli generation paths: `SinglePrimeModuliGen()` for standard scaling and `CompositePrimeModuliGen()` for composite scaling techniques.
 
-* Requires special handling for scaling factors
-* Supports various scaling techniques (FIXEDMANUAL, FIXEDAUTO, FLEXIBLEAUTO, etc.)
-* May need special configuration for noise flooding in certain security modes
-
-The CKKS parameter generation process includes:
-
-1. Setting up encoding parameters with the scaling modulus size
-2. Special handling for noise flooding when using NOISE_FLOODING_DECRYPT mode
-3. Creating crypto parameters with the appropriate scaling technique
-4. Setting the noise scale to 1 (similar to BFV)
-5. Initializing the scheme with parameters tailored for approximate arithmetic
-
-Source: [src/pke/include/scheme/ckksrns/gen-cryptocontext-ckksrns-internal.h L54-L139](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/ckksrns/gen-cryptocontext-ckksrns-internal.h#L54-L139)
-
-## Parameter Selection Considerations
-
-Choosing appropriate parameters is crucial for balancing security, performance, and functionality in homomorphic encryption.
+**Diagram: CKKS Moduli Generation Strategies**
 
 ```mermaid
 flowchart TD
 
-subgraph Functionality_Parameters ["Functionality Parameters"]
-end
+Start["ParamsGenCKKSRNSInternal()"]
+CheckScale["ScalingTechnique?"]
+Composite["CompositePrimeModuliGen()Each level uses compositeDegree primes"]
+Single["SinglePrimeModuliGen()One prime per level"]
+CompLogic["For each level:1. Compute target scaling factor2. Sample compositeDegree primes3. Ensure product ≈ target SF"]
+SingleLogic["Generate primes:1. Start with FirstPrime(dcrtBits)2. Alternate PreviousPrime/NextPrime3. Special logic for FLEXIBLEAUTO"]
+CompDetails["Use sqrt of scaling factorSample around sfIntAdjust with Next/PreviousPrimeFit within registerWordSize"]
+FlexDetails["FLEXIBLEAUTO:Maintain SF close to originalSF_i = SF_{i-1}² / q_{i+1}Avoid duplicates"]
+FirstMod["First modulus:dcrtBits == firstModSize?  NextPrime(maxPrime)Else:  LastPrime(firstModSize)"]
+ExtraMod["FLEXIBLEAUTOEXT?"]
+AddExtra["Add extra modulusfor extended precisionmoduliQ[numPrimes]"]
+Done["Return moduliQ, rootsQ"]
 
-subgraph Performance_Parameters ["Performance Parameters"]
-end
-
-subgraph Security_Parameters ["Security Parameters"]
-end
-
-SecurityLevel["Security Level"]
-RingDim["Ring Dimension"]
-DistParam["Distribution Parameter"]
-SecKeyDist["Secret Key Distribution"]
-DigitSize["Digit Size"]
-KeySwitchTech["Key Switching Technique"]
-MultTech["Multiplication Technique"]
-MultDepth["Multiplicative Depth"]
-ScalTech["Scaling Technique"]
-BatchSize["Batch Size"]
-PtxtMod["Plaintext Modulus"]
-Performance["Performance"]
-ModuliChain["Moduli Chain Length"]
-KeySwitchPerf["Key Switching Efficiency"]
-PackingEfficiency["Packing Efficiency"]
-MultPerf["Multiplication Performance"]
-PrecisionManagement["Precision Management"]
-MessageSpace["Message Space"]
-
-    SecurityLevel --> RingDim
-    SecurityLevel --> DistParam
-    RingDim --> Performance
-    RingDim --> MultDepth
-    MultDepth --> ModuliChain
-    DigitSize --> KeySwitchPerf
-    KeySwitchTech --> KeySwitchPerf
-    BatchSize --> PackingEfficiency
-    MultTech --> MultPerf
-    ScalTech --> PrecisionManagement
-    PtxtMod --> MessageSpace
+    Start --> CheckScale
+    CheckScale --> Composite
+    CheckScale --> Single
+    Composite --> CompLogic
+    Single --> SingleLogic
+    CompLogic --> CompDetails
+    SingleLogic --> FlexDetails
+    CompDetails --> FirstMod
+    FlexDetails --> FirstMod
+    FirstMod --> ExtraMod
+    ExtraMod --> AddExtra
+    ExtraMod --> Done
+    AddExtra --> Done
 ```
 
-Sources: [src/pke/include/schemebase/rlwe-cryptoparameters.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/schemebase/rlwe-cryptoparameters.h)
+**CKKS-Specific Implementation Details:**
 
- [src/pke/include/scheme/bfvrns/bfvrns-cryptoparameters.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/bfvrns/bfvrns-cryptoparameters.h)
+```
+CompositePrimeModuliGen workflow (lines 211-414):
+1. Generate last compositeDegree primes (highest precision level)
+2. For each subsequent level (iterating backwards):
+   - Compute scaling factor = (previous SF)^2 / (product of current level)
+   - Take compositeDegree-th root to get target per-prime size
+   - Sample primes around this target
+   - Adjust to maintain product close to scaling factor
+3. Generate first compositeDegree primes (lowest precision level)
 
- [src/pke/include/scheme/bgvrns/bgvrns-cryptoparameters.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/bgvrns/bgvrns-cryptoparameters.h)
+SinglePrimeModuliGen workflow (lines 416-532):
+1. Generate last prime: FirstPrime(dcrtBits, cyclOrder)
+2. For intermediate primes:
+   - FLEXIBLEAUTO: maintain SF by computing SF^2/q_{i+1}, sample near this
+   - Other techniques: alternate PreviousPrime/NextPrime for balance
+3. Generate first prime: LastPrime(firstModSize) or NextPrime(maxPrime)
+4. If FLEXIBLEAUTOEXT: add extra modulus for extended precision
+```
 
- [src/pke/include/scheme/ckksrns/ckksrns-cryptoparameters.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/ckksrns/ckksrns-cryptoparameters.h)
+**Sources:**
 
-### Security Parameters
+* [src/pke/lib/scheme/ckksrns/ckksrns-parametergeneration.cpp L58-L209](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/ckksrns/ckksrns-parametergeneration.cpp#L58-L209)
+* [src/pke/lib/scheme/ckksrns/ckksrns-parametergeneration.cpp L211-L414](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/ckksrns/ckksrns-parametergeneration.cpp#L211-L414)
+* [src/pke/lib/scheme/ckksrns/ckksrns-parametergeneration.cpp L416-L532](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/ckksrns/ckksrns-parametergeneration.cpp#L416-L532)
 
-The security of OpenFHE schemes is primarily determined by:
+### BFV Parameter Generation
 
-1. **Security Level**: Using HomomorphicEncryption.org standard security levels:
+BFV uses a different approach based on iterative correctness constraints. Instead of computing noise bounds first, BFV derives `log(Q)` from correctness inequalities, then computes the ring dimension.
 
-* HEStd_128_classic: 128-bit classical security
-* HEStd_192_classic: 192-bit classical security
-* HEStd_256_classic: 256-bit classical security
-* HEStd_128_quantum: 128-bit quantum security
-* HEStd_192_quantum: 192-bit quantum security
-* HEStd_256_quantum: 256-bit quantum security
-2. **Ring Dimension**: Must be a power of 2 and is typically determined by the security level
-3. **Distribution Parameter**: Controls the standard deviation of the error distribution
-4. **Secret Key Distribution**: Can be GAUSSIAN (default) or UNIFORM_TERNARY
+**BFV Correctness Constraints:**
 
-### Performance Parameters
+```
+Case 1: Only encryption + additions (mult depth = 0, key switches = 0):
+  log(Q) = log₂(p × (4((evalAddCount+1) × Vnorm + evalAddCount) + p))
 
-Performance-related parameters include:
+Case 2: Only automorphisms (mult depth = 0, key switches > 0, additions = 0):
+  log(Q) = log₂(p × (4(Vnorm + keySwitchCount × V_KS) + p))
+  Iterative: solve until |log(Q) - log(Q_prev)| < log₂(1.001)
 
-1. **Digit Size**: Controls the granularity of key switching operations
-2. **Key Switching Technique**:
+Case 3: Only multiplications (mult depth > 0, additions = 0, key switches = 0):
+  C1(n) = δ × δ_MS × p × Bkey
+  C2(n, logQ) = δ × δ_MS × Bkey² / 2 + V_KS(n, logQ)
+  log(Q) = log₂(4p) + (d-1)log₂(C1) + log₂(C1 × Vnorm + d × C2)
+  where d = multiplicativeDepth
+```
 
-* BV: Basic key switching (smaller keys, slower operations)
-* HYBRID: Hybrid key switching (balance between key size and speed)
-3. **Multiplication Technique**:
+**Diagram: BFV Parameter Generation Loop**
 
-* HPS: Halevi-Polyakov-Shoup technique
-* BEHZ: Bajard-Eynard-Hasan-Zucca technique
+```
 
-### Functionality Parameters
+```
 
-Parameters that affect functionality include:
+**Sources:**
 
-1. **Multiplicative Depth**: Maximum depth of multiplication operations
-2. **Scaling Technique** (particularly important for CKKS):
+* [src/pke/lib/scheme/bfvrns/bfvrns-parametergeneration.cpp L49-L412](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/bfvrns/bfvrns-parametergeneration.cpp#L49-L412)
+* [src/pke/lib/scheme/bfvrns/bfvrns-parametergeneration.cpp L174-L306](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/bfvrns/bfvrns-parametergeneration.cpp#L174-L306)
 
-* FIXEDMANUAL: Fixed scaling factor with manual rescaling
-* FIXEDAUTO: Fixed scaling factor with automatic rescaling
-* FLEXIBLEAUTO: Flexible scaling factor with automatic rescaling
-* FLEXIBLEAUTOEXT: Extended flexible scaling factor with automatic rescaling
-3. **Batch Size**: Number of slots for packed encryption
-4. **Plaintext Modulus**: Determines the message space for BGV/BFV schemes
+---
 
-## Typical Parameter Generation Workflow
+## Security Compliance Validation
 
-The typical workflow for parameter generation in OpenFHE is:
+All parameter generation functions perform final validation to ensure the actual `log(Q×P)` meets security requirements. This catches cases where estimated bounds were too optimistic.
 
-1. Create a `CCParams` object
-2. Configure parameters based on application requirements
-3. Call `GenCryptoContext()` with the appropriate scheme type
-4. Enable desired features on the resulting `CryptoContext`
-5. Generate keys and begin cryptographic operations
-
-Here's a more detailed look at the process:
+**Validation Process:**
 
 ```mermaid
-sequenceDiagram
-  participant App
-  participant CC
-  participant Gen
-  participant Params
-  participant Scheme
+flowchart TD
 
-  App->CC: Create CCParams object
-  App->CC: Configure parameters
-  App->CC: GenCryptoContext()
-  CC->Gen: Call scheme-specific internal generator
-  Gen->Params: Create appropriate CryptoParameters
-  Gen->Scheme: Initialize scheme with parameters
-  Scheme->Params: ParamsGenXXXRNS()
-  Gen->CC: Return CryptoContext with initialized parameters
-  CC->App: Return CryptoContext
-  App->CC: Enable features (PKE, KeySwitch, PRE, etc.)
-  App->CC: KeyGen()
+GenComplete["Parameter generation completeILDCRTParams created"]
+GetActual["Compute actual logQ:HYBRID: logQP = paramsQP.GetModulus().MSB()BV: logQ = elementParams.GetModulus().MSB()"]
+Lookup["StdLatticeParm::FindRingDim(  distType,  securityLevel,  logActual)"]
+GetRequired["nActual = requiredring dimension"]
+Compare["n >= nActual?"]
+Throw["OPENFHE_THROW:'Ring dimension found usingestimated logQ(P) does not meetsecurity requirements.Report to OpenFHE developers.'"]
+Success["Validation passedParameters are secure"]
+
+    GenComplete --> GetActual
+    GetActual --> Lookup
+    Lookup --> GetRequired
+    GetRequired --> Compare
+    Compare --> Throw
+    Compare --> Success
 ```
 
-Sources: [src/pke/include/scheme/bfvrns/gen-cryptocontext-bfvrns-internal.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/bfvrns/gen-cryptocontext-bfvrns-internal.h)
+**Validation Code Locations:**
 
- [src/pke/include/scheme/bgvrns/gen-cryptocontext-bgvrns-internal.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/bgvrns/gen-cryptocontext-bgvrns-internal.h)
+| Scheme | Validation Code | Line Reference |
+| --- | --- | --- |
+| BGV | Check `n < nActual` | [bgvrns-parametergeneration.cpp L629-L650](https://github.com/pfsongzw/openfhe-development/blob/d8676598/bgvrns-parametergeneration.cpp#L629-L650) |
+| CKKS | Check `n < nActual` | [ckksrns-parametergeneration.cpp L196-L206](https://github.com/pfsongzw/openfhe-development/blob/d8676598/ckksrns-parametergeneration.cpp#L196-L206) |
+| BFV | Check `n < nActual` | [bfvrns-parametergeneration.cpp L390-L409](https://github.com/pfsongzw/openfhe-development/blob/d8676598/bfvrns-parametergeneration.cpp#L390-L409) |
 
- [src/pke/include/scheme/ckksrns/gen-cryptocontext-ckksrns-internal.h](https://github.com/openfheorg/openfhe-development/blob/6bcca756/src/pke/include/scheme/ckksrns/gen-cryptocontext-ckksrns-internal.h)
+**Sources:**
 
-## Conclusion
+* [src/pke/lib/scheme/bgvrns/bgvrns-parametergeneration.cpp L629-L650](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/bgvrns/bgvrns-parametergeneration.cpp#L629-L650)
+* [src/pke/lib/scheme/ckksrns/ckksrns-parametergeneration.cpp L196-L206](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/ckksrns/ckksrns-parametergeneration.cpp#L196-L206)
+* [src/pke/lib/scheme/bfvrns/bfvrns-parametergeneration.cpp L390-L409](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/bfvrns/bfvrns-parametergeneration.cpp#L390-L409)
 
-Parameter generation is a critical step in using OpenFHE effectively. The process involves:
+---
 
-1. Understanding the hierarchical structure of parameters (Base → RLWE → Scheme-specific)
-2. Selecting appropriate security parameters based on application requirements
-3. Configuring performance parameters to optimize execution
-4. Setting functionality parameters to enable specific cryptographic operations
+## Parameter Generation Result
 
-The parameter generation system in OpenFHE provides flexibility across different encryption schemes while maintaining a consistent interface through the `CCParams` object. This design allows users to work with homomorphic encryption without needing to understand all the intricate mathematical details of the underlying schemes.
+The final output of parameter generation is an `ILDCRTParams<BigInteger>` object containing:
+
+**Table: ILDCRTParams Components**
+
+| Component | Type | Description |
+| --- | --- | --- |
+| Cyclotomic order | `uint32_t` | `m = 2n` where `n` is ring dimension |
+| Moduli | `std::vector<NativeInteger>` | RNS prime chain `[q₀, q₁, ..., qₖ]` |
+| Roots of unity | `std::vector<NativeInteger>` | `ω` such that `ωᵐ ≡ 1 (mod qᵢ)` for each `qᵢ` |
+
+This object is then used to:
+
+1. Set `cryptoParams->SetElementParams(paramsDCRT)`
+2. Precompute CRT tables via `PrecomputeCRTTables()`
+3. Initialize NTT transform via `ChineseRemainderTransformFTT::PreCompute()`
+
+**Sources:**
+
+* [src/pke/lib/scheme/bgvrns/bgvrns-parametergeneration.cpp L568-L572](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/bgvrns/bgvrns-parametergeneration.cpp#L568-L572)
+* [src/pke/lib/scheme/ckksrns/ckksrns-parametergeneration.cpp L181-L183](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/ckksrns/ckksrns-parametergeneration.cpp#L181-L183)
+* [src/pke/lib/scheme/bfvrns/bfvrns-parametergeneration.cpp L364-L368](https://github.com/pfsongzw/openfhe-development/blob/d8676598/src/pke/lib/scheme/bfvrns/bfvrns-parametergeneration.cpp#L364-L368)
