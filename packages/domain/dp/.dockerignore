@@ -1,0 +1,24 @@
+# Docker Build Context Ignore - DP Domain Agent
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# 环境
+.venv/
+.env
+
+# IDE
+.idea/
+.vscode/
+
+# 测试
+.pytest_cache/
+
+# 不需要进入容器的文件
+*.md
+Dockerfile
+.dockerignore
+.gitignore
+.python-version

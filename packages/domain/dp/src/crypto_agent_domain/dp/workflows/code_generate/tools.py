@@ -37,7 +37,7 @@ COLLECTION_NAME = "tutorials_markdown_collection"
 # 实例化向量数据库
 vector_store = MilvusVectorStore(
     uri=MILVUS_URI,
-    db_name="db_crpyto_dp",
+    db_name="db_crypto_dp",
     user="user_crypto_dp",
     pwd="xidianDBA",
 )
