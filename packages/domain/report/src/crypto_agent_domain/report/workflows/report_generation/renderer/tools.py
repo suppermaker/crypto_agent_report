@@ -31,7 +31,7 @@ def process_images_in_context(doc, context: dict) -> dict:
     4. 将字典中 key 为 'img' 的 Base64 字符串转换为 InlineImage 对象。
     """
     for key, value in context.items():
-        if (key == "var_B_4_1images"):
+        if (key == "var_B_4_1_images"):
             for item in value:
                 if isinstance(item, dict):
                     for img_key in ["img1", "img2", "img3"]:
