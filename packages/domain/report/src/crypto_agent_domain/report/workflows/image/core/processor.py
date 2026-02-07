@@ -1,6 +1,6 @@
 from http import HTTPStatus
 import json
-import dashscope
+# import dashscope
 from openai import OpenAI
 from .config import DASHSCOPE_API_KEY, MODEL_CONFIG, API_BASE_URL
 
@@ -96,7 +96,8 @@ SYSTEM_PROMPT = """
     "description": "简短描述",
     "structured_data": { ... } // 仅针对上述第1-4点需要提取的类
 }
-注意：所有识别不出来的字段全部填为空字符串即可
+注意：所有识别不出来的字段全部填为空字符串
+如果不需要提取数据，structured_data 保持为空对象
 """
 
 

@@ -42,14 +42,14 @@ CANDIDATE_UPLOAD_DIRS = [
 
 # 变量名与其对应的中文名称映射
 READABLE_NAMES = {
-    "var_B_1_table_1": "📑 表B-1 委托证明文件 (含金额/时间)",
-    "var_B_2_1": "🏨 表B-2 旅住宿票证 (仅图片)",
-    "var_B_2_table_2": "📝 表B-3 进场记录 (含人员/时间)",
+    "var_B_1_table_1": "📑 表B-1 委托证明文件",
+    "var_B_2_1": "🏨 表B-2 旅住宿票证",
+    "var_B_2_table_2": "📝 表B-3 进场记录",
     "var_B_3_table_1": "🛡️ 表B-4 现场测评授权书",
     "var_B_3_table_2": "⚠️ 表B-4 风险告知书",
     "var_B_3_table_3": "📊 表B-5 测评方案评审",
     "var_B_3_table_4": "📘 表B-6 密评报告评审",
-    "var_B_4_1_images": "👥 表B-8 人员考核证明 (三图一行)",
+    "var_B_4_1_images": "👥 表B-8 人员考核证明",
     "var_B_5_table_1": "🗂️ 表B-9 系统定级备案",
     "var_2_2_images": "🗺️ 网络拓扑图",
     "var_3_2_3_images": "🔌 测评工具接入点",
@@ -84,6 +84,40 @@ def get_default_b_structure(var_name: str) -> Dict[str, Any]:
     return None
 
 
+# 在 init_complex_vars 函数后添加一个辅助函数
+def ensure_b4_1_format(images_data: List) -> List[Dict[str, str]]:
+    """
+    确保 var_B_4_1_images 符合标准格式
+    格式要求: [{img1: "base64...", txt1: "描述1", img2: "...", txt2: "...", img3: "...", txt3: "..."}, ...]
+    每个元素必须有完整的6个字段
+    """
+    formatted_list = []
+
+    for item in images_data:
+        if isinstance(item, dict):
+            formatted_item = {
+                "img1": item.get("img1", ""),
+                "txt1": item.get("txt1", ""),
+                "img2": item.get("img2", ""),
+                "txt2": item.get("txt2", ""),
+                "img3": item.get("img3", ""),
+                "txt3": item.get("txt3", "")
+            }
+            formatted_list.append(formatted_item)
+        else:
+            # 如果不是字典格式，创建一个空的格式化元素
+            formatted_list.append({
+                "img1": "",
+                "txt1": "",
+                "img2": "",
+                "txt2": "",
+                "img3": "",
+                "txt3": ""
+            })
+
+    return formatted_list
+
+
 def init_complex_vars(data: dict):
     special_vars = [
         "var_B_1_table_1", "var_B_2_1", "var_B_2_table_2",
@@ -99,6 +133,13 @@ def init_complex_vars(data: dict):
                 data[var] = default
             elif isinstance(default, list) and not isinstance(data[var], list):
                 data[var] = default
+
+        # 特别处理 var_B_4_1_images，确保格式正确
+        if var == "var_B_4_1_images":
+            if not isinstance(data[var], list):
+                data[var] = []
+            # 确保格式标准化
+            data[var] = ensure_b4_1_format(data[var])
 
     # 初始化元数据
     if "_meta" not in data:
@@ -170,8 +211,15 @@ def build_memory_index(storage: dict) -> Dict[str, Dict]:
             items = content
 
         for item in items:
-            if "img1" in item:
-                # 处理人员资质的嵌套结构
+            if var_name == "var_B_4_1_images":
+                # 处理 B4.1 的特殊格式
+                for img_key, txt_key in [("img1", "txt1"), ("img2", "txt2"), ("img3", "txt3")]:
+                    img_b64 = item.get(img_key, "")
+                    if img_b64:
+                        h = get_visual_fingerprint(img_b64)
+                        index[h] = {"txt": item.get(txt_key, ""), "cat": var_name}
+            elif "img1" in item:
+                # 处理老的人员资质的嵌套结构（如果还有的话）
                 for k in ["img1", "img2", "img3"]:
                     if k in item and "img" in item[k]:
                         h = get_visual_fingerprint(item[k]["img"])
@@ -392,23 +440,47 @@ async def vision_node(state, config: RunnableConfig):
         elif target_var in ["var_B_2_1", "var_B_3_table_1", "var_B_3_table_2"]:
             current_storage[target_var]["images"].append({"img": img_b64, "txt": description})
 
+
+        # 在 vision_node 函数的图片处理部分：
         elif target_var == "var_B_4_1_images":
             target_list = current_storage[target_var]
-            image_obj = {"img": img_b64, "txt": description}
+
+            # 确保列表格式正确
+            target_list = ensure_b4_1_format(target_list)
+
             placed = False
-            if target_list:
-                last_item = target_list[-1]
-                if "img1" not in last_item:
-                    last_item["img1"] = image_obj
+
+            # 查找第一个有空位的元素
+            for item in target_list:
+                if not item["img1"]:
+                    item["img1"] = img_b64
+                    item["txt1"] = description
                     placed = True
-                elif "img2" not in last_item:
-                    last_item["img2"] = image_obj
+                    break
+                elif not item["img2"]:
+                    item["img2"] = img_b64
+                    item["txt2"] = description
                     placed = True
-                elif "img3" not in last_item:
-                    last_item["img3"] = image_obj
+                    break
+                elif not item["img3"]:
+                    item["img3"] = img_b64
+                    item["txt3"] = description
                     placed = True
+                    break
+
+            # 如果所有现有元素都满了，添加新元素
             if not placed:
-                target_list.append({"img1": image_obj})
+                new_item = {
+                    "img1": img_b64,
+                    "txt1": description,
+                    "img2": "",
+                    "txt2": "",
+                    "img3": "",
+                    "txt3": ""
+                }
+                target_list.append(new_item)
+
+            current_storage[target_var] = target_list
 
         else:
             if target_var not in current_storage:
@@ -459,9 +531,9 @@ async def vision_node(state, config: RunnableConfig):
         icon = "🆕" if detail["type"] == "new" else "🔄"
         msg_lines.append(f"### {icon} 图片 {i + 1}: {detail['cat']}")
         msg_lines.append(f"> **内容分析**: {detail['txt']}")
-        if detail.get("struct"):
-            msg_lines.append(f"> **提取数据**: {json.dumps(detail['struct'], ensure_ascii=False)}")
-        msg_lines.append("")
+        # if detail.get("struct"):
+            # msg_lines.append(f"> **提取数据**: {json.dumps(detail['struct'], ensure_ascii=False)}")
+        # msg_lines.append("")
 
     msg = "\n".join(msg_lines)
 
