@@ -1,10 +1,10 @@
-# CAPA Agent
+# CA Agent
 
-CAPA 专家
+CA 专家
 
 ## 项目简介
 
-这是一个用于多 Agent Monorepo 的领域 Agent 项目模版。该模版旨在帮助开发者快速创建一个专注于特定领域（如 capa）的智能 Agent。
+这是一个用于多 Agent Monorepo 的领域 Agent 项目模版。该模版旨在帮助开发者快速创建一个专注于特定领域（如 ca）的智能 Agent。
 
 该 Agent 基于 `deepagents` 框架构建，并集成了沙箱环境以安全执行外部技能。
 
@@ -14,7 +14,7 @@ CAPA 专家
 .
 ├── src/
 │   └── crypto_agent_domain/
-│       └── capa/    # Agent 核心逻辑
+│       └── ca/    # Agent 核心逻辑
 │           ├── agent.py           # Agent 定义与图构建
 │           └── ...
 ├── skills/                        # 技能（工具）目录
@@ -38,12 +38,12 @@ CAPA 专家
 Agent 依赖 Docker 容器作为安全沙箱来执行具体的技能脚本。请运行以下命令构建镜像：
 
 ```bash
-docker build -t crypto-agent-sandbox-capa .
+docker build -t crypto-agent-sandbox-ca .
 ```
 
 ### 3. Agent 逻辑开发
 
-Agent 的核心逻辑位于 `src/crypto_agent_domain/capa/agent.py` 文件中。
+Agent 的核心逻辑位于 `src/crypto_agent_domain/ca/agent.py` 文件中。
 - `CAPAAgent` 类定义了 Agent 的名称和描述。
 - `build_graph` 方法定义了 Agent 的工作流，包括使用的模型、系统提示词 (System Prompt) 以及挂载的技能。
 

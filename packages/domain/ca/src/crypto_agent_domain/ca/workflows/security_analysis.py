@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import difflib
 import json
 import logging
@@ -18,6 +19,8 @@ from langgraph.graph import StateGraph, add_messages
 from langgraph.types import StateUpdate, interrupt
 from opencode_ai import AsyncOpencode
 from pydantic import BaseModel, Field
+
+from crypto_agent_infra.storage.oss.minio_store import MinioStore
 
 from ..utils import send_custom_content
 
@@ -43,6 +46,9 @@ KNOWN_TOOLS = [
     "task",
     "todoread",
 ]
+
+# 沙箱中报告目录（OpenCode 生成报告的位置）
+SANDBOX_REPORTS_DIR = "/app/reports"
 
 
 # --- Models ---
@@ -359,14 +365,107 @@ EVENT_HANDLERS = {
 }
 
 
+# --- MinIO Storage ---
+
+
+def get_minio_store() -> MinioStore:
+    """获取 MinIO 存储实例"""
+    return MinioStore(
+        endpoint=os.getenv("S3_ENDPOINT", "s3.cryptollm.net"),
+        access_key=os.getenv("S3_ACCESS_KEY"),
+        secret_key=os.getenv("S3_SECRET_KEY"),
+        bucket_name="ca-reports",
+        secure=True,
+    )
+
+
+async def download_reports_from_sandbox(sandbox, config: RunnableConfig) -> list[dict]:
+    """
+    从沙箱下载最新生成的一对报告文件（.md 和 .docx），上传到 MinIO，返回下载链接。
+
+    Returns:
+        list[dict]: 包含文件名和下载链接的列表，如 [{"filename": "xxx.md", "url": "https://..."}]
+    """
+    if sandbox is None:
+        return []
+
+    download_links = []
+
+    try:
+        # 找到最新的 .md 文件
+        result = await sandbox.process.exec(
+            f"ls -t {SANDBOX_REPORTS_DIR}/*.md 2>/dev/null | head -1 || true"
+        )
+        output = result.result if hasattr(result, 'result') else str(result)
+
+        if not output or not output.strip():
+            logger.info("No report files found in sandbox")
+            return []
+
+        latest_md = output.strip()
+        # 根据 .md 文件名推导 .docx 文件名
+        base_name = latest_md.rsplit('.', 1)[0]
+        latest_docx = f"{base_name}.docx"
+
+        # 检查 .docx 文件是否存在
+        check_result = await sandbox.process.exec(f"test -f {latest_docx} && echo 'exists' || echo 'not_found'")
+        check_output = check_result.result if hasattr(check_result, 'result') else str(check_result)
+
+        # 准备要下载的文件列表
+        files_to_download = [latest_md]
+        if 'exists' in check_output.strip():
+            files_to_download.append(latest_docx)
+
+        # 获取 MinIO 存储实例
+        minio_store = get_minio_store()
+        thread_id = config.get("thread_id", "default")
+
+        for remote_path in files_to_download:
+            filename = remote_path.split('/')[-1]
+
+            await send_custom_content(f"\n📥 **下载报告:** `{filename}`\n")
+
+            # 使用 base64 编码读取文件内容（支持二进制文件）
+            cat_result = await sandbox.process.exec(f"base64 {remote_path}")
+            base64_content = cat_result.result if hasattr(cat_result, 'result') else str(cat_result)
+
+            if base64_content and base64_content.strip():
+                # 解码文件内容
+                content = base64.b64decode(base64_content.strip())
+
+                # 上传到 MinIO
+                object_name = f"{thread_id}/{filename}"
+                minio_store.put_object(object_name, content)
+
+                # 生成预签名下载链接（有效期 7 天）
+                download_url = minio_store.get_presigned_url(
+                    object_name,
+                    download_filename=filename,
+                    expiry=7 * 24 * 3600  # 7天
+                )
+
+                download_links.append({
+                    "filename": filename,
+                    "url": download_url
+                })
+
+                logger.info(f"Uploaded report to MinIO: {object_name}")
+
+    except Exception as e:
+        logger.error(f"Error downloading reports: {e}")
+        await send_custom_content(f"\n⚠️ **下载报告时出错:** {str(e)}\n")
+
+    return download_links
+
+
 # --- Main Workflow Logic ---
 
 
 @asynccontextmanager
 async def get_opencode_client(
         config: RunnableConfig,
-) -> AsyncGenerator[AsyncOpencode, None]:
-    """Provides an AsyncOpencode client, switching between Daytona and local."""
+) -> AsyncGenerator[tuple[AsyncOpencode, any], None]:
+    """Provides an AsyncOpencode client and sandbox, switching between Daytona and local."""
     use_daytona = os.getenv("USE_DAYTONA", "true").lower() == "true"
 
     if use_daytona:
@@ -375,7 +474,7 @@ async def get_opencode_client(
         ) as daytona:
             await send_custom_content("\n🖥️ **正在准备沙箱环境...**\n")
             sandbox_name = (
-                    config.get("thread_id", "default") + "-capa-security-analysis-sandbox"
+                    config.get("thread_id", "default") + "-ca-security-analysis-sandbox"
             )
 
             try:
@@ -384,7 +483,7 @@ async def get_opencode_client(
                     await daytona.start(sandbox)
                     sandbox = await daytona.get(sandbox_name)
             except DaytonaNotFoundError:
-                snapshot_name = os.getenv("CAPA_SECURITY_ANALYSIS_SANDBOX_SNAPSHOT")
+                snapshot_name = os.getenv("CA_SECURITY_ANALYSIS_SANDBOX_SNAPSHOT")
                 sandbox = await daytona.create(
                     CreateSandboxFromSnapshotParams(
                         name=sandbox_name, snapshot=snapshot_name
@@ -392,16 +491,17 @@ async def get_opencode_client(
                 )
 
             preview_url = await sandbox.get_preview_link(4096)
-            yield AsyncOpencode(
+            opencode_client = AsyncOpencode(
                 base_url=preview_url.url,
                 default_headers={"x-daytona-preview-token": preview_url.token},
                 timeout=480,
                 max_retries=10,
             )
+            yield opencode_client, sandbox
     else:
         url = "http://127.0.0.1:4096"
         logger.info(f"Using local connection: {url}")
-        yield AsyncOpencode(base_url=url, timeout=480, max_retries=10)
+        yield AsyncOpencode(base_url=url, timeout=480, max_retries=10), None
 
 
 async def opencode_node(state: AgentState):
@@ -412,7 +512,7 @@ async def opencode_node(state: AgentState):
     opencode_api_base = os.getenv("QWEN_BASE_URL")
     opencode_api_key = os.getenv("QWEN_API_KEY")
 
-    async with get_opencode_client(config) as opencode_client:
+    async with get_opencode_client(config) as (opencode_client, sandbox):
         await send_custom_content("\n🔗 **正在检查连接状态...**\n")
 
         if session_id:
@@ -475,6 +575,18 @@ async def opencode_node(state: AgentState):
             getattr(p, "text", "") if getattr(p, "type", None) == "text" else ""
             for p in response.parts
         )
+
+        # 从沙箱下载报告文件到 MinIO 并生成下载链接
+        download_links = await download_reports_from_sandbox(sandbox, config)
+        if download_links:
+            await send_custom_content(f"\n✅ **已生成 {len(download_links)} 个报告文件**\n")
+            await send_custom_content("\n---\n\n## 📥 报告下载链接\n\n")
+
+            for item in download_links:
+                filename = item["filename"]
+                url = item["url"]
+                # 使用尖括号包裹 URL，避免 Markdown 解析问题
+                await send_custom_content(f"- [{filename}](<{url}>)\n")
 
         return {
             "session_id": session_id,

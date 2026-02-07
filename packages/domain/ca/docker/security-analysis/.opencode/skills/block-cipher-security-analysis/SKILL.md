@@ -100,29 +100,333 @@ The generated report follows this format:
 - Current standardization status (NIST, ISO, deprecated/active)
 
 ### 3. 差分密码分析详述 (Differential Cryptanalysis)
-- Research overview
-- Representative studies with **verified DBLP citations**
-- Security conclusions
+- **研究概述 (Research Overview)** - 详细说明要求见下文
+- **代表性研究 (Representative Studies)** - 详细说明要求见下文
+- **安全结论 (Security Conclusions)** - 详细说明要求见下文
 
 ### 4. 线性密码分析详述 (Linear Cryptanalysis)
-- Research overview
-- Representative studies with **verified DBLP citations**
-- Security conclusions
+- **研究概述 (Research Overview)** - 详细说明要求见下文
+- **代表性研究 (Representative Studies)** - 详细说明要求见下文
+- **安全结论 (Security Conclusions)** - 详细说明要求见下文
 
 ### 5. 不可能差分分析详述 (Impossible Differential Cryptanalysis)
-- Research overview
-- Representative studies with **verified DBLP citations**
-- Security conclusions
+- **研究概述 (Research Overview)** - 详细说明要求见下文
+- **代表性研究 (Representative Studies)** - 详细说明要求见下文
+- **安全结论 (Security Conclusions)** - 详细说明要求见下文
 
 ### 6. 相关密钥攻击详述 (Related-Key Attacks)
-- Research overview
-- Representative studies with **verified DBLP citations**
-- Security conclusions
+- **研究概述 (Research Overview)** - 详细说明要求见下文
+- **代表性研究 (Representative Studies)** - 详细说明要求见下文
+- **安全结论 (Security Conclusions)** - 详细说明要求见下文
 
 ### 7. 中间相遇攻击详述 (Meet-in-the-Middle Attacks)
-- Research overview
-- Representative studies with **verified DBLP citations**
-- Security conclusions
+- **研究概述 (Research Overview)** - 详细说明要求见下文
+- **代表性研究 (Representative Studies)** - 详细说明要求见下文
+- **安全结论 (Security Conclusions)** - 详细说明要求见下文
+
+---
+
+## Detailed Content Requirements for Attack Sections
+
+**Each attack type section (Sections 3-7) MUST contain the following three subsections with comprehensive, detailed content:**
+
+### Research Overview - Detailed Requirements
+
+**Goal**: Provide a comprehensive background introduction to the attack method, helping readers understand the nature and development history of the attack.
+
+**Required Content (2-4 sentences for each item)**:
+
+1. **Origin and Development**:
+   - When, by whom, and at which conference/journal the attack was first proposed
+   - Core ideas and mathematical principles of the attack method
+   - Historical significance in cryptography
+
+2. **Attack Principle**:
+   - Basic working principle of the attack (explained in accessible language)
+   - Weaknesses or properties of the cipher algorithm exploited by the attack
+   - Attack model (chosen-plaintext, known-plaintext, related-key, etc.)
+
+3. **Applicability to Target Cipher**:
+   - When this attack method was first applied to the target cipher
+   - Why the cipher is vulnerable/resistant to this type of attack
+   - Main challenges and limitations of the attack
+
+4. **Research Timeline**:
+   - Early research (1990s or earlier)
+   - Mid-period developments (2000-2010)
+   - Recent advances (2011-present)
+   - Mark key breakthrough studies
+
+**Example (Differential Cryptanalysis on DES)**:
+```markdown
+#### Research Overview
+
+Differential cryptanalysis was first systematically proposed by Biham and Shamir in 1990,
+with their seminal paper presented at CRYPTO 1990. This method analyzes how plaintext pair
+differences propagate through the encryption process, exploiting non-uniform differential
+distribution properties of S-boxes to recover key information. The introduction of differential
+cryptanalysis marked a major milestone in modern cryptanalysis, fundamentally changing block
+cipher design philosophy.
+
+The core principle of this attack is: select plaintext pairs with specific differences and
+observe the ciphertext differences after encryption. Because DES S-boxes have non-uniform
+differential propagation characteristics, certain input differences produce specific output
+differences with high probability. Attackers can use these high-probability differential
+characteristics to construct multi-round differential paths and ultimately recover key bits
+through statistical analysis.
+
+Although DES's 8 S-boxes were designed with resistance to differential attacks in mind
+(NSA was aware of this attack during design), exploitable differential characteristics still
+exist. Biham and Shamir demonstrated that full 16-round DES can be attacked with approximately
+$2^{47}$ chosen plaintexts. While the complexity exceeds exhaustive search, this result has
+significant theoretical importance, establishing the security boundary of DES.
+
+**Research Timeline**:
+- **1990**: Biham & Shamir first proposed the differential cryptanalysis framework [1]
+- **1991**: Complete DES differential analysis results published in Journal of Cryptology [2]
+- **1994**: Biham proposed improved differential analysis techniques [3]
+- **2000s**: Differential-linear combined attacks and other variants emerged [4]
+- **2010s**: Automated differential path search techniques developed [5]
+```
+
+---
+
+### Representative Studies - Detailed Requirements
+
+**Goal**: Provide detailed introduction of 3-6 key papers, demonstrating research progress and technical evolution of the attack method.
+
+**Each paper MUST include**:
+
+1. **Basic Information**:
+   - Authors (full names), publication year
+   - Conference/journal name (complete name)
+   - Paper title
+
+2. **Research Summary (3-5 sentences)**:
+   - Main contributions and innovations of the paper
+   - Technical methods or improvement strategies adopted
+   - Attack target (full-round/reduced-round, key length)
+
+3. **Attack Complexity**:
+   - Time complexity (use $2^n$ format)
+   - Data complexity (number of chosen/known plaintexts)
+   - Memory complexity (if applicable)
+   - Number of rounds attacked
+
+4. **Significance**:
+   - Improvements compared to previous work
+   - Impact on subsequent research
+   - Practical security impact assessment
+
+**Format Example**:
+```markdown
+#### Representative Studies
+
+**1. Biham & Shamir (1991) [1]** - Seminal Work
+
+- **Paper**: "Differential Cryptanalysis of DES-like Cryptosystems"
+- **Published**: Journal of Cryptology, Vol. 4, No. 1, pp. 3-72
+- **Contribution**: First systematic application of differential cryptanalysis to DES,
+  establishing a complete theoretical framework. The paper analyzed differential distribution
+  tables for all DES S-boxes and constructed high-probability differential characteristics
+  covering multiple rounds. The authors proved that carefully chosen differential paths can
+  effectively distinguish DES from random permutations.
+- **Complexity**:
+  - Rounds attacked: 16 rounds (full DES)
+  - Time complexity: $2^{47}$ encryption operations
+  - Data complexity: $2^{47}$ chosen plaintext pairs
+- **Significance**: This was the first theoretical attack on full DES. Although complexity
+  exceeds exhaustive search ($2^{56}$), it established the theoretical security boundary of
+  DES and provided important guidance for subsequent cipher design.
+
+**2. Matsui & Yamagishi (1992) [6]** - Differential Analysis Improvement
+
+- **Paper**: "A New Method for Known Plaintext Attack of FEAL Cipher"
+- **Published**: EUROCRYPT 1992, LNCS 658, pp. 81-91
+- **Contribution**: Proposed improved differential cryptanalysis techniques, introducing more
+  efficient key recovery strategies. Although primarily targeting the FEAL cipher, the
+  techniques provided important inspiration for DES analysis. The paper demonstrated how to
+  use partial key guessing to reduce overall attack complexity.
+- **Complexity**:
+  - Rounds attacked: Applicable to reduced-round versions
+  - Time complexity: Significantly lower than original differential attack
+  - Data complexity: $2^{21}$ known plaintexts
+- **Significance**: Demonstrated that differential analysis techniques can be further optimized,
+  laying the foundation for subsequent DES attack improvements.
+
+**3. Knudsen (1994) [7]** - Truncated Differentials
+
+- **Paper**: "Truncated and Higher Order Differentials"
+- **Published**: FSE 1994, LNCS 1008, pp. 196-211
+- **Contribution**: Introduced the concept of truncated differentials, which do not require
+  exact differential values but only consider partial bit positions of the difference. This
+  method greatly increased the number of usable differential characteristics and improved
+  attack flexibility. The paper also discussed the concept of higher-order differentials and
+  their application in cryptanalysis.
+- **Complexity**:
+  - Effective against reduced-round versions of DES
+  - Significantly reduced data complexity requirements
+- **Significance**: Truncated differentials became the theoretical foundation for subsequent
+  impossible differential and other advanced differential techniques.
+
+[Continue listing 4-6 papers...]
+```
+
+---
+
+### Security Conclusions - Detailed Requirements
+
+**Goal**: Comprehensively analyze the actual threat level of the attack method to the target cipher and provide clear security assessment.
+
+**Required Content**:
+
+1. **Current Best Attack Summary**:
+   - Most effective known attack and its complexity
+   - Maximum number of rounds attackable
+   - Comparison with exhaustive search complexity
+
+2. **Security Boundary Analysis**:
+   - Secure round threshold under this attack method
+   - Whether the full-round algorithm is secure
+   - Security margin assessment
+
+3. **Practical Threat Assessment**:
+   - Whether the attack is feasible in practice
+   - Required resources (computing power, storage, data acquisition)
+   - Impact on real-world applications
+
+4. **Comparison with Other Attacks**:
+   - Efficiency comparison with other attack methods
+   - Whether more effective attack methods exist
+   - Comprehensive assessment of attack importance
+
+5. **Protection Recommendations** (if applicable):
+   - How to defend against this type of attack
+   - Key management recommendations
+   - Usage restrictions or migration recommendations
+
+**Format Example**:
+```markdown
+#### Security Conclusions
+
+**Current Best Attack**:
+For differential cryptanalysis of DES, the most effective attack remains the original work
+by Biham and Shamir, requiring approximately $2^{47}$ chosen plaintexts and similar time
+complexity. Subsequent improvements have mainly focused on reducing data complexity or
+attacking variants (such as DES-X).
+
+**Security Boundary Analysis**:
+- Full 16-round DES: Differential attack complexity $2^{47}$, lower than exhaustive search
+  $2^{56}$, theoretically insecure
+- Secure round threshold: Approximately 15+ rounds needed to resist differential attack
+- Security margin: DES design reserved approximately 9 rounds of security margin
+  (about 7 rounds out of 16 can be effectively attacked)
+
+**Practical Threat Assessment**:
+While $2^{47}$ chosen plaintexts are theoretically feasible, obtaining such a large amount
+of chosen plaintext in practical attack scenarios is extremely difficult. Therefore, the
+practical threat of differential cryptanalysis to DES is low. However, the theoretical
+significance of this result is substantial:
+- Proved that DES's key space ($2^{56}$) is its true security bottleneck
+- Promoted development of stronger cipher algorithms (such as AES)
+- Established differential analysis as a security standard that must be considered in
+  cipher design
+
+**Comparison with Other Attacks**:
+| Attack Method | Time Complexity | Data Complexity | Practical Feasibility |
+|--------------|-----------------|-----------------|----------------------|
+| Differential Cryptanalysis | $2^{47}$ | $2^{47}$ CP | Low |
+| Linear Cryptanalysis | $2^{43}$ | $2^{43}$ KP | Medium |
+| Exhaustive Search | $2^{56}$ | 1 | High (with dedicated hardware) |
+
+Conclusion: Linear cryptanalysis is more effective than differential analysis, but the main
+security threat to DES still comes from its short 56-bit key.
+
+**Protection Recommendations**:
+1. Single DES should not be used in new systems
+2. If compatibility is required, use 3DES (effective key length 112 bits)
+3. Strong recommendation to migrate to AES-128 or stronger modern cipher algorithms
+```
+
+---
+
+## Complete Attack Section Template
+
+The following is a complete attack type section template for reference when generating reports:
+
+```markdown
+## X. [Attack Name] in Detail
+
+### Research Overview
+
+[Paragraph 1: Attack Origin]
+[Attack method name] was first proposed by [authors] in [year] at [conference/journal].
+The core idea of this method is [brief principle description]. The introduction of this
+attack method [explain historical significance].
+
+[Paragraph 2: Attack Principle]
+The basic principle of this attack is [detailed explanation of how it works]. Attackers
+need [explain attack model and conditions]. Through [specific steps], attackers can
+[achievable effect].
+
+[Paragraph 3: Applicability to Target Cipher]
+For [target cipher], this attack method [explain applicability]. The [specific component]
+of [target cipher] makes it [vulnerable/resistant] to this type of attack because
+[explain reason].
+
+[Paragraph 4: Research Timeline]
+Research development history:
+- **[Year]**: [Milestone event] [citation number]
+- **[Year]**: [Milestone event] [citation number]
+- **[Year]**: [Milestone event] [citation number]
+- **[Year]**: [Milestone event] [citation number]
+
+### Representative Studies
+
+**1. [Authors] ([Year]) [citation number]** - [Brief description]
+
+- **Paper**: "[Complete paper title]"
+- **Published**: [Conference/journal full name], [Volume/LNCS number], pp. [page range]
+- **Contribution**: [3-5 sentences describing main contributions, technical methods, attack target]
+- **Complexity**:
+  - Rounds attacked: [X rounds]
+  - Time complexity: $2^{n}$ [operation type]
+  - Data complexity: $2^{m}$ [plaintext type]
+  - Memory complexity: $2^{k}$ (if applicable)
+- **Significance**: [Explain the importance and impact of this work]
+
+**2. [Authors] ([Year]) [citation number]** - [Brief description]
+[Same format as above...]
+
+**3. [Authors] ([Year]) [citation number]** - [Brief description]
+[Same format as above...]
+
+[Continue listing 4-6 important papers]
+
+### Security Conclusions
+
+**Current Best Attack**:
+[Summarize the most effective current attack, including complexity and rounds attacked]
+
+**Security Boundary Analysis**:
+- Full [N]-round [cipher name]: [Attack name] complexity $2^{X}$, [comparison with exhaustive search]
+- Secure round threshold: [Y] rounds
+- Security margin: [Assessment]
+
+**Practical Threat Assessment**:
+[Assess the practical feasibility and real-world threat level of the attack]
+
+**Comparison with Other Attacks**:
+| Attack Method | Time Complexity | Data Complexity | Practical Feasibility |
+|--------------|-----------------|-----------------|----------------------|
+| [Attack 1] | $2^{X}$ | $2^{Y}$ | [High/Medium/Low] |
+| [Attack 2] | $2^{X}$ | $2^{Y}$ | [High/Medium/Low] |
+
+**Protection Recommendations**:
+1. [Recommendation 1]
+2. [Recommendation 2]
+3. [Recommendation 3]
+```
 
 ### 8. 综合安全性评估 (Comprehensive Security Assessment)
 - Security boundary summary
@@ -148,29 +452,79 @@ The generated report follows this format:
 
 **The skill automatically generates BOTH Markdown and DOCX files:**
 
-1. **Markdown file**: `reports/{cipher}_security_analysis_{timestamp}.md`
-2. **DOCX file**: `reports/{cipher}_security_analysis_{timestamp}.docx` (auto-generated)
+**File naming format**: `{cipher}_security_analysis_{YYYYMMDD}_{HHMMSS}.md/docx`
 
-### DOCX Conversion Settings
+Examples:
+- `AES_security_analysis_20260206_143022.md`
+- `DES_security_analysis_20260206_160530.docx`
 
-The automatic DOCX conversion uses these enhanced pandoc options:
+The timestamp MUST include both date AND time (hours, minutes, seconds) to avoid filename conflicts.
+
+1. **Markdown file**: `reports/{cipher}_security_analysis_{YYYYMMDD}_{HHMMSS}.md`
+2. **DOCX file**: `reports/{cipher}_security_analysis_{YYYYMMDD}_{HHMMSS}.docx` (auto-generated)
+
+### DOCX Conversion - MANDATORY
+
+**IMPORTANT: You MUST use the provided Python script to convert MD to DOCX. Do NOT run pandoc directly!**
+
 ```bash
-pandoc input.md -o output.docx \
-  --toc \                      # 自动生成目录
-  --toc-depth=2 \              # 目录深度到二级标题
-  --number-sections \          # 自动编号章节
-  --highlight-style=tango \    # 代码高亮
-  -V fontsize=12pt \           # 12pt 字体
-  -V geometry:margin=1in \     # 1英寸页边距
-  -V linestretch=1.25          # 1.25倍行距
+# REQUIRED: Use this command to convert MD to DOCX
+python .opencode/skills/block-cipher-security-analysis/scripts/convert_to_docx.py reports/{cipher}_security_analysis_{YYYYMMDD}_{HHMMSS}.md
+```
+
+The script automatically:
+- Locates the correct reference template (with 黑体 headings, 宋体 body text)
+- Adds table of contents
+- Numbers sections
+- Applies proper formatting
+
+**DO NOT** run pandoc directly - always use the `convert_to_docx.py` script to ensure correct template usage.
+
+### Creating a Custom Reference Template
+
+To create a professional reference template:
+
+1. **Generate default template**:
+   ```bash
+   pandoc -o templates/reference.docx --print-default-data-file reference.docx
+   ```
+
+2. **Open in Microsoft Word** and customize styles:
+   - **Title**: 22pt, Bold, Dark Blue (#003366), Center aligned
+   - **Heading 1**: 16pt, Bold, Dark Blue, Bottom border
+   - **Heading 2**: 14pt, Bold, Medium Blue (#005293)
+   - **Heading 3**: 12pt, Bold, Light Blue (#336699)
+   - **Heading 4**: 11pt, Bold, Dark Gray
+   - **Normal**: 11pt, SimSun/Times New Roman, 1.5 line spacing
+   - **Table**: Grid style with header row bold and centered
+
+3. **Set Chinese fonts** (for CJK support):
+   - Body text: SimSun (宋体) or Microsoft YaHei (微软雅黑)
+   - Headings: Microsoft YaHei (微软雅黑)
+   - Code: Consolas or Source Code Pro
+
+4. **Save the template** to `templates/reference.docx`
+
+5. **Use with pandoc**:
+   ```bash
+   pandoc report.md -o report.docx --reference-doc=templates/reference.docx --toc --number-sections
+   ```
+
+### Template Location
+
+Place the reference template at:
+```
+.opencode/skills/block-cipher-security-analysis/templates/reference.docx
 ```
 
 **DOCX Output Features**:
+- ✅ Professional styled headings (blue color scheme)
 - ✅ Automatic table of contents
 - ✅ Numbered sections (1, 1.1, 1.2, 2, 2.1, etc.)
-- ✅ Professional formatting for tables
+- ✅ CJK (Chinese) font support
+- ✅ Professional table formatting with borders
 - ✅ Syntax highlighting for code blocks
-- ✅ Comfortable reading layout
+- ✅ Comfortable reading layout (1.5 line spacing)
 - ✅ Both MD and DOCX files automatically generated in `reports/` directory
 
 **Prerequisites**: Pandoc must be installed. Install with: `winget install JohnMacFarlane.Pandoc`
