@@ -243,8 +243,8 @@ async def update_state(state: ReportState, config: RunnableConfig):
         create_web = requests.post(f"{API_URL}/file/saveReport", json = j)
         print("创建接口发送消息：", j)
         print("创建接口返回结果：", create_web.json())
-        
-        url = f"http://172.18.23.188/measurement/detail/1/{user_id}/{thread_id}"
+        USER_JUMP = os.getenv("USER_JUMP_URL")
+        url = f"{USER_JUMP}/measurement/detail/1/{user_id}/{thread_id}"
         msg = f"🔗 请[点击此处]({url})查看您的系统信息\n✅ 您可以在线检查并进行更新，如您无需修改，将立即为您生成报告。"
         # 发送关键信息表数据
         m_j = { 
