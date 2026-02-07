@@ -53,8 +53,9 @@ def update_or_generate(content):
     res1 = model.invoke([SystemMessage(content = """
     你是一个意图分析路由工具，请你分析用户消息，判断用户此次对话是否是希望生成报告。
     如果用户希望直接生成报告，则返回'generate'；
-    如果用户希望解析信息，则返回'update'；
-    注意：只有用户的语义里面只有生成报告的意图时你才可以返回'generate'，如果用户希望解析信息并生成报告，你应该返回'update'
+    如果用户希望解析/提取信息，则返回'update'；
+    注意：只有用户的语义里面只有生成报告的意图时你才可以返回'generate'，如果用户希望解析/提取信息并生成报告，你应该返回'update'；
+    如果用户意图显然不是关于信息提取/解析与报告生成，请你返回other
             """), HumanMessage(content = content)], config={"callbacks": []}).content
     
     if res1 == "generate" or res1 == "update":
@@ -242,8 +243,8 @@ async def update_state(state: ReportState, config: RunnableConfig):
         create_web = requests.post(f"{API_URL}/file/saveReport", json = j)
         print("创建接口发送消息：", j)
         print("创建接口返回结果：", create_web.json())
-        
-        url = f"http://172.18.23.188/measurement/detail/1/{user_id}/{thread_id}"
+        USER_JUMP = os.getenv("USER_JUMP_URL")
+        url = f"{USER_JUMP}/measurement/detail/1/{user_id}/{thread_id}"
         msg = f"🔗 请[点击此处]({url})查看您的系统信息\n✅ 您可以在线检查并进行更新，如您无需修改，将立即为您生成报告。"
         # 发送关键信息表数据
         m_j = { 
