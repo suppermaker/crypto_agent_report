@@ -13,7 +13,7 @@ from crypto_agent_domain.dp.workflows.common_chat.graph import build_common_chat
 
 
 class DPAgent(DomainAgent):
-    name = "Differential Privacy Agent"
+    name = "差分隐私智能体"
     description = "专注于差分隐私（DP）领域的专家代理，具备规划、代码编写及利用CEGIS验证DP算法的能力。"
 
     def build_graph(self, checkpointer: BaseCheckpointSaver = None, backend = None):

@@ -16,7 +16,7 @@ from crypto_agent_domain.he.workflows.knowledge_qa.graph import knowledge_qa_gra
 
 
 class HEAgent(DomainAgent):
-    name = "HE Agent"
+    name = "同态加密智能体"
     description = "专注于同态加密（HE）领域的专家代理，具备规划、代码编写的能力。"
 
     def build_graph(self, checkpointer: BaseCheckpointSaver = None, backend=None):

@@ -30,7 +30,7 @@ DESCRIPTION = (
 
 
 class TCAgent(DomainAgent):
-    name = "TC Agent"
+    name = "机密计算智能体"
     description = DESCRIPTION
     capabilities = {"research": True, "coding": True}
 
