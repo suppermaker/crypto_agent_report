@@ -18,7 +18,8 @@ class AgentState(BaseModel):
 # Create the node using the factory
 opencode_node = create_opencode_node(
     snapshot_name=os.getenv("PQC_PQC_MIGRATION_SANDBOX_SNAPSHOT"),
-    content_receiver=send_custom_content
+    content_receiver=send_custom_content,
+    directory="/app/openhitls"
 )
 
 def human_in_the_loop_node(state) -> StateUpdate:

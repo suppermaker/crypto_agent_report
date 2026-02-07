@@ -4,6 +4,7 @@ import difflib
 import json
 import logging
 import os
+import uuid
 from contextlib import asynccontextmanager
 from typing import Any, AsyncGenerator, Awaitable, Callable, Optional
 
@@ -245,16 +246,14 @@ def format_tool_output(tool_name: str, output: str, tool_input: Any = None, user
 
 # --- Event Handlers ---
 
-async def handle_text_part(part: Any, state: dict, user_message: str = ""):
+async def handle_text_part(props: Any, state: dict, user_message: str = ""):
     content_receiver = content_receiver_var.get()
-    text = getattr(part, "text", "")
-    last_len = state["last_text_len"]
-    if len(text) > last_len:
-        chunk = text[last_len:]
-        await content_receiver(chunk)
-        state["last_text_len"] = len(text)
+    delta = getattr(props, "delta", "")
+    if delta:
+        await content_receiver(delta)
 
-async def handle_tool_part(part: Any, state: dict, user_message: str = ""):
+async def handle_tool_part(props: Any, state: dict, user_message: str = ""):
+    part = getattr(props, "part", None)
     content_receiver = content_receiver_var.get()
     tool_state = getattr(part, "state", None)
     status = getattr(tool_state, "status", None)
@@ -283,7 +282,8 @@ async def handle_tool_part(part: Any, state: dict, user_message: str = ""):
 
     state["status"] = status
 
-async def handle_patch_part(part: Any, state: dict, user_message: str = ""):
+async def handle_patch_part(props: Any, state: dict, user_message: str = ""):
+    part = getattr(props, "part", None)
     content_receiver = content_receiver_var.get()
     files = getattr(part, "files", [])
     if files and state.get("files") != files:
@@ -308,11 +308,11 @@ async def handle_message_part_updated(props: Any, part_states: dict, user_messag
 
     part_type = getattr(part, "type", None)
     if part_id not in part_states:
-        part_states[part_id] = {"type": part_type, "last_text_len": 0, "status": None}
+        part_states[part_id] = {"type": part_type, "status": None}
 
     handler = PART_HANDLERS.get(part_type)
     if handler:
-        await handler(part, part_states[part_id], user_message=user_message)
+        await handler(props, part_states[part_id], user_message=user_message)
 
 async def handle_file_edited(props: Any, part_states: dict, user_message: str = ""):
     content_receiver = content_receiver_var.get()
@@ -376,7 +376,7 @@ async def get_opencode_client(
 
 # --- Node Factory ---
 
-def create_opencode_node(snapshot_name: str, content_receiver: Callable[[str], Awaitable[None]]):
+def create_opencode_node(snapshot_name: str, content_receiver: Callable[[str], Awaitable[None]], directory: str = "/app"):
     async def opencode_node(state: Any): # Accepts any state that has session_id and messages
         # Set the context variable
         token = content_receiver_var.set(content_receiver)
@@ -395,8 +395,8 @@ def create_opencode_node(snapshot_name: str, content_receiver: Callable[[str], A
                  session_id = state.session_id
                  messages = state.messages
     
-            opencode_model = "kimi-k2.5"
-            opencode_api_base = os.getenv("QWEN_BASE_URL")
+            opencode_model = os.getenv("PQC_OPENCODE_MODEL", "qwen3-coder-plus")
+            logger.info(f"using opencode model {opencode_model}")
             opencode_api_key = os.getenv("QWEN_API_KEY")
     
             async with get_opencode_client(config, snapshot_name=snapshot_name) as opencode_client:
@@ -409,6 +409,12 @@ def create_opencode_node(snapshot_name: str, content_receiver: Callable[[str], A
                         session_id = None
     
                 if not session_id:
+                    auth_res = await opencode_client.put(
+                        "/auth/alibaba-cn",
+                        cast_to=object,
+                        body={"type": "api", "key": opencode_api_key},
+                    )
+                    logger.info(f"Auth result: {auth_res}")
                     session = await opencode_client.session.create(extra_body={})
                     session_id = session.id
     
@@ -438,17 +444,30 @@ def create_opencode_node(snapshot_name: str, content_receiver: Callable[[str], A
     
                 try:
                     content_str = extract_content(messages[-1].content)
-                    await opencode_client.session.chat(
-                        id=session_id,
-                        model_id=opencode_model,
-                        provider_id="openai",
-                        parts=[{"type": "text", "text": content_str}],
-                        extra_body={
-                            "provider_config": {
-                                "openai": {
-                                    "base_url": opencode_api_base,
-                                    "api_key": opencode_api_key,
+                    message_id = f"msg_{uuid.uuid4().hex}"
+                    part_id = f"prt_{uuid.uuid4().hex}"
+
+                    await opencode_client.post(
+                        f"/session/{session_id}/message",
+                        cast_to=object,
+                        body={
+                            "agent": "build",
+                            "model": {
+                                "modelID": opencode_model,
+                                "providerID": "alibaba-cn",
+                            },
+                            "messageID": message_id,
+                            "parts": [
+                                {
+                                    "id": part_id,
+                                    "type": "text",
+                                    "text": content_str,
                                 }
+                            ],
+                        },
+                        options={
+                            "headers": {
+                                "x-opencode-directory": directory,
                             }
                         },
                     )
