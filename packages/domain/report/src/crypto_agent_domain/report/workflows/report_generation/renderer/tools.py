@@ -31,6 +31,16 @@ def process_images_in_context(doc, context: dict) -> dict:
     4. 将字典中 key 为 'img' 的 Base64 字符串转换为 InlineImage 对象。
     """
     for key, value in context.items():
+        if (key == "var_B_4_1images"):
+            for item in value:
+                if isinstance(item, dict):
+                    for img_key in ["img1", "img2", "img3"]:
+                        if img_key not in item:
+                            item[img_key] = ""
+                        else:
+                            # 如果是字典类型，尝试获取其中的"img"字段
+                            if isinstance(item[img_key], dict) and "img" in item[img_key]:
+                                item[img_key] = item[img_key]["img"]
         # 1. 判断 Key 是否以 "_images" 结尾，且值是列表 (符合你的 xxx_images 结构)
         if (key == 'images' or key.endswith('_images')) and isinstance(value, list):
             for item in value:
