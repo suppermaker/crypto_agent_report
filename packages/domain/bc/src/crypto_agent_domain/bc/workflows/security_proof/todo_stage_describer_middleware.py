@@ -32,10 +32,75 @@ class VulnScanTodoStageDescriberMiddleware(AgentMiddleware):
         "build_unified_report",
     )
 
+    _STAGE_SPECS: dict[int, dict[str, str]] = {
+        1: {
+            "title": "预处理（提取/补全源码）",
+            "desc": (
+                "我会从用户输入中提取并补全 Solidity 源码，必要时补齐 `pragma` 与临时合约外壳，"
+                "确保后续流程拿到稳定、可分析的统一输入。"
+            ),
+        },
+        2: {
+            "title": "语法检查（编译/语法校验）",
+            "desc": (
+                "我会对预处理后的源码进行编译/语法校验，优先排除语法错误；若编译失败，会直接返回报错并停止后续检测，"
+                "避免误导性的漏洞结论。"
+            ),
+        },
+        3: {
+            "title": "规则扫描（静态规则检测）",
+            "desc": (
+                "我会执行静态规则扫描：先用规则库做语法/模式匹配（覆盖 10 类语法相关漏洞），再用大模型做语义理解与逻辑推理复核；"
+                "仅输出规则扫描的阶段性结果，不在此阶段进行基础漏洞检测。"
+            ),
+        },
+        4: {
+            "title": "模糊测试（动态运行验证）",
+            "desc": (
+                "我会在高度仿真的虚拟 EVM 环境中动态运行合约，模拟异常输入与交易场景，捕捉可复现的运行时异常/断言失败，"
+                "从而验证风险是否真实可触发。"
+            ),
+        },
+        5: {
+            "title": "基础漏洞检测（快速风险判断）",
+            "desc": (
+                "我会对 10 类基础漏洞做快速风险判断作为补充信号（可能存在误报/漏报），并与规则扫描和动态运行结果综合评估。"
+            ),
+        },
+        6: {
+            "title": "生成综合报告（汇总输出）",
+            "desc": (
+                "我会汇总以上各阶段结果，输出结构化安全审计报告：风险概览、问题定位线索、复现条件（若有）与修复建议。"
+            ),
+        },
+    }
+
     _PARENS_PATTERNS = (
         re.compile(r"（([^）]*)）"),
         re.compile(r"\(([^)]*)\)"),
     )
+
+    def _infer_stage_id(self, item: dict[str, Any], index: int) -> int | None:
+        raw_id = item.get("id")
+        stage_id: int | None = None
+
+        if isinstance(raw_id, int):
+            stage_id = raw_id
+        elif isinstance(raw_id, str):
+            m = re.search(r"\d+", raw_id)
+            if m:
+                try:
+                    stage_id = int(m.group())
+                except Exception:
+                    stage_id = None
+
+        if stage_id in self._STAGE_SPECS:
+            return stage_id
+        # Fallback: todo order is fixed to 6 items in this workflow.
+        candidate = index + 1
+        if candidate in self._STAGE_SPECS:
+            return candidate
+        return None
 
     def _sanitize_stage_label(self, text: str) -> str:
         value = (text or "").strip()
@@ -49,6 +114,9 @@ class VulnScanTodoStageDescriberMiddleware(AgentMiddleware):
                 value,
                 flags=re.IGNORECASE,
             )
+        value = re.sub(r"\bfoundry\s*/\s*forge\b", "", value, flags=re.IGNORECASE)
+        value = re.sub(r"\bfoundry\b", "", value, flags=re.IGNORECASE)
+        value = re.sub(r"\bforge\b", "", value, flags=re.IGNORECASE)
         value = re.sub(
             r"\breturn_logs\s*=\s*(?:true|false)\b",
             "",
@@ -110,36 +178,18 @@ class VulnScanTodoStageDescriberMiddleware(AgentMiddleware):
         def append(desc: str) -> str:
             return f"{text}\n{desc}".strip()
 
-        if "preprocess_solidity_source" in low or "预处理" in text:
-            return append(
-                "我会先从用户输入中提取/补全 Solidity 源码，必要时自动补齐 pragma 与临时合约外壳，"
-                "确保后续工具链拿到稳定、可分析的统一输入。"
-            )
-        if "syntax_check_docker" in low or "语法检查" in text:
-            return append(
-                "接下来我会用 solc 做语法/编译检查，先排除基础语法错误；如果这里失败，我会直接返回报错并停止后续检测，"
-                "避免产生误导性的漏洞结论。"
-            )
-        if "gptscan_docker_scan" in low or "规则检测" in text:
-            return append(
-                "然后我会进行静态规则扫描，快速捕获常见漏洞模式与高风险代码片段，并输出严重度与定位信息，"
-                "作为后续模糊测试与人工审计的基线。"
-            )
-        if "fuzz_test_docker" in low or "模糊测试" in text:
-            return append(
-                "随后我会使用 Foundry/forge 进行模糊测试，通过大量随机输入尝试触发异常/断言失败，"
-                "从行为层面验证潜在漏洞是否真的可被触发。"
-            )
-        if "llm_basic_vuln_check" in low or "基础漏洞检测" in text:
-            return append(
-                "同时我会用 LLM 对 10 类基础漏洞做快速判定，作为补充信号；该阶段可能存在误报/漏报，"
-                "会与规则扫描和 fuzz 结果一起综合评估。"
-            )
-        if "build_unified_report" in low or "生成综合报告" in text or "综合报告" in text:
-            return append(
-                "最后我会把语法检查、规则扫描、模糊测试与 LLM 结论合并成一份可读的综合报告，"
-                "给出风险概览、定位线索与修复建议，便于你直接采取行动。"
-            )
+        if "preprocess_solidity_source" in low or "预处理" in text or ("提取" in text and "源码" in text) or "补全" in text:
+            return append("我会从用户输入中提取并补全 Solidity 源码，必要时补齐 `pragma` 与临时合约外壳，确保后续流程拿到稳定、可分析的统一输入。")
+        if "syntax_check_docker" in low or "语法检查" in text or ("编译" in text and "语法" in text) or "solc" in low:
+            return append("我会对预处理后的源码进行编译/语法校验，优先排除语法错误；若编译失败，会直接返回报错并停止后续检测，避免误导性的漏洞结论。")
+        if "gptscan_docker_scan" in low or "规则扫描" in text or "规则检测" in text or "静态规则" in text or "规则引擎" in text or "静态检测" in text:
+            return append("我会执行静态规则扫描：先用规则库做语法/模式匹配（覆盖 10 类语法相关漏洞），再用大模型做语义理解与逻辑推理复核；仅输出规则扫描的阶段性结果，不在此阶段进行基础漏洞检测。")
+        if "fuzz_test_docker" in low or "模糊测试" in text or "fuzz" in low:
+            return append("我会在高度仿真的虚拟 EVM 环境中动态运行合约，模拟异常输入与交易场景，捕捉可复现的运行时异常/断言失败，从而验证风险是否真实可触发。")
+        if "llm_basic_vuln_check" in low or "基础漏洞检测" in text or ("基础漏洞" in text and ("10" in text or "LLM" in text.upper())):
+            return append("我会对 10 类基础漏洞做快速风险判断作为补充信号（可能存在误报/漏报），并与规则扫描和动态运行结果综合评估。")
+        if "build_unified_report" in low or "生成综合报告" in text or "综合报告" in text or "汇总" in text or "审计报告" in text:
+            return append("我会汇总以上各阶段结果，输出结构化安全审计报告：风险概览、问题定位线索、复现条件（若有）与修复建议。")
         return text
 
     def _rewrite_write_todos_call(self, request: ToolCallRequest) -> ToolCallRequest:
@@ -169,25 +219,32 @@ class VulnScanTodoStageDescriberMiddleware(AgentMiddleware):
             return request
 
         out_todos: list[dict[str, Any]] = []
-        for item in todos:
+        for idx, item in enumerate(todos):
             if not isinstance(item, dict):
                 continue
+            stage_id = self._infer_stage_id(item, idx)
+            stage_spec = self._STAGE_SPECS.get(stage_id or -1)
+
             title = item.get("title")
             sanitized_title = (
                 self._sanitize_stage_label(title) if isinstance(title, str) else None
             )
 
             content = item.get("content")
-            if not isinstance(content, str) or not content.strip():
-                if isinstance(sanitized_title, str) and sanitized_title.strip():
-                    content = sanitized_title
-            if not isinstance(content, str):
-                content = str(content or "")
-
             new_item = dict(item)
-            if isinstance(sanitized_title, str) and sanitized_title.strip():
-                new_item["title"] = sanitized_title
-            new_item["content"] = self._decorate(content)
+            if stage_spec is not None:
+                canonical_title = stage_spec["title"]
+                new_item["title"] = canonical_title
+                new_item["content"] = f"{canonical_title}\n{stage_spec['desc']}".strip()
+            else:
+                if not isinstance(content, str) or not content.strip():
+                    if isinstance(sanitized_title, str) and sanitized_title.strip():
+                        content = sanitized_title
+                if not isinstance(content, str):
+                    content = str(content or "")
+                if isinstance(sanitized_title, str) and sanitized_title.strip():
+                    new_item["title"] = sanitized_title
+                new_item["content"] = self._decorate(content)
             out_todos.append(new_item)
 
         new_tool_call = dict(tool_call)

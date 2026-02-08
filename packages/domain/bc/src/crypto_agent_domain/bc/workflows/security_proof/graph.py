@@ -20,13 +20,13 @@ TODO_SYSTEM_PROMPT = """
 - todo 总数保持在 6 条，顺序固定，不允许新增/删减阶段
 
 每条必须可执行、可验收，禁止“研究一下/看看/优化一下”等模糊描述。
-重要：禁止在 todo 的 title/content 中暴露任何内部工具名或参数（例如 preprocess_solidity_source、syntax_check_docker、return_logs=false 等）。
+重要：禁止在 todo 的 title/content 中暴露任何内部工具名、参数或具体工具框架名称（例如 preprocess_solidity_source、syntax_check_docker、return_logs=false 等）。
 
 固定顺序（必须按此顺序出现）：
 1) 预处理（提取/补全源码）
 2) 语法检查（编译/语法校验）
-3) 规则检测（静态规则扫描）
-4) 模糊测试（Foundry/forge 行为验证）
+3) 规则扫描（静态规则检测）
+4) 模糊测试（动态运行验证）
 5) 基础漏洞检测（快速风险判断）
 6) 生成综合报告（汇总输出）
 
@@ -46,7 +46,7 @@ VULN_SYSTEM_PROMPT = """
 2) 调用 syntax_check_docker 对 prepared_source 做语法检查
    - 若 ok=false，直接输出语法错误并停止（不要继续调用后续工具）
 3) 调用 gptscan_docker_scan 对 prepared_source 做规则扫描（return_logs=false）
-4) 调用 fuzz_test_docker 对 prepared_source 做 Foundry 模糊测试
+4) 调用 fuzz_test_docker 对 prepared_source 做动态模糊测试（在虚拟 EVM 环境运行合约以捕捉运行时异常）
 5) 调用 llm_basic_vuln_check 对 prepared_source 做 10 类基础漏洞判断
 6) 调用 build_unified_report 生成最终 Markdown 报告，并将该报告作为最终输出
 
