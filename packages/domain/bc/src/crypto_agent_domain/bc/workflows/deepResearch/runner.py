@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from langgraph.graph import END
+from typing import Callable
 
 from crypto_agent_domain.bc.workflows.deepResearch.agents.adversary import run_adversary
 from crypto_agent_domain.bc.workflows.deepResearch.agents.finalizer import (
@@ -98,9 +99,27 @@ def _finalizer_node(state: ResearchState) -> ResearchState:
     return state
 
 
-def run_research_state(task: str, max_iterations: int = 2) -> ResearchState:
+def run_research_state(
+    task: str,
+    max_iterations: int = 2,
+    *,
+    before_finalizer: Callable[[], None] | None = None,
+) -> ResearchState:
     state = ResearchState(task=task)
     state.max_iterations = max_iterations
+
+    ended_thinking = False
+
+    def _maybe_before_finalizer() -> None:
+        nonlocal ended_thinking
+        if ended_thinking:
+            return
+        ended_thinking = True
+        try:
+            if before_finalizer:
+                before_finalizer()
+        except Exception:
+            pass
 
     while True:
         state = orchestrator(state)
@@ -129,6 +148,7 @@ def run_research_state(task: str, max_iterations: int = 2) -> ResearchState:
             continue
 
         # finalizer (default/fallback)
+        _maybe_before_finalizer()
         state = _finalizer_node(state)
         break
 

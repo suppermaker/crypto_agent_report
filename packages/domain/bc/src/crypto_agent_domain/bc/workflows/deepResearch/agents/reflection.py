@@ -19,11 +19,13 @@ from typing import Optional, List
 
 from crypto_agent_domain.bc.workflows.deepResearch.prompts import REFLECTION_PROMPT
 from crypto_agent_domain.bc.workflows.deepResearch.state import ResearchState
-from langchain_core.messages import HumanMessage
+from crypto_agent_domain.bc.workflows.deepResearch.llm_utils import safe_chat_text
 from crypto_agent_infra.llm.completion.qwen import qwen3_max
 from dotenv import load_dotenv
 
 load_dotenv(override=True)
+
+from crypto_agent_domain.bc.workflows.deepResearch.live_output import emit_line
 
 
 
@@ -39,62 +41,27 @@ def _build_safe_prompt(prompt: str) -> str:
     )
 
 
+def _stream_print(text: str = "", end: str = "\n") -> None:
+    try:
+        sys.stdout.write(f"{text}{end}")
+        sys.stdout.flush()
+    except Exception:
+        pass
+    try:
+        emit_line(text if end == "\n" else f"{text}{end}")
+    except Exception:
+        pass
+
+
 def _safe_chat(prompt: str, stream_output: bool = True) -> str:
-    def _is_transient_network_error(exc: Exception) -> bool:
-        name = exc.__class__.__name__
-        msg = str(exc).lower()
-        if name in {"APIConnectionError", "RemoteProtocolError", "ReadError", "ConnectError"}:
-            return True
-        if "incomplete chunked read" in msg:
-            return True
-        if "peer closed connection" in msg:
-            return True
-        if "connection reset" in msg:
-            return True
-        return False
-
-    def _non_streaming_client():
-        try:
-            if hasattr(client, "bind"):
-                return client.bind(streaming=False)
-        except Exception:
-            pass
-        return client
-
-    def _request(text: str) -> str:
-        msg = HumanMessage(content=text)
-        if stream_output:
-            chunks: List[str] = []
-            for chunk in client._stream([msg]):
-                try:
-                    part = getattr(chunk.message, "content", "")
-                except Exception:
-                    part = ""
-                if part:
-                    sys.stdout.write(part)
-                    sys.stdout.flush()
-                    chunks.append(part)
-            sys.stdout.write("\n")
-            sys.stdout.flush()
-            return "".join(chunks)
-        resp = _non_streaming_client().invoke([msg])
-        return getattr(resp, "content", str(resp))
-
-    safe_prompt_used = False
-    for attempt in range(3):
-        try:
-            return _request(prompt)
-        except Exception as exc:
-            message = str(exc)
-            if "1301" in message and not safe_prompt_used:
-                prompt = _build_safe_prompt(prompt)
-                safe_prompt_used = True
-                continue
-            if _is_transient_network_error(exc) and attempt < 2:
-                stream_output = False
-                time.sleep(0.4 * (2**attempt))
-                continue
-            raise
+    return safe_chat_text(
+        client=client,
+        prompt=prompt,
+        stream_to_frontend=stream_output,
+        stream_to_stdout=stream_output,
+        build_safe_prompt=_build_safe_prompt,
+        max_retries=3,
+    )
 
 
 def _parse_reflection_json(text: str) -> Optional[dict]:
@@ -136,7 +103,7 @@ def _parse_reflection_json(text: str) -> Optional[dict]:
         if mf:
             focus = mf.group(1).upper()
         else:
-            if re.search(r"假设", cleaned):
+            if re.search(r"假设|初步结论", cleaned):
                 focus = "HYPOTHESIS"
             elif re.search(r"证据|证据收集|扩展证据", cleaned):
                 focus = "EVIDENCE"
@@ -207,7 +174,7 @@ def run_reflection(state: ResearchState) -> ResearchState:
     # 注：最大迭代次数的强制终止由 orchestrator 统一负责，
     # reflection 仅产出 CONTINUE/STOP 建议与聚焦方向，避免重复/冲突的终止逻辑。
 
-    # 规则：如果本轮 verifier 给出 FAIL，则认为当前假设存在关键漏洞，直接进入假设重构/再生成。
+    # 规则：如果本轮 verifier 给出 FAIL，则认为当前待验证初步结论存在关键漏洞，直接进入重构/再生成。
     # 说明：verifier 会将本次 verdict 写入 state.verification_verdict，并同步更新 hypothesis_status。
     try:
         if str(getattr(state, "verification_verdict", "")).upper() == "FAIL":
@@ -215,17 +182,17 @@ def run_reflection(state: ResearchState) -> ResearchState:
             state.decision = "CONTINUE"
             state.reflection_focus = "HYPOTHESIS"
             if hid:
-                state.reflection_reason = f"本轮验证结果为 FAIL（hypothesis_id={hid}），判定该假设存在漏洞，需要重新生成新假设"
+                state.reflection_reason = f"本轮验证结果为 FAIL（id={hid}），判定该初步结论存在漏洞，需要重新生成新的初步结论"
             else:
-                state.reflection_reason = "本轮验证结果为 FAIL，判定当前假设存在漏洞，需要重新生成新假设"
+                state.reflection_reason = "本轮验证结果为 FAIL，判定当前初步结论存在漏洞，需要重新生成新的初步结论"
             state.is_converged = False
             state.phase = "reflection"
             state.notes.append("[reflection] forced CONTINUE (verdict=FAIL)")
             try:
-                sys.stdout.write("\n[Reflection] 强制决策：CONTINUE（本轮为 FAIL，触发新假设生成）\n")
-                sys.stdout.write(f"聚焦：{state.reflection_focus}\n")
-                sys.stdout.write(f"原因：{state.reflection_reason}\n\n")
-                sys.stdout.flush()
+                _stream_print("\n[Reflection] 强制决策：CONTINUE（本轮为 FAIL，触发新的初步结论生成）")
+                _stream_print(f"聚焦：{state.reflection_focus}")
+                _stream_print(f"原因：{state.reflection_reason}")
+                _stream_print("")
             except Exception:
                 pass
             return state
@@ -246,10 +213,10 @@ def run_reflection(state: ResearchState) -> ResearchState:
                 state.phase = "reflection"
                 state.notes.append("[reflection] forced CONTINUE (three PASSes)")
                 try:
-                    sys.stdout.write("\n[Reflection] 强制决策：CONTINUE（最近三次均为 PASS）\n")
-                    sys.stdout.write(f"聚焦：{state.reflection_focus}\n")
-                    sys.stdout.write(f"原因：{state.reflection_reason}\n\n")
-                    sys.stdout.flush()
+                    _stream_print("\n[Reflection] 强制决策：CONTINUE（最近三次均为 PASS）")
+                    _stream_print(f"聚焦：{state.reflection_focus}")
+                    _stream_print(f"原因：{state.reflection_reason}")
+                    _stream_print("")
                 except Exception:
                     pass
                 return state
@@ -264,10 +231,14 @@ def run_reflection(state: ResearchState) -> ResearchState:
         + json.dumps(context_summary, ensure_ascii=False)
         + "\n\n研究资源约束：\n"
         + json.dumps(resource_constraints, ensure_ascii=False)
+        + "\n\n【输出格式（强制）】\n"
+        + "[Reflection]\n"
+        + "决策：STOP|CONTINUE\n"
+        + "聚焦：HYPOTHESIS|EVIDENCE（可选）\n"
+        + "原因：...\n"
     )
 
-    # Use non-streaming call to avoid printing raw streaming chunks
-    raw_output = _safe_chat(prompt, stream_output=False).strip()
+    raw_output = _safe_chat(prompt, stream_output=True).strip()
     parsed = _parse_reflection_json(raw_output) or {}
 
     decision = str(parsed.get("decision", "CONTINUE")).upper()
@@ -292,17 +263,5 @@ def run_reflection(state: ResearchState) -> ResearchState:
     state.is_converged = decision == "STOP"
     state.phase = "reflection"
     state.notes.append(f"[reflection] decision={decision}")
-    # 运行时打印 reflection 结果以便在 _APPLY_SUMMARIES 被禁用时仍能看到输出
-    try:
-        sys.stdout.write("\n[Reflection]\n")
-        sys.stdout.write(f"决策：{state.decision}\n")
-        if state.reflection_focus:
-            sys.stdout.write(f"聚焦：{state.reflection_focus}\n")
-        if state.reflection_reason:
-            sys.stdout.write(f"原因：{state.reflection_reason}\n")
-        sys.stdout.write("\n")
-        sys.stdout.flush()
-    except Exception:
-        pass
 
     return state

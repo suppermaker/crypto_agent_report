@@ -13,25 +13,34 @@ Verifier Agent (Stateful)
 - 控制流程
 """
 
+from __future__ import annotations
+
 import re
 import json
 import sys
 import time
 from datetime import datetime
-from typing import List, Any
+from typing import TYPE_CHECKING, Any, Dict, List
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
 
 from crypto_agent_domain.bc.workflows.deepResearch.prompts import VERIFICATION_PROMPT
-from crypto_agent_domain.bc.workflows.deepResearch.memory import EvidenceRecord, CritiqueRecord, VerificationRecord
 from crypto_agent_domain.bc.workflows.deepResearch.evidence_compact import compact_evidence_list
 from crypto_agent_domain.bc.workflows.deepResearch.state import ResearchState
-from langchain_core.messages import HumanMessage
+from crypto_agent_domain.bc.workflows.deepResearch.llm_utils import safe_chat_text
 from crypto_agent_infra.llm.completion.qwen import qwen3_max
 from dotenv import load_dotenv
 load_dotenv(override=True)
 
+from crypto_agent_domain.bc.workflows.deepResearch.live_output import emit_line
+
+if TYPE_CHECKING:
+	from crypto_agent_domain.bc.workflows.deepResearch.memory import CritiqueRecord, EvidenceRecord, VerificationRecord
+else:
+	EvidenceRecord = Dict[str, Any]  # type: ignore[assignment]
+	CritiqueRecord = Dict[str, Any]  # type: ignore[assignment]
+	VerificationRecord = Dict[str, Any]  # type: ignore[assignment]
 
 
 client = qwen3_max
@@ -116,66 +125,23 @@ def _stream_print(text: str = "", end: str = "\n") -> None:
 		sys.stdout.flush()
 	except Exception:
 		pass
+	try:
+		emit_line(text if end == "\n" else f"{text}{end}")
+	except Exception:
+		pass
 
 
 def _safe_chat(prompt: str, chat_client: Any | None = None, stream_output: bool = True) -> str:
 	active_client = chat_client or client
-
-	def _is_transient_network_error(exc: Exception) -> bool:
-		name = exc.__class__.__name__
-		msg = str(exc).lower()
-		if name in {"APIConnectionError", "RemoteProtocolError", "ReadError", "ConnectError"}:
-			return True
-		if "incomplete chunked read" in msg:
-			return True
-		if "peer closed connection" in msg:
-			return True
-		if "connection reset" in msg:
-			return True
-		return False
-
-	def _non_streaming_client():
-		try:
-			if hasattr(active_client, "bind"):
-				return active_client.bind(streaming=False)
-		except Exception:
-			pass
-		return active_client
-
-	def _request(text: str) -> str:
-		msg = HumanMessage(content=_sanitize_prompt(text))
-		if stream_output:
-			chunks: List[str] = []
-			for chunk in active_client._stream([msg]):
-				try:
-					part = getattr(chunk.message, "content", "")
-				except Exception:
-					part = ""
-				if part:
-					sys.stdout.write(part)
-				sys.stdout.flush()
-				chunks.append(part)
-			sys.stdout.write("\n")
-			sys.stdout.flush()
-			return "".join(chunks)
-		resp = _non_streaming_client().invoke([msg])
-		return getattr(resp, "content", str(resp))
-
-	safe_prompt_used = False
-	for attempt in range(3):
-		try:
-			return _request(prompt)
-		except Exception as exc:
-			message = str(exc)
-			if "1301" in message and not safe_prompt_used:
-				prompt = _build_safe_prompt(_sanitize_prompt(prompt))
-				safe_prompt_used = True
-				continue
-			if _is_transient_network_error(exc) and attempt < 2:
-				stream_output = False
-				time.sleep(0.4 * (2**attempt))
-				continue
-			raise
+	return safe_chat_text(
+		client=active_client,
+		prompt=prompt,
+		stream_to_frontend=stream_output,
+		stream_to_stdout=stream_output,
+		sanitize_prompt=_sanitize_prompt,
+		build_safe_prompt=lambda p: _build_safe_prompt(_sanitize_prompt(p)),
+		max_retries=3,
+	)
 
 
 def _extract_current_hypothesis(state: ResearchState) -> str:
@@ -445,7 +411,7 @@ def run_verification(state: ResearchState) -> ResearchState:
 	)
 
 	input_text = (
-		"研究假设：\n"
+		"待验证初步结论：\n"
 		+ hypothesis
 		+ "\n\n证据：\n"
 		+ "\n".join(evidence_text)
@@ -465,24 +431,30 @@ def run_verification(state: ResearchState) -> ResearchState:
 	# 若满足自动判定阈值则直接返回结果（减少大模型调用）
 	if total_score >= PASS_SCORE_THRESHOLD:
 		verdict = "PASS"
-		reasons = [f"自动判定：证据质量总分 {total_score} >= {PASS_SCORE_THRESHOLD}"]
+		# User-facing output should not expose internal numeric scoring details.
+		reasons = ["自动判定：当前证据质量已达到通过阈值，暂时支持该初步结论"]
 		raw_output = ""
 	elif total_score <= 0:
 		# 证据不足/低质量不等于证伪：统一返回 UNCERTAIN，避免误判为 FAIL。
 		verdict = "UNCERTAIN"
-		reasons = [f"证据不足：证据质量总分 {total_score}，无法支持或证伪该假设"]
+		reasons = ["证据不足：当前证据质量/数量不足，无法支持或证伪该初步结论"]
 		raw_output = ""
 	elif AUTO_UNCERTAIN_BETWEEN_THRESHOLDS:
 		verdict = "UNCERTAIN"
 		reasons = [
-			f"证据不足以自动支持：证据质量总分 {total_score} < {PASS_SCORE_THRESHOLD}，判为 UNCERTAIN 以减少大模型调用"
+			"证据不足以自动支持：当前证据质量未达到通过阈值，暂判为 UNCERTAIN（减少大模型调用）"
 		]
 		raw_output = ""
 	else:
 		raw_output = _safe_chat(
-			VERIFICATION_PROMPT + "\n\n" + input_text,
+			VERIFICATION_PROMPT
+			+ "\n\n"
+			+ input_text
+			+ "\n\n【输出格式（强制）】\n"
+			+ f"[Verifier] 初步结论 {hid} 的验证结果：PASS|FAIL|UNCERTAIN\n"
+			+ "  1. ...\n",
 			chat_client=client,
-			stream_output=False,
+			stream_output=True,
 		).strip()
 		verdict, reasons = _parse_verdict_json(raw_output)
 
@@ -509,13 +481,14 @@ def run_verification(state: ResearchState) -> ResearchState:
 	state.phase = "verification"
 	state.notes.append(f"[verifier] verdict={verdict} for hypothesis {hid}.")
 
-	# 输出本次验证摘要
-	try:
-		_stream_print(f"\n[Verifier] 假设 {hid} 的验证结果：{verdict}")
-		if reasons:
-			for idx, r in enumerate(reasons, start=1):
-				_stream_print(f"  {idx}. {r}")
-	except Exception:
-		pass
+	# Auto-verdict paths do not stream model output; print once in log format.
+	if not raw_output:
+		try:
+			_stream_print(f"\n[Verifier] 初步结论 {hid} 的验证结果：{verdict}")
+			if reasons:
+				for idx, r in enumerate(reasons, start=1):
+					_stream_print(f"  {idx}. {r}")
+		except Exception:
+			pass
 
 	return state

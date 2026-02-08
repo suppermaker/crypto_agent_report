@@ -7,6 +7,9 @@ from crypto_agent_infra.llm.completion.qwen import qwen3_max
 from crypto_agent_domain.bc.workflows.security_proof.gptscan_tool import GPTScanDockerTool
 from crypto_agent_domain.bc.workflows.security_proof.fuzz_tool import FuzzTestDockerTool
 from crypto_agent_domain.bc.workflows.security_proof.utils import LLMBasicVulnCheckTool, SyntaxCheckDockerTool, PreprocessSolidityTool, BuildUnifiedReportTool
+from crypto_agent_domain.bc.workflows.security_proof.todo_stage_describer_middleware import (
+    VulnScanTodoStageDescriberMiddleware,
+)
 
 TODO_SYSTEM_PROMPT = """
 你在执行“Solidity 智能合约漏洞检测”任务时，必须使用 write_todos 维护任务清单。
@@ -17,20 +20,21 @@ TODO_SYSTEM_PROMPT = """
 - todo 总数保持在 6 条，顺序固定，不允许新增/删减阶段
 
 每条必须可执行、可验收，禁止“研究一下/看看/优化一下”等模糊描述。
+重要：禁止在 todo 的 title/content 中暴露任何内部工具名或参数（例如 preprocess_solidity_source、syntax_check_docker、return_logs=false 等）。
 
 固定顺序（必须按此顺序出现）：
-1) 预处理（提取/补全源码，调用 preprocess_solidity_source）
-2) 语法检查（调用 syntax_check_docker）
-3) 规则检测（调用 gptscan_docker_scan，return_logs=false）
-4) 模糊测试（调用 fuzz_test_docker）
-5) 基础漏洞检测（调用 llm_basic_vuln_check）
-6) 生成综合报告（调用 build_unified_report）
+1) 预处理（提取/补全源码）
+2) 语法检查（编译/语法校验）
+3) 规则检测（静态规则扫描）
+4) 模糊测试（Foundry/forge 行为验证）
+5) 基础漏洞检测（快速风险判断）
+6) 生成综合报告（汇总输出）
 
 状态仅允许：pending, in_progress, completed。
 """.strip()
 
 WRITE_TODOS_TOOL_DESCRIPTION = """写入/更新待办清单。
-参数示例：{"operation":"write","todos":[{"id":1,"title":"预处理（调用 preprocess_solidity_source）","status":"in_progress"}]}"""
+参数示例：{"operation":"write","todos":[{"id":1,"title":"预处理（提取/补全源码）","status":"in_progress"}]}"""
 
 VULN_SYSTEM_PROMPT = """
 你是一位智能合约漏洞检测专家代理（VulnScan Agent）。
@@ -65,6 +69,7 @@ graph = create_agent(
         BuildUnifiedReportTool(),
     ],
     middleware=[
+        VulnScanTodoStageDescriberMiddleware(),
         TodoListMiddleware(
             system_prompt=TODO_SYSTEM_PROMPT,
             tool_description=WRITE_TODOS_TOOL_DESCRIPTION,
