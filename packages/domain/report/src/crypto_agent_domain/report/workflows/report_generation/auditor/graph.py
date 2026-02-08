@@ -131,7 +131,7 @@ async def node_audit(state: ReportState, config: RunnableConfig) -> dict:
         else:
             msg_lines.append(f"✅ **一致性检查**: 通过")
 
-    msg_lines.append(f"\n📥 [点击下载最终报告]({web_url})")
+    msg_lines.append(f"\n📥 **点击下方文件下载最终报告**{web_url}")
     
     final_message = "\n".join(msg_lines)
 
