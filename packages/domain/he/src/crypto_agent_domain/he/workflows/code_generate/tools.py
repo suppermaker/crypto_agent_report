@@ -4,7 +4,7 @@ import tempfile
 import time
 from typing import Any, List, Literal
 
-from daytona import CreateSandboxFromImageParams, Daytona, DaytonaConfig
+from daytona import CreateSandboxFromSnapshotParams, Daytona, DaytonaConfig
 from langchain.tools import tool
 
 from crypto_agent_capabilities.vector_search import vector_search_with_format_output
@@ -154,10 +154,18 @@ def run_polyglot_interpreter(code_snippets: List[str]) -> List[Any]:
         config = DaytonaConfig(api_key=api_key)
         daytona = Daytona(config=config)
 
-        # 2. 创建沙箱
-        # 使用包含 HE 环境的自定义镜像
-        # print("🔌 [Daytona] Creating sandbox environment...")
-        sandbox_params = CreateSandboxFromImageParams(image="dcims/fhe-env:v1")
+        # 2. 创建沙箱 - 使用快照而不是镜像
+        # 生成唯一的沙箱名称
+        sandbox_name = f"fhe-execution-sandbox-{int(time.time())}"
+
+        # 从环境变量获取快照名称
+        snapshot_name = os.getenv("FHE_ENV_SNAPSHOT", "dcims/fhe-env:v1")
+
+        # 使用快照创建沙箱
+        sandbox_params = CreateSandboxFromSnapshotParams(
+            name=sandbox_name,
+            snapshot=snapshot_name
+        )
         sandbox = daytona.create(sandbox_params)
 
     except Exception as e:
