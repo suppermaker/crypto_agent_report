@@ -71,8 +71,7 @@ def _subagent_type(subagent: object) -> str:
     raise TypeError(f"Unsupported subagent type: {type(subagent)}")
 
 class BCAgent(DomainAgent):
-    name = "BC"
-    aliases = ["BC", "区块链智能体"]
+    name = "区块链智能体"
     description = "专注于区块链领域的专家代理：支持证据驱动的深度研究（deepResearch）、区块链技术分析与对比，并可生成 Solidity 智能合约代码，对Solidity智能合约进行漏洞检测。"
 
     def build_graph(
