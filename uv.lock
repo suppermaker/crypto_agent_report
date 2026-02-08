@@ -13,7 +13,7 @@ members = [
     "crypto-agent-abe",
     "crypto-agent-backend",
     "crypto-agent-bc",
-    "crypto-agent-capa",
+    "crypto-agent-ca",
     "crypto-agent-code-search",
     "crypto-agent-core",
     "crypto-agent-dp",
@@ -550,9 +550,9 @@ requires-dist = [
 ]
 
 [[package]]
-name = "crypto-agent-capa"
+name = "crypto-agent-ca"
 version = "0.1.0"
-source = { editable = "packages/domain/capa" }
+source = { editable = "packages/domain/ca" }
 dependencies = [
     { name = "deepagents" },
     { name = "langchain" },

@@ -1,7 +1,7 @@
 [project]
-name = "crypto-agent-capa"
+name = "crypto-agent-ca"
 version = "0.1.0"
-description = "CAPA 专家"
+description = "CA 专家"
 readme = "README.md"
 authors = [
     { name = "XidianNSSLab", email = "nss@xidian.edu.cn" }
@@ -18,7 +18,7 @@ requires = ["uv_build>=0.9.26,<0.10.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-module-name = "crypto_agent_domain.capa"
+module-name = "crypto_agent_domain.ca"
 
 [project.entry-points."crypto_agent.domain"]
-capa_agent = "crypto_agent_domain.capa.agent:CAPAAgent"
+ca_agent = "crypto_agent_domain.ca.agent:CAAgent"

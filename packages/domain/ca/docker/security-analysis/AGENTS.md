@@ -28,9 +28,7 @@
 
 ### 3. 密码学库: `claasp`
 * **版本**: 3.2.0
-* **位置**: `/home/coder/miniforge3/lib/python3.12/site-packages/` (Docker 环境内)
-* **源码地址**: https://github.com/Crypto-TII/claasp
-* **安装方式**: 通过 Git 克隆源码后使用 `pip install .` 全局安装
+* **位置**: `/home/coder/miniforge3/lib/python3.12/site-packages/`
 * **Python 环境**: Miniforge3 (Conda) Python 3.12.12 (用户: coder)
 * **依赖**: bitstring, sage-package, sphinx
 * **重要语法规则**:
@@ -39,7 +37,6 @@
 * **指令**:
     * **不要** 重新克隆或安装此包，默认已在环境中全局安装。
     * 导入时直接使用 `import claasp` 或 `from claasp import xxx`。
-    * 验证安装命令: `pip show claasp` 或 `python -c "import claasp; print(claasp.__file__)"`。
 
 ### 4. 基础数学库: `sage`
 * **版本**: 10.7 (sagelib 10.7, py312h95f2bd0_3)
@@ -53,8 +50,8 @@
     * 验证安装命令: `python -c "import sage; print('Sage 导入成功')"` 或 `mamba list | grep sage`。
 
 ## 🐳 Docker 环境配置 (Docker Environment)
-* **镜像地址**: 8.137.160.204:51510/v3new/capa-security-analysis:dev-latest
-* **容器名称**: capa-security-analysis
+* **镜像地址**: 8.137.160.204:51510/v3new/ca-security-analysis:dev-latest
+* **容器名称**: ca-security-analysis
 * **基础镜像**: debian:trixie-slim
 * **运行用户**: coder (无需密码，默认直接登录，UID/GID 1001)
 * **工作目录**: /app (应用代码，权限: drwxr-xr-x 1 coder coder) /home/coder (用户主目录)
