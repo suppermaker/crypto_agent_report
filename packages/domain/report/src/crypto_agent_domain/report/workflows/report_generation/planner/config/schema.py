@@ -545,7 +545,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
     "section_7": ChapterSchema(
         prompts=["prompt_7_content1"], 
         key_info_filter=["系统名称"], 
-        dep_chapters=["section_5_2","section_6"]
+        dep_chapters=["section_5_2","section_6","system_info_table"]
     ),
     ## 系统信息表
     "system_info_table": ChapterSchema(
