@@ -14,21 +14,29 @@ Adversary Agent (Stateful)
 - 控制流程
 """
 
+from __future__ import annotations
+
 import json
 import re
 import sys
 import time
-from typing import List, Dict, Optional, Any
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from crypto_agent_domain.bc.workflows.deepResearch.prompts import ADVERSARIAL_PROMPT
-from crypto_agent_domain.bc.workflows.deepResearch.memory import CritiqueRecord, EvidenceRecord
 from crypto_agent_domain.bc.workflows.deepResearch.evidence_compact import compact_evidence_list
 from crypto_agent_domain.bc.workflows.deepResearch.state import ResearchState
-from langchain_core.messages import HumanMessage
+from crypto_agent_domain.bc.workflows.deepResearch.llm_utils import safe_chat_text
 from crypto_agent_infra.llm.completion.qwen import qwen3_max
 from dotenv import load_dotenv
 load_dotenv(override=True)
 
+from crypto_agent_domain.bc.workflows.deepResearch.live_output import emit_line
+
+if TYPE_CHECKING:
+	from crypto_agent_domain.bc.workflows.deepResearch.memory import CritiqueRecord, EvidenceRecord
+else:
+	CritiqueRecord = Dict[str, Any]  # type: ignore[assignment]
+	EvidenceRecord = Dict[str, Any]  # type: ignore[assignment]
 
 ALLOWED_ATTACK_TYPES = {
 	"logical",
@@ -56,68 +64,22 @@ def _stream_print(text: str = "", end: str = "\n") -> None:
 		sys.stdout.flush()
 	except Exception:
 		pass
+	try:
+		emit_line(text if end == "\n" else f"{text}{end}")
+	except Exception:
+		pass
 
 
 def _safe_chat(prompt: str, chat_client: Any | None = None, stream_output: bool = True) -> str:
 	active_client = chat_client or client
-
-	def _is_transient_network_error(exc: Exception) -> bool:
-		name = exc.__class__.__name__
-		msg = str(exc).lower()
-		if name in {"APIConnectionError", "RemoteProtocolError", "ReadError", "ConnectError"}:
-			return True
-		if "incomplete chunked read" in msg:
-			return True
-		if "peer closed connection" in msg:
-			return True
-		if "connection reset" in msg:
-			return True
-		return False
-
-	def _non_streaming_client():
-		try:
-			if hasattr(active_client, "bind"):
-				return active_client.bind(streaming=False)
-		except Exception:
-			pass
-		return active_client
-
-	def _request(text: str) -> str:
-		msg = HumanMessage(content=text)
-		if stream_output:
-			chunks: List[str] = []
-			for chunk in active_client._stream([msg]):
-				try:
-					part = getattr(chunk.message, "content", "")
-				except Exception:
-					part = ""
-				if part:
-					sys.stdout.write(part)
-					sys.stdout.flush()
-					chunks.append(part)
-			sys.stdout.write("\n")
-			sys.stdout.flush()
-			return "".join(chunks)
-		resp = _non_streaming_client().invoke([msg])
-		return getattr(resp, "content", str(resp))
-
-	# retry + fallback: streaming 失败则自动切换到非流式
-	safe_prompt_used = False
-	for attempt in range(3):
-		try:
-			return _request(prompt)
-		except Exception as exc:
-			message = str(exc)
-			if "1301" in message and not safe_prompt_used:
-				prompt = _build_safe_prompt(prompt)
-				safe_prompt_used = True
-				continue
-			if _is_transient_network_error(exc) and attempt < 2:
-				# 如果是流式导致的断连，下一次直接用非流式
-				stream_output = False
-				time.sleep(0.4 * (2**attempt))
-				continue
-			raise
+	return safe_chat_text(
+		client=active_client,
+		prompt=prompt,
+		stream_to_frontend=stream_output,
+		stream_to_stdout=stream_output,
+		build_safe_prompt=_build_safe_prompt,
+		max_retries=3,
+	)
 
 
 def _extract_current_hypothesis(state: ResearchState) -> str:
@@ -196,18 +158,20 @@ def _parse_critiques_json(text: str) -> List[Dict[str, str]]:
 			blocks.append("\n".join(buf).strip())
 
 		# 标题到类型的简单映射（中文关键词 -> 内部 attack_type）
-		type_map = {
-			"逻辑": "logical",
-			"逻辑漏洞": "logical",
-			"经验": "empirical",
-			"经验性": "empirical",
-			"假设": "assumption",
-			"假设不成立": "assumption",
-			"边界": "edge_case",
-			"边界条件": "edge_case",
-			"遗漏": "incompleteness",
-			"忽略": "incompleteness",
-		}
+			type_map = {
+				"逻辑": "logical",
+				"逻辑漏洞": "logical",
+				"经验": "empirical",
+				"经验性": "empirical",
+				"假设": "assumption",
+				"假设不成立": "assumption",
+				"前提": "assumption",
+				"前提不成立": "assumption",
+				"边界": "edge_case",
+				"边界条件": "edge_case",
+				"遗漏": "incompleteness",
+				"忽略": "incompleteness",
+			}
 
 		for blk in blocks:
 			# 去除前导编号或标点
@@ -245,7 +209,7 @@ def _parse_critiques_json(text: str) -> List[Dict[str, str]]:
 def _call_adversary(hypothesis: str, evidence_text: List[str], extra_hint: Optional[str] = None) -> str:
 	prompt = (
 		ADVERSARIAL_PROMPT
-		+ "\n\n研究假设：\n"
+		+ "\n\n待验证初步结论：\n"
 		+ hypothesis
 		+ "\n\n证据：\n"
 		+ "\n".join(evidence_text)
@@ -253,9 +217,8 @@ def _call_adversary(hypothesis: str, evidence_text: List[str], extra_hint: Optio
 	if extra_hint:
 		prompt = prompt + "\n\n" + extra_hint
 
-	# Use non-streaming call to avoid printing raw model chunks to stdout;
-	# we only want the parsed/normalized output to be displayed.
-	return _safe_chat(prompt, chat_client=client, stream_output=False).strip()
+	# Stream in log-friendly text (no JSON).
+	return _safe_chat(prompt, chat_client=client, stream_output=True).strip()
 
 
 def _normalize_attack_type(value: Optional[str]) -> str:
@@ -285,7 +248,25 @@ def run_adversary(state: ResearchState) -> ResearchState:
 	evidence_list = compact_evidence_list(evidence_list_full, max_items=5, max_content_chars=320)
 	evidence_text = _evidence_to_text(evidence_list)
 
-	raw_output = _call_adversary(hypothesis, evidence_text)
+	# Stream adversary output in the exact terminal-log format.
+	try:
+		_stream_print(f"\n[Adversary] 初步结论 {hid} 的反驳（共5 条）：")
+	except Exception:
+		pass
+	raw_output = _call_adversary(
+		hypothesis,
+		evidence_text,
+		extra_hint=(
+			"【输出格式（强制）】\n"
+			"不要输出任何解释、不要输出 JSON、不要输出代码块。\n"
+			"必须只输出 5 条反驳，格式如下（每行一条）：\n"
+			"  1. [logical] ...\n"
+			"  2. [empirical] ...\n"
+			"  3. [assumption] ...\n"
+			"  4. [edge_case] ...\n"
+			"  5. [incompleteness] ...\n"
+		),
+	)
 	critiques_items = _parse_critiques_json(raw_output)
 	# 覆盖旧的同假设反驳：删除已有的，然后写入新的
 	state.critiques = [c for c in state.critiques if c.get("hypothesis_id") != hid]
@@ -301,13 +282,7 @@ def run_adversary(state: ResearchState) -> ResearchState:
 		}
 		state.critiques.append(record)
 
-	# 输出本次为当前假设生成的反驳摘要
-	try:
-		_stream_print(f"\n[Adversary] 假设 {hid} 的反驳（共{len(critiques_items)} 条）：")
-		for idx, c in enumerate([c for c in state.critiques if c.get("hypothesis_id") == hid], start=1):
-			_stream_print(f"  {idx}. [{c.get('attack_type')}] {c.get('content')}")
-	except Exception:
-		pass
+	# Output already streamed directly from the model; avoid printing duplicates here.
 
 	state.phase = "adversarial"
 	state.hypothesis_status[hid] = "challenged"

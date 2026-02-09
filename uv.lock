@@ -24,6 +24,7 @@ members = [
     "crypto-agent-report",
     "crypto-agent-tc",
     "crypto-agent-vector-search",
+    "crypto-agent-zkp",
 ]
 overrides = [{ name = "environs", specifier = ">=10.0.0" }]
 
@@ -678,7 +679,7 @@ source = { editable = "packages/infra" }
 dependencies = [
     { name = "daytona" },
     { name = "langchain-milvus" },
-    { name = "milvus-lite" },
+    { name = "milvus-lite", marker = "sys_platform != 'win32'" },
     { name = "minio" },
     { name = "pymilvus" },
 ]
@@ -687,7 +688,7 @@ dependencies = [
 requires-dist = [
     { name = "daytona", specifier = "==0.130.0" },
     { name = "langchain-milvus", specifier = "==0.3.3" },
-    { name = "milvus-lite" },
+    { name = "milvus-lite", marker = "sys_platform != 'win32'" },
     { name = "minio" },
     { name = "pymilvus", specifier = "==2.6.6" },
 ]
@@ -819,6 +820,25 @@ requires-dist = [
     { name = "crypto-agent-core", editable = "packages/core" },
     { name = "crypto-agent-infra", editable = "packages/infra" },
     { name = "langchain-core" },
+]
+
+[[package]]
+name = "crypto-agent-zkp"
+version = "0.1.0"
+source = { editable = "packages/domain/zkp" }
+dependencies = [
+    { name = "crypto-agent-code-search" },
+    { name = "crypto-agent-core" },
+    { name = "crypto-agent-infra" },
+    { name = "z3-solver" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "crypto-agent-code-search", editable = "packages/capabilities/code_search" },
+    { name = "crypto-agent-core", editable = "packages/core" },
+    { name = "crypto-agent-infra", editable = "packages/infra" },
+    { name = "z3-solver", specifier = ">=4.8.0" },
 ]
 
 [[package]]
@@ -2698,7 +2718,7 @@ name = "milvus-lite"
 version = "2.5.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "tqdm" },
+    { name = "tqdm", marker = "sys_platform != 'win32'" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a9/b2/acc5024c8e8b6a0b034670b8e8af306ebd633ede777dcbf557eac4785937/milvus_lite-2.5.1-py3-none-macosx_10_9_x86_64.whl", hash = "sha256:6b014453200ba977be37ba660cb2d021030375fa6a35bc53c2e1d92980a0c512", size = 27934713, upload-time = "2025-06-30T04:23:37.028Z" },
@@ -4689,6 +4709,19 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/c8/9a/6ad1a9b37c2f72874f93e691b2e7ecb6137fb2b899983125db4204e47575/yarl-1.22.0-cp312-cp312-win_amd64.whl", hash = "sha256:8884d8b332a5e9b88e23f60bb166890009429391864c685e17bd73a9eda9105c", size = 87213, upload-time = "2025-10-06T14:10:11.369Z" },
     { url = "https://files.pythonhosted.org/packages/44/c5/c21b562d1680a77634d748e30c653c3ca918beb35555cff24986fff54598/yarl-1.22.0-cp312-cp312-win_arm64.whl", hash = "sha256:ea70f61a47f3cc93bdf8b2f368ed359ef02a01ca6393916bc8ff877427181e74", size = 81330, upload-time = "2025-10-06T14:10:13.112Z" },
     { url = "https://files.pythonhosted.org/packages/73/ae/b48f95715333080afb75a4504487cbe142cae1268afc482d06692d605ae6/yarl-1.22.0-py3-none-any.whl", hash = "sha256:1380560bdba02b6b6c90de54133c81c9f2a453dee9912fe58c1dcced1edb7cff", size = 46814, upload-time = "2025-10-06T14:12:53.872Z" },
+]
+
+[[package]]
+name = "z3-solver"
+version = "4.15.5.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/81/e3/f38f816f2f03f8c138354f9518e6c90cd21ce9a7fa865ca4d8e9327239fa/z3_solver-4.15.5.0.tar.gz", hash = "sha256:d4ce56db7f235a8696623c4f48fc314da1a5499faba85eded34b0d98f139e24c", size = 5075404, upload-time = "2026-02-07T19:34:52.069Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/41/8d/bd765e51797e06423f1b81e988f59fdb9fb4512eaa3c37393ce273c4dbb4/z3_solver-4.15.5.0-py3-none-macosx_15_0_arm64.whl", hash = "sha256:5e23220daf9b63403e0a83ae5e4a890b9a42235f0c479e16744e35cd2f2b6f4e", size = 36974206, upload-time = "2026-02-07T19:34:37.156Z" },
+    { url = "https://files.pythonhosted.org/packages/bc/e6/41713f5ea4e4e9e4e713e1c71778e3fe9925b06e3a0fd9f87a1b53a89283/z3_solver-4.15.5.0-py3-none-macosx_15_0_x86_64.whl", hash = "sha256:17207860c6f0fe3f3f0705fc9f9c33894d1cc0e49df6d6586a5382441c6fad55", size = 47540202, upload-time = "2026-02-07T19:34:41.173Z" },
+    { url = "https://files.pythonhosted.org/packages/00/a5/07da128b31b48a0e5009fa258d1d355822583f72cf574ab4ae4249706a08/z3_solver-4.15.5.0-py3-none-win32.whl", hash = "sha256:53c60472e731c4066e6d473f636c493e78cbd2b75a8e16f6bab6d48c86bd9b08", size = 13336976, upload-time = "2026-02-07T19:34:44.375Z" },
+    { url = "https://files.pythonhosted.org/packages/e2/34/0b25d5da531fa717fd4d8fdc4c637da6abe6eeff3c8c2864fb3e16f22704/z3_solver-4.15.5.0-py3-none-win_amd64.whl", hash = "sha256:25011460168d5c57f7b59b9b55051252e14d4e4a11bdb94f53e3875c4b97bf0c", size = 16411117, upload-time = "2026-02-07T19:34:46.66Z" },
+    { url = "https://files.pythonhosted.org/packages/a0/89/a91355ba32733a0307e211ee2283973b9459d9706a7ecb84ae00d205bdbe/z3_solver-4.15.5.0-py3-none-win_arm64.whl", hash = "sha256:1b95125adb5dda9fa02d9b2048493bed96fd3e25141f0067087697fb6a2d2c6e", size = 15077556, upload-time = "2026-02-07T19:34:49.186Z" },
 ]
 
 [[package]]

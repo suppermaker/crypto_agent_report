@@ -15,6 +15,9 @@ from crypto_agent_domain.bc.middleware.research_report_passthrough_middleware im
 from crypto_agent_domain.bc.middleware.tool_call_leak_suppressor_middleware import (
     ToolCallLeakSuppressorMiddleware,
 )
+from crypto_agent_domain.bc.middleware.codegen_main_agent_silencer_middleware import (
+    CodegenMainAgentSilencerMiddleware,
+)
 
 SYSTEM_PROMPT = """
 你是一个专注于区块链领域的专家代理，负责统筹任务调度与最终的向用户的回复管理
@@ -74,6 +77,7 @@ class BCAgent(DomainAgent):
     def build_graph(
         self, checkpointer: BaseCheckpointSaver = None, backend=None
     ):
+        codegen_subagent_type = _subagent_type(code_generator)
         vuln_subagent_type = _subagent_type(vuln_scan_agent)
         llm_vuln_subagent_type = _subagent_type(llm_vuln_scan_agent)
 
@@ -90,6 +94,10 @@ class BCAgent(DomainAgent):
             middleware=[
                 # Avoid showing tool-call parameter leaks (e.g., description/subagent_type) to the user.
                 ToolCallLeakSuppressorMiddleware(),
+                # Code generation already streams its own final answer; silence the main agent's follow-up.
+                CodegenMainAgentSilencerMiddleware(
+                    target_subagent_types={codegen_subagent_type}
+                ),
                 # Ensure the final user-facing output is the deepResearch report verbatim.
                 ResearchReportPassthroughMiddleware(),
                 ImportFallbackRouterMiddleware(
@@ -102,5 +110,5 @@ class BCAgent(DomainAgent):
             ],
             backend=backend,
             checkpointer=checkpointer,
-            name="bc_agent",
+            name="BC_agent",
         )

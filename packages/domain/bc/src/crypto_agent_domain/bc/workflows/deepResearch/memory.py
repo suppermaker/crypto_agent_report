@@ -38,6 +38,25 @@ class EvidenceRecord(TypedDict):
     verified: Optional[bool]
 
 
+# Backwards-compat: some deployments may have an older `memory.py` without CritiqueRecord,
+# but agents import it at module import time. Ensure it always exists.
+if "CritiqueRecord" not in globals():
+    class CritiqueRecord(TypedDict):
+        """
+        Adversarial 阶段对某一假设的反驳
+        """
+
+        hypothesis_id: str
+        content: str
+        attack_type: Literal[
+            "logical",
+            "empirical",
+            "assumption",
+            "edge_case",
+            "incompleteness",
+        ]
+
+
 class CritiqueRecord(TypedDict):
     """
     Adversarial 阶段对某一假设的反驳

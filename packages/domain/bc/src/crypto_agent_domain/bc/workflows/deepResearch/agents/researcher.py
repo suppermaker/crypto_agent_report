@@ -24,6 +24,10 @@ from ..prompts import PROBLEM_DEFINITION_PROMPT, HYPOTHESIS_PROMPT, EXPLORATION_
 from ..tools import ask_user_questions, internet_search, source_tier
 from ..memory import HypothesisRecord, EvidenceRecord
 
+from crypto_agent_domain.bc.workflows.deepResearch.live_output import emit_line
+
+from crypto_agent_domain.bc.workflows.deepResearch.llm_utils import safe_chat_text
+
 # whether to stream evidence output to stdout
 STREAM_EVIDENCE_OUTPUT = False
 
@@ -40,11 +44,15 @@ def _stream_print(text: str = "", end: str = "\n") -> None:
         sys.stdout.flush()
     except Exception:
         pass
+    try:
+        emit_line(text if end == "\n" else f"{text}{end}")
+    except Exception:
+        pass
 
 def _build_safe_prompt(prompt: str) -> str:
     return (
         "请以中立、客观、学术化的方式完成任务，避免涉及敏感或高风险表述。"
-        "仅基于公开、非敏感的信息做总结与假设，不涉及个人或组织的指控性内容。\n\n"
+        "仅基于公开、非敏感的信息做总结与待验证初步结论，不涉及个人或组织的指控性内容。\n\n"
         + prompt
     )
 
@@ -56,68 +64,16 @@ def _safe_chat(
     chat_client: Any | None = None,
     stream_output: bool = True,
 ) -> str:
-    """Use non-streaming completions to produce a single user-friendly text output.
-
-    Streaming is intentionally disabled to avoid raw JSON fragments appearing in stdout.
-    """
     active_client = chat_client or client
-
-    def _is_transient_network_error(exc: Exception) -> bool:
-        name = exc.__class__.__name__
-        msg = str(exc).lower()
-        if name in {"APIConnectionError", "RemoteProtocolError", "ReadError", "ConnectError"}:
-            return True
-        if "incomplete chunked read" in msg:
-            return True
-        if "peer closed connection" in msg:
-            return True
-        if "connection reset" in msg:
-            return True
-        return False
-
-    def _non_streaming_client():
-        try:
-            if hasattr(active_client, "bind"):
-                return active_client.bind(streaming=False)
-        except Exception:
-            pass
-        return active_client
-
-    def _request(text: str) -> str:
-        with llm_concurrency_limit():
-            msg = HumanMessage(content=text)
-            if stream_output:
-                chunks: List[str] = []
-                for chunk in active_client._stream([msg]):
-                    try:
-                        part = getattr(chunk.message, "content", "")
-                    except Exception:
-                        part = ""
-                    if part:
-                        sys.stdout.write(part)
-                        sys.stdout.flush()
-                        chunks.append(part)
-                sys.stdout.write("\n")
-                sys.stdout.flush()
-                return "".join(chunks)
-            resp = _non_streaming_client().invoke([msg])
-            return getattr(resp, "content", str(resp))
-
-    safe_prompt_used = False
-    for attempt in range(3):
-        try:
-            return _request(prompt)
-        except Exception as exc:
-            message = str(exc)
-            if "1301" in message and not safe_prompt_used:
-                prompt = _build_safe_prompt(prompt)
-                safe_prompt_used = True
-                continue
-            if _is_transient_network_error(exc) and attempt < 2:
-                stream_output = False
-                time.sleep(0.4 * (2**attempt))
-                continue
-            raise
+    with llm_concurrency_limit():
+        return safe_chat_text(
+            client=active_client,
+            prompt=prompt,
+            stream_to_frontend=stream_output,
+            stream_to_stdout=stream_output,
+            build_safe_prompt=_build_safe_prompt,
+            max_retries=3,
+        )
 
 
 def _parse_hypotheses(text: str) -> List[str]:
@@ -126,7 +82,11 @@ def _parse_hypotheses(text: str) -> List[str]:
         line = line.strip()
         if not line:
             continue
+        # allow log-style ids like "[H1] 初步结论：..."
+        line = re.sub(r"^\[\s*H\d+\s*\]\s*", "", line, flags=re.I)
         line = re.sub(r"^[-\d\.\)\s]+", "", line)
+        # drop common prefixes the model might include
+        line = re.sub(r"^(?:假设|初步结论|待验证初步结论)\s*[:：]\s*", "", line)
         lines.append(line)
     return lines
 
@@ -305,27 +265,58 @@ def _parse_evidence_json(text: str) -> List[dict]:
         year_re = re.compile(r"\b(19|20)\d{2}\b")
 
         for blk in blocks:
+            if not blk:
+                continue
+            # drop template header lines like "[Exploration] 证据条目：共 6 条"
+            if blk.strip().startswith("[Exploration]"):
+                continue
             content = blk
             source = None
             url = None
             year = None
             kind = None
 
-            # attempt to extract URL
-            m = url_re.search(blk)
-            if m:
-                url = m.group(0)
+            # Template-friendly fields: "证据内容/来源/年份/类型/链接"
+            m_content = re.search(r"(?:证据内容)[:：]\s*([^\n]+)", blk)
+            if m_content:
+                content = m_content.group(1).strip()
 
-            # attempt to extract year
-            my = year_re.search(blk)
-            if my:
+            m_source = re.search(r"(?:来源)[:：]\s*([^；;\n]+)", blk)
+            if m_source:
+                source = m_source.group(1).strip() or None
+
+            m_year = re.search(r"(?:年份)[:：]\s*((?:19|20)\d{2})", blk)
+            if m_year:
                 try:
-                    year = int(my.group(0))
+                    year = int(m_year.group(1))
                 except Exception:
                     year = None
 
+            m_kind = re.search(r"(?:类型)[:：]\s*([A-Za-z_]+)", blk)
+            if m_kind:
+                kind = m_kind.group(1).strip().lower() or None
+
+            m_url = re.search(r"(?:链接|url)[:：]\s*(https?://\S+)", blk, re.I)
+            if m_url:
+                url = m_url.group(1).strip()
+
+            # attempt to extract URL
+            if not url:
+                m = url_re.search(blk)
+                if m:
+                    url = m.group(0)
+
+            # attempt to extract year
+            if year is None:
+                my = year_re.search(blk)
+                if my:
+                    try:
+                        year = int(my.group(0))
+                    except Exception:
+                        year = None
+
             # extract source if line contains '来源' or 'Source:'
-            msrc = re.search(r"来源[:：]\s*([^\n]+)", blk)
+            msrc = re.search(r"来源[:：]\s*([^；;\n]+)", blk)
             if not msrc:
                 msrc = re.search(r"Source[:：]\s*([^\n]+)", blk)
             if msrc:
@@ -575,10 +566,18 @@ def run_problem_definition(state: ResearchState) -> ResearchState:
     """
     context_lines: List[str] = ["研究问题：" + state.task]
     for _ in range(3):
+        try:
+            _stream_print("\n[Problem Definition]")
+        except Exception:
+            pass
         raw_text = _safe_chat(
             PROBLEM_DEFINITION_PROMPT + "\n\n" + "\n".join(context_lines),
             stream_output=True,
         )
+        try:
+            _stream_print("")
+        except Exception:
+            pass
         questions = _extract_tool_questions(raw_text) or _extract_clarification_questions(raw_text)
         if not questions:
             state.problem_definition = raw_text
@@ -608,13 +607,6 @@ def run_problem_definition(state: ResearchState) -> ResearchState:
         or "【成功标准】" in raw_text
     )
     state.notes.append("problem_definition_generated")
-    # 流式输出友好摘要（如在终端运行时）
-    try:
-        _stream_print("\n[Problem Definition]")
-        _stream_print(state.problem_definition or "(none)")
-        _stream_print(f"frozen={bool(state.problem_definition_frozen)}")
-    except Exception:
-        pass
     return state
 
 
@@ -623,7 +615,7 @@ def run_hypothesis(state: ResearchState) -> ResearchState:
     Hypothesis 阶段（state-in / state-out）
 
     行为：
-    - 基于 state.task 生成假设
+    - 基于 state.task 生成待验证初步结论
     - 写入 state.hypotheses
     - 初始化 hypothesis_status
     """
@@ -687,14 +679,43 @@ def run_hypothesis(state: ResearchState) -> ResearchState:
         )
         extra = (
             "\n\n【迭代要求】\n"
-            "你正在进行假设迭代（reflection_focus=HYPOTHESIS）。\n"
-            "请优先针对 FAIL/UNCERTAIN 的假设提出“修订版或替代版”假设，并避免与已存在假设重复。\n"
+            "你正在进行初步结论迭代（reflection_focus=HYPOTHESIS）。\n"
+            "请优先针对 FAIL/UNCERTAIN 的初步结论提出“修订版或替代版”初步结论，并避免与已存在初步结论重复。\n"
             + coverage_hint
             + f"反思原因：{getattr(state, 'reflection_reason', None) or ''}\n"
-            + "现有假设摘要：\n"
+            + "现有初步结论摘要：\n"
             + "\n".join(summary_lines)
         )
 
+    # Pre-compute the next hypothesis ids so the model can output log-style ids deterministically.
+    existing_for_id: List[HypothesisRecord] = state.hypotheses or []
+    max_n_for_id = 0
+    for h in existing_for_id:
+        hid0 = h.get("id", "")
+        m0 = re.search(r"(\d+)$", str(hid0))
+        if m0:
+            try:
+                n0 = int(m0.group(1))
+                if n0 > max_n_for_id:
+                    max_n_for_id = n0
+            except Exception:
+                pass
+    next_ids_preview = [f"H{max_n_for_id + i}" for i in range(1, 4)]
+    if is_fail_regen and getattr(state, "current_hypothesis_id", None):
+        next_ids_preview = [str(state.current_hypothesis_id)]
+
+    format_hint = (
+        "\n\n【输出格式（强制）】\n"
+        "只输出初步结论列表（待验证），不要输出任何解释。\n"
+        "必须按以下格式逐行输出：\n"
+        + "\n".join([f"[{hid}] 初步结论：..." for hid in next_ids_preview])
+        + "\n"
+    )
+
+    try:
+        _stream_print("\n[Preliminary Conclusions] 生成待验证的初步结论")
+    except Exception:
+        pass
     raw_text = _safe_chat(
         HYPOTHESIS_PROMPT
         + "\n\n研究问题："
@@ -702,15 +723,16 @@ def run_hypothesis(state: ResearchState) -> ResearchState:
         + (
             (
                 "\n\n【强制要求（FAIL 迭代）】\n"
-                "你必须只输出 1 条假设（编号 1. 开头）。\n"
-                "该假设必须是对当前 FAIL 假设的“替代版/修订版”，并保持可证伪、可验证。\n"
+                "你必须只输出 1 条初步结论。\n"
+                "该初步结论必须是对当前 FAIL 初步结论的“替代版/修订版”，并保持可证伪、可验证。\n"
                 "要求：明确“确认延迟”的语义（初次包含/最终性），明确对比对象与条件范围，避免过强的普适断言。\n"
             )
             if is_fail_regen
             else ""
         )
-        + extra,
-        stream_output=False,
+        + extra
+        + format_hint,
+        stream_output=True,
     )
     lines = _parse_hypotheses(raw_text)
 
@@ -770,7 +792,7 @@ def run_hypothesis(state: ResearchState) -> ResearchState:
                 old = next((h.get("content", "") for h in existing if h.get("id") == hid), "")
             except Exception:
                 old = ""
-            replacement = (old or "假设：在限定条件下，不同共识机制的交易确认延迟存在可测差异。").strip()
+            replacement = (old or "初步结论：在限定条件下，不同共识机制的交易确认延迟存在可测差异。").strip()
 
         if isinstance(idx, int):
             existing[idx]["content"] = replacement
@@ -780,11 +802,6 @@ def run_hypothesis(state: ResearchState) -> ResearchState:
             _clear_failed_hypothesis_artifacts(hid)
             state.phase = "hypothesis"
             state.notes.append(f"hypothesis_replaced_in_place:{hid}")
-            try:
-                _stream_print("\n[Hypotheses]")
-                _stream_print(f"[{hid}] {replacement}")
-            except Exception:
-                pass
             state.current_hypothesis_index = idx
             state.current_hypothesis_id = hid
             return state
@@ -824,13 +841,6 @@ def run_hypothesis(state: ResearchState) -> ResearchState:
 
     state.phase = "hypothesis"
     state.notes.append("generated_hypotheses")
-    # 输出生成的假设摘要（保留已存在的 verified）
-    try:
-        _stream_print("\n[Hypotheses]")
-        for h in state.hypotheses:
-            _stream_print(f"[{h.get('id')}] {h.get('content')}")
-    except Exception:
-        pass
 
     # Prefer exploring newly added hypotheses after hypothesis-iteration
     if added_ids:
@@ -937,14 +947,14 @@ def run_exploration(state: ResearchState) -> ResearchState:
     except Exception:
         allowed_url_keys = set()
 
-    exploration_prompt = EXPLORATION_PROMPT + "\n\n研究假设：" + hypothesis_text
+    exploration_prompt = EXPLORATION_PROMPT + "\n\n待验证初步结论：" + hypothesis_text
     if tavily_results:
         exploration_prompt += (
             "\n\n可用线索（来自检索，仅供参考）：\n"
             + json.dumps(tavily_results, ensure_ascii=False)
         )
-    # 使用非流式调用以避免在终端输出中出现证据的实时碎片
-    raw_text = _safe_chat(exploration_prompt, chat_client=client, stream_output=False)
+    # Stream in log-friendly text format (prompt contract is non-JSON).
+    raw_text = _safe_chat(exploration_prompt, chat_client=client, stream_output=True)
 
     evidence_items = _parse_evidence_json(raw_text)
     # 过滤：只接受带 url 的条目，或与 tavily_results 匹配的条目；否则丢弃
@@ -1083,42 +1093,8 @@ def run_exploration(state: ResearchState) -> ResearchState:
 
     state.notes.append(f"exploration_finished:{hid}")
 
-    # 生成用户友好型摘要并在此处输出（非流式 JSON -> 用户友好文本）
-    if normalized_added:
-        try:
-            added_count = len(normalized_added)
-            total_count = after_count
-            _stream_print(f"\n[Exploration] 假设 {hid} 的证据摘要：共 {total_count} 条（新增 {added_count} 条）")
-            # 逐条列出新增的证据条目（内容 + 元信息），编号从原有数量后开始
-            start_index = prev_count + 1
-            for offset, ev in enumerate(normalized_added, start=0):
-                idx = start_index + offset
-                content = ev.get("content") or ""
-                content_line = re.sub(r"\s+", " ", content).strip()
-                if len(content_line) > 800:
-                    content_line = content_line[:797].rstrip() + "..."
-                _stream_print(f"  {idx}. 证据内容：{content_line}")
-                meta_parts = []
-                if ev.get("source"):
-                    meta_parts.append(f"来源：{ev.get('source')}")
-                if ev.get("year"):
-                    meta_parts.append(f"年份：{ev.get('year')}")
-                if ev.get("kind"):
-                    meta_parts.append(f"类型：{ev.get('kind')}")
-                if ev.get("url"):
-                    meta_parts.append(f"链接：{ev.get('url')}")
-                if meta_parts:
-                    _stream_print(f"     " + "；".join(meta_parts))
-                else:
-                    _stream_print("     无来源信息")
-            # 结束后空一行以增加可读性
-            _stream_print("")
-        except Exception:
-            try:
-                _stream_print("[Exploration] 证据摘要生成失败")
-                _stream_print("")
-            except Exception:
-                pass
+    # Evidence list is streamed directly from the model (non-JSON contract),
+    # so avoid printing a second formatted summary here to prevent duplication.
     # 可选：输出该假设新加入的证据摘要（默认关闭以避免流式噪声）
     parsed_count = len(evidence_items)
     candidate_count = len(filtered_items)
@@ -1137,7 +1113,7 @@ def run_exploration(state: ResearchState) -> ResearchState:
         # 给出更明确的检索统计提示（便于调试与用户可见性）
         try:
             _stream_print(
-                f"\n[Exploration] 假设 {hid}：检索统计 — 原始解析 {parsed_count} 条，候选 {candidate_count} 条，高质量保留 {quality_count} 条，本轮新增 {added_count} 条"
+                f"\n[Exploration] 初步结论 {hid}：检索统计 — 原始解析 {parsed_count} 条，候选 {candidate_count} 条，高质量保留 {quality_count} 条，本轮新增 {added_count} 条"
             )
         except Exception:
             pass
