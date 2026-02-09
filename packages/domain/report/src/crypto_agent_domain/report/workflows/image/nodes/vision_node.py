@@ -459,9 +459,9 @@ async def vision_node(state, config: RunnableConfig):
         icon = "🆕" if detail["type"] == "new" else "🔄"
         msg_lines.append(f"### {icon} 图片 {i + 1}: {detail['cat']}")
         msg_lines.append(f"> **内容分析**: {detail['txt']}")
-        if detail.get("struct"):
-            msg_lines.append(f"> **提取数据**: {json.dumps(detail['struct'], ensure_ascii=False)}")
-        msg_lines.append("")
+        # if detail.get("struct"):
+        #     msg_lines.append(f"> **提取数据**: {json.dumps(detail['struct'], ensure_ascii=False)}")
+        # msg_lines.append("")
 
     msg = "\n".join(msg_lines)
 

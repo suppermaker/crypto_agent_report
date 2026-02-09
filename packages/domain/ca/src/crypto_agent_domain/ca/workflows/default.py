@@ -12,7 +12,7 @@ class AgentState(BaseModel):
     messages: Annotated[list[AnyMessage], add_messages] = Field(default_factory=list)
 
 
-def create_general_capa_agent():
+def create_general_ca_agent():
     async def model_node(state: AgentState):
         messages = state.messages
         # Simple invocation

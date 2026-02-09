@@ -12,7 +12,7 @@ from crypto_agent_infra.llm.completion.qwen import qwen3_max
 
 
 class MPCAgent(DomainAgent):
-    name = "MPC Agent"
+    name = "安全多方计算智能体"
     description = "专注于安全多方计算（MPC）领域的专家代理，能够生成高质量的基于MPC代码/进行UC安全性证明。"
 
     # runnable = create_agent(

@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "capa-security-analysis",
+      "name": "ca-security-analysis",
       "dependencies": {
         "opencode-ai": "^latest",
       },

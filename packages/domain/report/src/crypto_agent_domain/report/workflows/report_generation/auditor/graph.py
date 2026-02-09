@@ -94,14 +94,14 @@ async def node_audit(state: ReportState, config: RunnableConfig) -> dict:
     chat_id = config.get("configurable", {}).get("thread_id")
     user_id = config.get("configurable", {}).get("user_id")
     web_url = await upload_local_file(draft_path, user_id, chat_id)
-    try:
-        if os.path.exists(draft_path):
-            os.remove(draft_path)
-    except Exception as e:
-        print(f"⚠️ 删除临时文件失败: {e}")
+    # try:
+    #     if os.path.exists(draft_path):
+    #         os.remove(draft_path)
+    # except Exception as e:
+    #     print(f"⚠️ 删除临时文件失败: {e}")
 
     ##删除过期的文件
-    middle_file_fir = ["../writer/output/","../../image/nodes/sessions_data/", "../preprocessor/data/"]
+    middle_file_fir = ["../writer/output/","../../image/nodes/sessions_data/", "../preprocessor/data/", "../renderer/generated_report/"]
     for fir in middle_file_fir:
         cleanup_old_files(fir)
 
@@ -131,7 +131,7 @@ async def node_audit(state: ReportState, config: RunnableConfig) -> dict:
         else:
             msg_lines.append(f"✅ **一致性检查**: 通过")
 
-    msg_lines.append(f"\n📥 [点击下载最终报告]({web_url})")
+    msg_lines.append(f"\n📥 **点击下方文件下载最终报告**{web_url}")
     
     final_message = "\n".join(msg_lines)
 

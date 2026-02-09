@@ -21,7 +21,7 @@ class AgentState(TypedDict):
 
 
 class PQCAgent(DomainAgent):
-    name = "PQC Agent"
+    name = "后量子智能体"
     description = "此智能体专精于后量子密码学（PQC）领域，负责评估系统在量子计算威胁下的安全性，提供从传统加密向后量子加密（如 Kyber, Dilithium 等算法）迁移的策略指导与实施建议，并自动生成符合 NIST 标准的合规性与安全性审计报告。当用户涉及抗量子攻击评估、PQC 算法替换或加密合规性文档编写时，请调用此智能体。"
 
     def build_graph(self, checkpointer: BaseCheckpointSaver = None, backend=None):
