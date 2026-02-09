@@ -8,6 +8,7 @@ git clone https://github.com/open-quantum-safe/liboqs-python.git ./workspace/rep
 git clone https://github.com/OpenZeppelin/openzeppelin-contracts.git ./workspace/repo/OpenZeppelin
 # Zero-Knowledge Proof repositories
 git clone https://github.com/meilof/pysnark.git ./workspace/repo/pysnark
+git clone --recurse-submodules https://gitee.com/zheng-yiding/arkworks.git ./workspace/repo/ZKP/arkworks
 
 #HE repositories
 git clone https://github.com/pfsongzw/TenSEAL.git ./workspace/repo/tenseal

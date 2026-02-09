@@ -197,7 +197,7 @@ def _get_library_manifest() -> dict:
             "path": "workspace/repo/ZKP/arkworks",
             "language": "rust",
             "sandbox_available": True,
-            "index_version": "v2.5",
+            "index_version": "v2.3",
             "description": "Rust ZKP toolkit: Groth16, KZG, curves",
         },
         "pysnark": {
@@ -465,14 +465,14 @@ def transfer_to_coding_agent(
     index_version = library_info.get("index_version", "v2.3")
     sandbox_available = library_info.get("sandbox_available", True)
 
-    # 设置索引路径（v2 特性：不同库使用不同版本的索引）
+    # 设置索引路径（与新的 index 目录结构对齐）
     # 索引结构:
-    #   BM25: INDEX_PATH/{repo_name}/{instance_id}/corpus.jsonl
-    #   Graph: INDEX_PATH/{repo_name}/graph_index_{version}/{instance_id}.pkl
-    index_repo_name = "arkworks" if language == "rust" else "pysnark"
-    graph_index_version = "v2.5" if language == "rust" else "v2.3"
-    graph_index_dir = f"{INDEX_PATH}/{index_repo_name}/graph_index_{graph_index_version}"
-    bm25_index_dir = f"{INDEX_PATH}/{index_repo_name}"
+    #   BM25: INDEX_PATH/index/BM25_index/{instance_id}/corpus.jsonl
+    #   Graph: INDEX_PATH/index/graph_index_{version}/{instance_id}.pkl
+    index_repo_name = "ZKP" if language == "rust" else "pysnark"
+    graph_index_version = "v2.3"
+    graph_index_dir = f"{INDEX_PATH}/index/graph_index_{graph_index_version}"
+    bm25_index_dir = f"{INDEX_PATH}/index/BM25_index"
     
     os.environ["GRAPH_INDEX_DIR"] = graph_index_dir
     os.environ["BM25_INDEX_DIR"] = bm25_index_dir
@@ -514,7 +514,7 @@ def transfer_to_coding_agent(
     )
 
     custom_instance = {
-        "instance_id": index_repo_name,  # 与索引子目录名匹配 ({repo}/arkworks|pysnark/ 和 graph_index/{repo}.pkl)
+        "instance_id": index_repo_name,  # 与索引子目录名匹配 (index/BM25_index/{instance_id}/ 和 index/graph_index_v2.3/{instance_id}.pkl)
         "repo": repo_name,
         "base_commit": "main",
         "problem_statement": problem_statement,
