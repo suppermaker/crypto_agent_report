@@ -81,7 +81,8 @@ def get_files(state: ReportState):
     print("file_list:", files)
     print("current_files: ", current_files)
     return {"file_list": files, "current_files": current_files}
-    
+
+
 def vector_files(state: ReportState):
     print("向量化文件中...")
     # 通过代理获取用户解析后的文档内容
@@ -89,21 +90,71 @@ def vector_files(state: ReportState):
     FILE_API = f"{openwebui_base_api}/api/v1/agent_file/get_file_info"
     file_content = state.get("file_content", [])
     uris = state.get("file_vector_uri", [])
+
     if state.get("current_files", []) != []:
-        file_api_result = requests.get(FILE_API, headers = {"X-Agent-Secret": os.getenv("CRYPTO_AGENT_SECRET")}, params = {"ids": [k.get("id") for k in state["current_files"]]})
-        for k in file_api_result.json():
+        file_api_result = requests.get(
+            FILE_API,
+            headers={"X-Agent-Secret": os.getenv("CRYPTO_AGENT_SECRET")},
+            params={"ids": [k.get("id") for k in state["current_files"]]}
+        )
+
+        # 确保响应有效
+        if file_api_result.status_code != 200:
+            print(f"API请求失败: {file_api_result.status_code}")
+            return {"file_content": file_content, "file_vector_uri": uris}
+
+        api_data = file_api_result.json()
+        if not isinstance(api_data, list):
+            print(f"API返回数据格式错误: {type(api_data)}")
+            return {"file_content": file_content, "file_vector_uri": uris}
+
+        for k in api_data:
             file_content.append(k)
-        # print(file_api_result.json())
+
         # 将正文内容进行向量化存储
         data_dir = os.path.join(script_dir, "data")
         os.makedirs(data_dir, exist_ok=True)
-        for f in file_api_result.json():
-            file_name = f.get("id")[:12]
+
+        for f in api_data:
+            # 检查文件数据是否有效
+            if not f or not isinstance(f, dict):
+                print(f"Invalid file data received: {f}")
+                continue
+
+            # 获取文件ID
+            file_id = f.get("id")
+            if not file_id:
+                print(f"File missing id: {f}")
+                continue
+
+            file_name = str(file_id)[:12] if file_id else "unknown_file"
+
+            # 检查data字段
+            data = f.get("data")
+            if data is None or not isinstance(data, dict):
+                print(f"File {file_id}: Missing or invalid data field")
+                continue
+
+            # 检查content字段
+            content = data.get("content")
+            if content is None:
+                print(f"File {file_id}: Missing content")
+                continue
+
+            # 构建URI并向量化
             uri = os.path.join(script_dir, "data", file_name)
-            if(uri not in uris):
-                uris.append(embedding(uri, f.get("data").get("content")))
-    print("向量化结束...") 
+            if uri not in uris:
+                try:
+                    # 调用embedding函数
+                    uris.append(embedding(uri, content))
+                    print(f"Successfully embedded file: {file_id}")
+                except Exception as e:
+                    print(f"Error embedding file {file_id}: {e}")
+
+    print("向量化结束...")
     return {"file_content": file_content, "file_vector_uri": uris}
+
+
 def extract_text_from_content(content):
     # content 可能是 str 或 list(多模态parts) 或其他
     if content is None:

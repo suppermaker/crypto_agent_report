@@ -287,6 +287,29 @@ async def vision_node(state, config: RunnableConfig):
     thread_id = config.get("configurable", {}).get("thread_id", "default_user")
     print(f"\n======== [Vision Node] Thread: {thread_id} ========")
 
+    user_message = ""
+    if state.get("messages"):
+        last_msg = state["messages"][-1]
+        if isinstance(last_msg.content, str):
+            user_message = last_msg.content
+        elif hasattr(last_msg.content, 'text'):
+            user_message = last_msg.content.text
+
+    user_message_lower = user_message.lower()
+
+    # 图片提取关键词
+    extract_keywords = [
+        "提取图片", "提取图像", "抽取图片", "文档中的图片",
+        "把图片拿出来", "图片提取", "显示图片", "图片解析",
+        "从文档里提取图片", "文档图片", "文件图片", "图片全部",
+        "所有图片", "图片列表"
+    ]
+
+    is_extract_mode = any(keyword in user_message_lower for keyword in extract_keywords)
+
+    if is_extract_mode:
+        print("🎯 检测到图片提取意图，进入图片提取模式")
+
     session_file = get_session_file_path(thread_id)
     current_storage = load_session_data(session_file)
     init_complex_vars(current_storage)
@@ -519,10 +542,25 @@ async def vision_node(state, config: RunnableConfig):
     # 规则：只保留 source == "chat" 的条目（直接上传的图片）
     visible_outputs = [d for d in output_details if d["source"] == "chat"]
 
-    if not visible_outputs:
-        # 如果只有文档图片（doc），或者没有有效图片 -> 静默处理
-        print("🔕 文档解析模式：静默更新状态")
-        return {"report_images": current_storage}
+    if is_extract_mode:
+        # 提取模式：显示所有图片
+        visible_outputs = output_details
+        if not visible_outputs:
+            print("📭 文档中没有找到可提取的图片")
+            # 给用户反馈
+            await adispatch_custom_event(
+                "content::custom",
+                {"chunk": SimpleNamespace(content="文档中没有找到可提取的图片。")},
+                config=config
+            )
+            return {"report_images": current_storage}
+    else:
+        # 非提取模式：只显示聊天图片（静默处理文档图片）
+        visible_outputs = [d for d in output_details if d["source"] == "chat"]
+        if not visible_outputs:
+            print("🔕 文档解析模式：静默更新状态")
+            return {"report_images": current_storage}
+
 
     # 生成用户回复（仅针对直接上传的图片）
     msg_lines = [f"✅ **已分析图片内容:**"]
