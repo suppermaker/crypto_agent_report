@@ -20,11 +20,10 @@
 - **数据校验**: [Pydantic v2](https://docs.pydantic.dev/latest/) (状态管理与结构化输出)
 - **搜索增强 (RAG/Web Search)**:
   - **Web 搜索**: [Tavily API](https://tavily.com/) (`langchain_tavily.TavilySearch`)
-  - **向量检索**: Milvus（通过 `crypto_agent_infra.storage.vector.milvus_store.MilvusVectorStore` 接口调用；默认仍使用本地 `workspace/milvus_0.6b.db`）
-  - **Embedding**: `QwenTextEmbeddingV4Embeddings` 封装类，调用 `openai/text-embedding-v4`
-  - **Rerank**: `qwen3_reranker` 函数，调用阿里云 `qwen3-rerank` API
+  - **向量检索**: Milvus（通过 `crypto_agent_infra.storage.vector.milvus_store.MilvusVectorStore` + `crypto_agent_capabilities.vector_search.vector_search` 能力接口调用；连接参数通过 `state.config` 传入）
   - **域名过滤**: 域名过滤策略由 domain 模块定义（例如 PQC 域默认仅保留学术来源 + NIST；默认域仅做简单网页搜索）
   - **Domain 配置**: domain 专属的搜索/向量检索参数由 domain 模块内部维护默认值（不在 `core/config.py` 中声明），但仍可通过 `state.config` 覆盖
+    - PQC 域 Milvus 相关配置键：`research_milvus_uri`、`research_milvus_db_name`、`research_milvus_user`、`research_milvus_pwd`、`research_milvus_collection`
 - **Agent 框架**: `langchain.agents.create_agent` (用于 Writing Agent 模式)
 - **文档渲染**: 
   - `Quarto` (Pandoc based) + `citeproc` (Word docx 生成)
@@ -51,7 +50,7 @@
 |------|------|
 | `states.py` | 定义全生命周期的状态对象 `ReportState` 及 Pydantic 数据模型：`Requirements`（需求）、`OutlineNode`（大纲节点）、`SourceItem`（来源）、`ImportantContextItem`（历史重要上下文）、`GeneratedAsset`（已生成资产）、`Counters`（计数器）。 |
 | `config.py` | 全局配置类 `ReportConfig`（dataclass），包含所有超参数：迭代轮次控制、研究阶段配置、写作上下文注入、Quarto 渲染配置、Agent 配置等。导出 `DEFAULT_CONFIG` 实例。 |
-| `models.py` | LLM 初始化：定义 `qwen3_max`、`qwen3_max_thinking`、`deepseek_r1`、`deepseek_v32` 等模型实例；定义 `qwen_text_embedding_v4` 函数和 `QwenTextEmbeddingV4Embeddings` 封装类；定义 `qwen3_reranker` 重排序函数。导出 `embed_model`、`rerank_model`、`default_model`。 |
+| `models.py` | LLM 初始化：定义 `qwen3_max`、`qwen3_max_thinking`、`deepseek_r1`、`deepseek_v32` 等模型实例。导出 `default_model`。 |
 | `prompts.py` | 所有 Prompt 模板：`OUTLINE_PROMPT`、`SECTION_DRAFT_TEXT_PROMPT`、`SECTION_REVISE_TEXT_PROMPT`、`FACT_REVIEW_PROMPT`、`FACTCHECK_PLAN_PROMPT`、`FACTCHECK_EVAL_PROMPT`、`REQUIREMENTS_PARSE_PROMPT`、`RESEARCH_QUERY_GEN_PROMPT`、`SECTION_SUMMARY_PROMPT`、`COPYEDIT_PROMPT`、`COPYEDIT_APPLY_SECTION_TEXT_PROMPT`、`SECTION_ORDER_PLANNER_PROMPT`。 |
 | `tools.py` | Writing Agent 工具定义：`create_pqc_search_tool_with_callback`（带回调的搜索工具）、`create_pqc_writing_tools`（创建工具列表）。工具使用 `@tool` 装饰器以便 LangGraph Agent 调用。 |
 

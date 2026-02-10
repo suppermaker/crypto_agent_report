@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Awaitable, Callable, Optional
 
 from langchain.agents.middleware.types import AgentMiddleware, ModelRequest, ModelResponse
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage
 
 
 def _coerce_text(value: object) -> str:
@@ -75,10 +75,8 @@ class ResearchReportPassthroughMiddleware(AgentMiddleware):
 
     Approach:
     - Detect the deepResearch report in recent ToolMessage(s).
-    - Before the next model call, replace the prompt with a single instruction to
-      output the report verbatim, and disable tools to prevent further tool calls.
-    - Keep streaming behavior (do not short-circuit) so frontends/relays won't
-      truncate a single huge SSE event.
+    - deepResearch already streams the report via custom events; prevent the outer
+      model from generating any additional "summary/report" text.
     """
 
     def wrap_model_call(
@@ -90,34 +88,11 @@ class ResearchReportPassthroughMiddleware(AgentMiddleware):
         if not report:
             return handler(request)
 
-        instruction = (
-            "你必须把下面提供的【研究结论报告】原样输出，禁止添加、删除或改写任何字符，"
-            "包括空格、换行、标点、链接；禁止添加引言/总结/解释；禁止用 ``` 包裹。\n\n"
-            "你唯一允许输出的内容就是这份报告本身。"
-        )
-
-        # Reduce prompt size: keep only one message containing the full report.
-        # Disable tools to avoid the model emitting another tool call after this.
-        rewritten = request.override(
-            messages=[
-                HumanMessage(
-                    content=f"{instruction}\n\n【研究结论报告】\n{report}",
-                )
-            ],
-            tools=[],
-            tool_choice=None,
-        )
-
-        resp = handler(rewritten)
-        # Safety net: if the model disobeys and doesn't output the report header, fall back.
-        try:
-            msg = resp.result[0] if resp.result else None
-            content = _coerce_text(getattr(msg, "content", None)).strip()
-            if content and "======== 研究结论 ========" in content:
-                return resp
-        except Exception:
-            pass
-        return ModelResponse(result=[AIMessage(content=report)])
+        # deepResearch already streams the report to the frontend via custom events.
+        # Calling the outer model again often produces an extra, generic write-up
+        # (e.g. "研究报告/摘要/分章节") appended after the real report.
+        # Suppress the outer model output entirely to avoid duplicates/noise.
+        return ModelResponse(result=[AIMessage(content="")])
 
     async def awrap_model_call(
         self,
@@ -128,28 +103,6 @@ class ResearchReportPassthroughMiddleware(AgentMiddleware):
         if not report:
             return await handler(request)
 
-        instruction = (
-            "你必须把下面提供的【研究结论报告】原样输出，禁止添加、删除或改写任何字符，"
-            "包括空格、换行、标点、链接；禁止添加引言/总结/解释；禁止用 ``` 包裹。\n\n"
-            "你唯一允许输出的内容就是这份报告本身。"
-        )
-
-        rewritten = request.override(
-            messages=[
-                HumanMessage(
-                    content=f"{instruction}\n\n【研究结论报告】\n{report}",
-                )
-            ],
-            tools=[],
-            tool_choice=None,
-        )
-
-        resp = await handler(rewritten)
-        try:
-            msg = resp.result[0] if resp.result else None
-            content = _coerce_text(getattr(msg, "content", None)).strip()
-            if content and "======== 研究结论 ========" in content:
-                return resp
-        except Exception:
-            pass
-        return ModelResponse(result=[AIMessage(content=report)])
+        # deepResearch already streams the report to the frontend via custom events.
+        # Suppress any outer-model paraphrase/extra write-up output.
+        return ModelResponse(result=[AIMessage(content="")])

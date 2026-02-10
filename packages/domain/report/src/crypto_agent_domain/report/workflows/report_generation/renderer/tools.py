@@ -31,12 +31,27 @@ def process_images_in_context(doc, context: dict) -> dict:
     4. 将字典中 key 为 'img' 的 Base64 字符串转换为 InlineImage 对象。
     """
     for key, value in context.items():
+        if (key == "var_B_4_1_images"):
+            for item in value:
+                if isinstance(item, dict):
+                    for img_key in ["img1", "img2", "img3"]:
+                        if img_key not in item:
+                            item[img_key] = ""
+                        else:
+                            # 如果是字典类型，尝试获取其中的"img"字段
+                            if isinstance(item[img_key], dict) and "img" in item[img_key]:
+                                item[img_key] = item[img_key]["img"]
         # 1. 判断 Key 是否以 "_images" 结尾，且值是列表 (符合你的 xxx_images 结构)
         if (key == 'images' or key.endswith('_images')) and isinstance(value, list):
             for item in value:
                 # 确保 item 是字典，且包含 'img' 键
-                if isinstance(item, dict) and 'img' in item:
-                    _convert_base64_to_image(doc, item, 'img')
+                if isinstance(item, dict):
+                    # 【核心修改】：不再只查 'img'，而是遍历该字典所有的 key
+                    # 使用 list(item.keys()) 创建副本进行遍历，以防在修改字典时报错（虽此处只修改值不增删键，但这是好习惯）
+                    for sub_key in list(item.keys()):
+                        # 判断子键是否以 img 开头 (覆盖了 img, img1, img2, img3 ...)
+                        if sub_key.startswith('img'):
+                            _convert_base64_to_image(doc, item, sub_key)
         elif isinstance(value, dict):
             process_images_in_context(doc, value)
     return context
@@ -488,10 +503,10 @@ def get_mock_context():
             ]
         },
         "var_B_2_table_1": {
-            "date_in": "",
-            "date_out": "",
-            "firm": "",
-            "personnel": "",
+            "date_in": "未提供",
+            "date_out": "未提供",
+            "firm": "未提供",
+            "personnel": "未提供",
         },
         "var_B_2_1_images": [
             {
@@ -501,11 +516,11 @@ def get_mock_context():
         ],
         "var_B_2_table_2": {
             "text": {
-                "date_in": "",
-                "date_out": "",
-                "firm": "",
-                "site": "",
-                "personnel": "",
+                "date_in": "未提供",
+                "date_out": "未提供",
+                "firm": "未提供",
+                "site": "未提供",
+                "personnel": "未提供",
             },
             "images": [
                 {
@@ -532,8 +547,8 @@ def get_mock_context():
         },
         "var_B_3_table_3": {
             "text": {
-                "name": "",
-                "date": "",
+                "name": "未提供",
+                "date": "未提供",
             },
             "images": [
                 {
@@ -544,7 +559,7 @@ def get_mock_context():
         },
         "var_B_3_table_4": {
             "text": {
-                "date": "",
+                "date": "未提供",
             },
             "images": [
                 {
@@ -556,22 +571,22 @@ def get_mock_context():
         "var_B_4_table_1": {
             "rooms": [{
                 "idx": 1,
-                "v1": "",
-                "v2": "",
-                "v3": "",
+                "v1": "未提供",
+                "v2": "未提供",
+                "v3": "未提供",
             }],
         },
         "var_B_4_1_images": [
             {
-                "img1": "",
-                "img2": "",
-                "img3": ""
+                "img1": "暂无图片",
+                "img2": "暂无图片",
+                "img3": "暂无图片"
             },
         ],
         "var_B_5_table_1": {
             "text": {
-                "name": "",
-                "date": "",
+                "name": "未提供",
+                "date": "未提供",
             },
             "images": [
                 {   

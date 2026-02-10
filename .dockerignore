@@ -1,0 +1,9 @@
+.dockerignore
+
+**/.venv
+**/__pycache__
+**/.git
+**/target
+**/dist
+**/*.pyc
+**/node_modules

@@ -1,0 +1,42 @@
+[package]
+name = "zkp_warmup"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# ==================== 核心代数库 ====================
+ark-std = { version = "0.4", default-features = false, features = ["std", "parallel"] }
+ark-serialize = { version = "0.4", default-features = false, features = ["std", "derive"] }
+ark-ff = { version = "0.4", default-features = false, features = ["std", "parallel"] }
+ark-ec = { version = "0.4", default-features = false, features = ["std", "parallel"] }
+ark-poly = { version = "0.4", default-features = false, features = ["std", "parallel"] }
+
+# ==================== SNARK/R1CS 系统 ====================
+ark-relations = { version = "0.4", default-features = false, features = ["std"] }
+ark-snark = "0.4"
+ark-groth16 = { version = "0.4", default-features = false, features = ["std", "parallel", "r1cs"] }
+ark-r1cs-std = { version = "0.4", default-features = false, features = ["std", "parallel"] }
+
+# ==================== 密码学原语 (完整 features) ====================
+ark-crypto-primitives = { version = "0.4", default-features = false, features = [
+    "std", "parallel", "r1cs",
+    "crh", "sponge", "merkle_tree", "commitment", "signature", "snark", "prf", "encryption"
+] }
+ark-poly-commit = { version = "0.4", default-features = false, features = ["std", "parallel", "r1cs"] }
+
+# ==================== Pairing-friendly 曲线 ====================
+ark-bls12-381 = { version = "0.4", default-features = false, features = ["std", "curve"] }
+ark-bn254 = { version = "0.4", default-features = false, features = ["std", "curve"] }
+ark-bls12-377 = { version = "0.4", default-features = false, features = ["std", "curve", "r1cs"] }
+
+# ==================== 嵌入曲线 (用于电路内签名验证) ====================
+ark-ed-on-bls12-381 = { version = "0.4", default-features = false, features = ["std", "r1cs"] }
+ark-ed-on-bls12-377 = { version = "0.4", default-features = false, features = ["std", "r1cs"] }
+ark-ed-on-bn254 = { version = "0.4", default-features = false, features = ["std", "r1cs"] }
+
+# ==================== 工具库 ====================
+rand = "0.8"
+sha2 = "0.10"
+blake2 = "0.10"
+hex = "0.4"
+digest = "0.10"

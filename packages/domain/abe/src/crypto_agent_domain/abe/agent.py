@@ -12,7 +12,7 @@ from langchain.agents import AgentState
 
 
 class ABEAgent(DomainAgent):
-    name = "ABE Agent"
+    name = "属性加密智能体"
     description = "Attribute-Based Encryption (ABE) expert agent with advisor, planning, and coding workflows."
 
     def build_graph(self, checkpointer: BaseCheckpointSaver = None, backend = None):

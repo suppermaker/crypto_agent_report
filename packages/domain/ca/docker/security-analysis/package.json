@@ -1,0 +1,10 @@
+{
+  "name": "ca-security-analysis",
+  "version": "1.0.0",
+  "description": "Crypto CA Security Analysis with CLAASP and opencode-ai",
+  "dependencies": {
+    "opencode-ai": "^latest"
+  },
+  "author": "",
+  "license": "MIT"
+}

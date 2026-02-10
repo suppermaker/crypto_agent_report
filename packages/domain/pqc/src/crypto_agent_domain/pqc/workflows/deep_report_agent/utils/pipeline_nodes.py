@@ -62,10 +62,9 @@ def render(state: ReportState) -> Dict[str, Any]:
     url = str(getattr(state, "final_docx_path", "") or "").strip()
     if upload_to_oss and url:
         final_content = (
-            "报告已生成完成。\n\n"
-            f"**标题**: {title}\n"
-            f"**下载链接**: {url}\n"
-            f"[下载报告]({url})\n\n"
+            # "报告已生成完成。\n\n"
+            # f"**标题**: {title}\n"
+            f"\n\n{url}\n"
         )
     else:
         final_content = (

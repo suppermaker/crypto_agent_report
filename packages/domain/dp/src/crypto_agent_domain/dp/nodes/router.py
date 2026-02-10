@@ -1,11 +1,14 @@
 from typing import Literal
+
 from langchain.agents import create_agent
 from langchain.tools import tool
 from langgraph.types import Command
+
+from crypto_agent_core.tools.files import return_sandbox_file
+from crypto_agent_domain.dp.utils.middleware import build_chat_middlewares
 from crypto_agent_infra.llm.completion.qwen import qwen3_max
 
 
-# 路由提示词
 ROUTER_SYSTEM_PROMPT = """你是一个差分隐私（Differential Privacy, DP）领域的智能路由助手。
 
 你的任务是分析用户的请求，判断其性质，并选择合适的工作流来处理：
@@ -27,17 +30,9 @@ ROUTER_SYSTEM_PROMPT = """你是一个差分隐私（Differential Privacy, DP）
 请仔细分析用户的请求，并使用相应的工具进行路由跳转。"""
 
 
-# 路由工具：跳转到 code_generate 工作流
 @tool
 def route_to_code_generate() -> Command[Literal["code_generate_workflow"]]:
-    """
-    当用户的请求涉及编程任务、代码生成、代码实现等时，调用此工具跳转到 code_generate 工作流。
-    
-    适用场景：
-    - 用户要求实现某个差分隐私算法
-    - 用户需要代码示例或代码生成
-    - 用户询问如何编程实现某个DP功能
-    """
+    """跳转到 code_generate 工作流处理编程相关请求。"""
     print("🔀 路由决策：跳转到 code_generate 工作流")
     return Command(
         goto="code_generate_workflow",
@@ -45,17 +40,9 @@ def route_to_code_generate() -> Command[Literal["code_generate_workflow"]]:
     )
 
 
-# 路由工具：跳转到 common_chat 工作流
 @tool
 def route_to_common_chat() -> Command[Literal["common_chat_workflow"]]:
-    """
-    当用户的请求只是询问差分隐私的概念、原理、理论知识时，调用此工具跳转到 common_chat 工作流。
-    
-    适用场景：
-    - 用户询问差分隐私是什么
-    - 用户询问某个DP概念或原理
-    - 用户需要理论解释而非代码实现
-    """
+    """跳转到 common_chat 工作流处理知识问答请求。"""
     print("🔀 路由决策：跳转到 common_chat 工作流")
     return Command(
         goto="common_chat_workflow",
@@ -63,10 +50,16 @@ def route_to_common_chat() -> Command[Literal["common_chat_workflow"]]:
     )
 
 
-# 创建路由器代理
-router_agent = create_agent(
-    model=qwen3_max,
-    tools=[route_to_code_generate, route_to_common_chat],
-    system_prompt=ROUTER_SYSTEM_PROMPT
-)
+def build_router_agent(backend=None):
+    tools = [route_to_code_generate, route_to_common_chat]
+    if backend is not None:
+        tools.append(return_sandbox_file(backend))
+    return create_agent(
+        model=qwen3_max,
+        tools=tools,
+        system_prompt=ROUTER_SYSTEM_PROMPT,
+        middleware=build_chat_middlewares(backend),
+    ).with_config(tags=["internal::progress"])
 
+
+router_agent = build_router_agent()

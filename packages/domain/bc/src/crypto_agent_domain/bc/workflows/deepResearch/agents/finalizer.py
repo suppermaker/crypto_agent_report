@@ -15,19 +15,27 @@ import json
 import re
 import sys
 import time
-from typing import Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from ..prompts import SYNTHESIS_PROMPT
-from ..memory import HypothesisRecord, EvidenceRecord, CritiqueRecord, VerificationRecord
 from ..evidence_compact import compact_evidence_map_for_snapshot
 from ..state import ResearchState
 from ..tools import source_tier
+from ..live_output import emit_text
 from crypto_agent_infra.llm.completion.qwen import qwen3_max
-from langchain_core.messages import HumanMessage
+from crypto_agent_domain.bc.workflows.deepResearch.llm_utils import safe_chat_text
 
 from dotenv import load_dotenv
 
 load_dotenv(override=True)
+
+if TYPE_CHECKING:
+	from ..memory import CritiqueRecord, EvidenceRecord, HypothesisRecord, VerificationRecord
+else:
+	HypothesisRecord = Dict[str, Any]  # type: ignore[assignment]
+	EvidenceRecord = Dict[str, Any]  # type: ignore[assignment]
+	CritiqueRecord = Dict[str, Any]  # type: ignore[assignment]
+	VerificationRecord = Dict[str, Any]  # type: ignore[assignment]
 
 
 
@@ -44,61 +52,14 @@ def _build_safe_prompt(prompt: str) -> str:
 
 
 def _safe_chat(prompt: str, stream_output: bool = True) -> str:
-	def _is_transient_network_error(exc: Exception) -> bool:
-		name = exc.__class__.__name__
-		msg = str(exc).lower()
-		if name in {"APIConnectionError", "RemoteProtocolError", "ReadError", "ConnectError"}:
-			return True
-		if "incomplete chunked read" in msg:
-			return True
-		if "peer closed connection" in msg:
-			return True
-		if "connection reset" in msg:
-			return True
-		return False
-
-	def _non_streaming_client():
-		try:
-			if hasattr(client, "bind"):
-				return client.bind(streaming=False)
-		except Exception:
-			pass
-		return client
-
-	def _request(text: str) -> str:
-		msg = HumanMessage(content=text)
-		if stream_output:
-			chunks: List[str] = []
-			for chunk in client._stream([msg]):
-				try:
-					part = getattr(chunk.message, "content", "")
-				except Exception:
-					part = ""
-				if part:
-					sys.stdout.write(part)
-					sys.stdout.flush()
-					chunks.append(part)
-			sys.stdout.write("\n")
-			sys.stdout.flush()
-			return "".join(chunks)
-		resp = _non_streaming_client().invoke([msg])
-		return getattr(resp, "content", str(resp))
-
-	safe_prompt_used = False
-	for attempt in range(3):
-		try:
-			return _request(prompt)
-		except Exception as exc:
-			message = str(exc)
-			if "1301" in message and not safe_prompt_used:
-				prompt = _build_safe_prompt(prompt)
-				safe_prompt_used = True
-				continue
-			if _is_transient_network_error(exc) and attempt < 2:
-				stream_output = False
-				time.sleep(0.4 * (2**attempt))
-				continue
-			raise
+	return safe_chat_text(
+		client=client,
+		prompt=prompt,
+		stream_to_frontend=stream_output,
+		stream_to_stdout=False,
+		build_safe_prompt=_build_safe_prompt,
+		max_retries=3,
+	)
 
 
 def _clean_text(value: Optional[str]) -> Optional[str]:
@@ -415,7 +376,16 @@ def render_final_assessment(state: ResearchState) -> str:
         - strips evidence ids like E7 / E2/E3
         - strips process jargon: verifier/adversary/critiques
         """
-        s = str(text or "")
+        raw = str(text or "")
+        indent = ""
+        try:
+            m_indent = re.match(r"^[ \t]{1,8}", raw)
+            if m_indent:
+                indent = m_indent.group(0)
+        except Exception:
+            indent = ""
+
+        s = raw
         s = re.sub(r"\s+", " ", s).strip()
         s = _collapse_cjk_spaced_text(_fix_inline_urls(s))
 
@@ -446,6 +416,8 @@ def render_final_assessment(state: ResearchState) -> str:
 
         s = re.sub(r"^[;；，,、:：]+", "", s).strip()
         s = re.sub(r"[;；，,、:：]+$", "", s).strip()
+        if indent and s:
+            return indent + s
         return s
 
     def _extract_problem_definition_block(text: str, heading: str) -> List[str]:
@@ -711,13 +683,15 @@ def render_final_assessment(state: ResearchState) -> str:
             "可比性控制",
         }
         for raw in lines:
-            s = str(raw or "").strip()
-            if not s:
+            s = str(raw or "")
+            if not s.strip():
                 continue
+            s = s.strip()
             s = s.replace("**", "")
             s = re.sub(r"^\\s*[-•]\\s+", "", s)
             s = re.sub(r"^\\s*\\d+[\\.|）\\)]\\s+", "", s)
             s = s.strip()
+
             # 标题行单独成段
             if s.startswith("【") and s.endswith("】"):
                 if out and out[-1] != "":
@@ -725,14 +699,13 @@ def render_final_assessment(state: ResearchState) -> str:
                 out.append(s)
                 out.append("")
                 continue
+
             s2 = s.rstrip(":：").strip()
             if s2 in subsection_heads:
-                if out and out[-1] != "":
-                    out.append("")
-                out.append(s2)
-                out.append("")
-                continue
-            out.append(s)
+                s = s2
+
+            # 用户期望的最终报告格式：正文统一缩进
+            out.append(f"    {s}")
         # 去掉尾部空行
         while out and out[-1] == "":
             out.pop()
@@ -766,7 +739,7 @@ def render_final_assessment(state: ResearchState) -> str:
             cleaned = _sanitize_user_text(str(item), drop_assumption_words=True)
             cleaned = _filter_text_urls_to_allowed(cleaned)
             if cleaned:
-                sections.append(f"- {cleaned}")
+                sections.append(f"    {cleaned}")
                 sections.append("")
         while sections and sections[-1] == "":
             sections.pop()
@@ -789,7 +762,7 @@ def render_final_assessment(state: ResearchState) -> str:
         cleaned = _sanitize_user_text(str(p), drop_assumption_words=True)
         cleaned = _filter_text_urls_to_allowed(cleaned)
         if cleaned:
-            sections.append(f"- {cleaned}")
+            sections.append(f"    {cleaned}")
             sections.append("")
     while sections and sections[-1] == "":
         sections.pop()
@@ -988,7 +961,7 @@ def render_hypotheses_and_conclusions(
 ) -> str:
 	"""Render a deterministic, state-derived report (no new model calls)."""
 	lines: List[str] = []
-	lines.append("======== 假设与结论 ========")
+	lines.append("======== 初步结论与结论 ========")
 
 	# quick lookup: latest verification per hypothesis
 	verdict_by_hid: Dict[str, str] = {}
@@ -1145,12 +1118,13 @@ def run_finalizer(state: ResearchState) -> ResearchState:
 		_select_synthesis_prompt(str(snapshot.get("task") or state.task or "").strip())
 		+ "\n\n请基于以下研究状态快照输出研究结论对象（JSON），仅输出 JSON："
 		+ "\n字段建议："
-		+ "task, hypotheses_summary, strengths, weaknesses, conflicts, gaps, uncertainties, boundaries, confidence。"
+		+ "task, hypotheses_summary, strengths, weaknesses, conflicts, gaps, uncertainties, boundaries, confidence, final_answer, final_conclusion, narrative, comparison_table。"
 		+ "\n禁止新增假设或证据，禁止作出确定性断言。"
 		+ "\n\n研究状态快照：\n"
 		+ json.dumps(snapshot, ensure_ascii=False)
 	)
 
+	# Do NOT stream JSON to the frontend; parse it and render a deterministic report template.
 	raw_output = _safe_chat(prompt, stream_output=False).strip()
 	parsed = _parse_conclusion_json(raw_output)
 	if parsed is None:
@@ -1160,6 +1134,24 @@ def run_finalizer(state: ResearchState) -> ResearchState:
 	confidence = parsed.get("confidence")
 	state.confidence = float(confidence) if isinstance(confidence, (int, float)) else None
 	state.final_assessment_text = render_final_assessment(state)
+
+	def _emit_report(text: str) -> None:
+		# Emit as small chunks to achieve "true streaming" UX on the frontend.
+		# (Line-by-line emission often arrives too fast and looks like a single batch.)
+		normalized = (text or "").replace("\r\n", "\n").replace("\r", "\n")
+		if normalized and not normalized.endswith("\n"):
+			normalized += "\n"
+		chunk_size = 64
+		delay_s = 0.002
+		for i in range(0, len(normalized), chunk_size):
+			emit_text(normalized[i : i + chunk_size])
+			if delay_s > 0:
+				time.sleep(delay_s)
+
+	try:
+		_emit_report(state.final_assessment_text or "")
+	except Exception:
+		pass
 
 	state.phase = "synthesis"
 	state.is_converged = True

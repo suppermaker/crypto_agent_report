@@ -47,7 +47,24 @@ def static_get_files(message: SystemMessage) -> dict[str, any]:
     except json.JSONDecodeError as e:
         # raise ValueError(f"openwebui_files JSON解析失败: {e}") from e
         return {}
-
+def update_or_generate(content):
+    # 解析用户意图，希望更新数据还是生成报告；生成回复
+    mesg = None
+    res1 = model.invoke([SystemMessage(content = """
+    你是一个意图分析路由工具，请你分析用户消息，判断用户此次对话是否是希望生成报告。
+    如果用户希望直接生成报告，则返回'generate'；
+    如果用户希望解析/提取信息，则返回'update'；
+    注意：只有用户的语义里面只有生成报告的意图时你才可以返回'generate'，如果用户希望解析/提取信息并生成报告，你应该返回'update'；
+    如果用户意图显然不是关于信息提取/解析与报告生成，请你返回other
+            """), HumanMessage(content = content)], config={"callbacks": []}).content
+    
+    if res1 == "generate" or res1 == "update":
+        return res1
+    else:
+        mesg = model.invoke([SystemMessage(content = """
+作为密测智能体，你目前只能够根据用户提供的被测系统资料生成密测报告。你的前置节点已经判断出用户输入内容不在任务规范内，请你根据用户的信息，给出你的回复，引导用户继续提供完整的被测系统资料或者引导用户生成报告。
+            """), HumanMessage(content = content)], config={"callbacks": []}).content
+        return mesg
 def get_files(state: ReportState):
     print("解析文档列表中...")
     print("debug: messages:", state.get("messages", []))
@@ -127,6 +144,8 @@ def parse_user_info(state: ReportState):
     print("检索完毕：", file_text)
     # file_text = str(query("系统名称"))
     user_message = file_text + "\n" + text_message
+    # 为了防止模型报错，阿里模型限制token [1, 30720]
+    user_message = user_message[:20000]
 #     ret = model.invoke(
 #         [
 #             SystemMessage(
@@ -224,8 +243,8 @@ async def update_state(state: ReportState, config: RunnableConfig):
         create_web = requests.post(f"{API_URL}/file/saveReport", json = j)
         print("创建接口发送消息：", j)
         print("创建接口返回结果：", create_web.json())
-        
-        url = f"http://172.18.23.188/measurement/detail/1/{user_id}/{thread_id}"
+        USER_JUMP = os.getenv("USER_JUMP_URL")
+        url = f"{USER_JUMP}/measurement/detail/1/{user_id}/{thread_id}"
         msg = f"🔗 请[点击此处]({url})查看您的系统信息\n✅ 您可以在线检查并进行更新，如您无需修改，将立即为您生成报告。"
         # 发送关键信息表数据
         m_j = { 
@@ -255,8 +274,69 @@ async def update_state(state: ReportState, config: RunnableConfig):
         res_core_json = res_core.json()
         key_info_chapter = res.get("data")
         key_info_chapter["system_info_table"] = res_core_json.get("data", "")
+        # 判断用户意图，生成报告时返回"info_end": True,解析数据时更新数据
+        info_end = False
+        user_want = update_or_generate(state["messages"][-1].content)
+        if user_want == "update":
+            # 发送
+            key_info = state.get("key_info", {})
+            key_info_chapter = {}
+            for section, fields in info_json.items():
+                # section 对应的 dict
+                section_dict: Dict[str, Any] = {}
+                for field in fields:
+                    section_dict[field] = key_info.get(field, None)
+                key_info_chapter[section] = section_dict
+            j ={ 
+                "projectId": "3", 
+                "fileId": "1", 
+                "versionId": "1",
+                "chatId" : thread_id, 
+                "createBy": user_id, 
+                "mapData": key_info_chapter
+            }
+            create_web = requests.post(f"{API_URL}/file/saveReport", json = j)
+            print("更新接口发送消息：", j)
+            print("更新接口返回结果：", create_web.json())
+            # 发送关键信息表数据
+            m_j = { 
+                "projectId": "3", 
+                "fileId": "1", 
+                "versionId": "1",
+                "chatId" : thread_id, 
+                "createBy": user_id, 
+                **state.get("core_info", {})
+            }
+            save_core_info = requests.post(f"{API_URL}/measured/save", json = m_j)
+            print("关键信息表更新状态：", save_core_info)
+
+
+            info_end = False
+            await adispatch_custom_event(
+                "content::custom", # 事件名称
+                {
+                    "chunk": SimpleNamespace(content="被测系统信息已经提取完成，已经准备好为您生成报告。")
+                },
+                config=config # 必须传入 config
+            )
+        elif user_want == "generate":
+            info_end = True
+        else:
+            await adispatch_custom_event(
+                "content::custom", # 事件名称
+                {
+                    "chunk": SimpleNamespace(content=user_want)
+                },
+                config=config # 必须传入 config
+            )
+
+
+        # TODO 临时这样写，需要后端优化
+        key_info_chapter["front_statement"] = {k: key_info[k] for k in key_info if k in ["系统名称"]}
+        key_info_chapter["front_conclusion"] = {k: key_info[k] for k in key_info if k in ["系统名称","部署环境","主要功能","网络结构","服务器部署","安全区域"]}
+        key_info_chapter["front_overall_3_10"] = {k: key_info[k] for k in key_info if k in ["系统名称"]}
         print("key_info_chapter is :", key_info_chapter)
-        return {"info_end": True, "key_info_chapter": key_info_chapter, "key_info": key_info}
+        return {"info_end": info_end, "key_info_chapter": key_info_chapter, "key_info": key_info}
     # return {"info_end": True, "key_info_chapter": {}, "key_info": {}}
 def ask_user(state: ReportState):
     print("询问用户")

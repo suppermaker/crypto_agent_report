@@ -14,14 +14,19 @@ from .pqc_advanced_search import AdvancedWebSearchResult, advanced_web_search
 # These keys are intentionally NOT defined in core/config.py.
 _PQC_DOMAIN_DEFAULTS: Dict[str, Any] = {
     # Optional local vector retrieval
-    "research_vector_search_enabled": False,
-    "research_milvus_uri": str(PROJECT_ROOT / "workspace/milvus_0.6b.db"),
-    "research_milvus_collection": "markdown_collection",
+    # Web search (Tavily) is enabled by default; can be disabled via state.config.
+    "research_tavily_search_enabled": True,
+    "research_vector_search_enabled": True,
+    "research_milvus_uri": "https://milvus.db.cryptollm.net",
+    # Milvus connection params (do NOT use env vars in domain logic)
+    # NOTE: keep pwd empty by default; override via state.config in runtime.
+    "research_milvus_db_name": "db_crypto_pqc",
+    "research_milvus_user": "user_crypto_pqc",
+    "research_milvus_pwd": "xidianDBA",
+    "research_milvus_collection": "papers_collection",
     "research_vector_top_k_per_question": 8,
     "research_vector_rerank_k": 8,
     "research_vector_snippet_max_chars": 400,
-    # Rerank / prompt sizing
-    "research_rerank_passage_max_chars": 3500,
     "research_curation_title_max_chars": 200,
     "research_curation_snippet_max_chars": 300,
 }

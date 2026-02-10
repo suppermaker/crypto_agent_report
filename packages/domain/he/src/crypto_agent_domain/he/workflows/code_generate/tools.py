@@ -4,41 +4,35 @@ import tempfile
 import time
 from typing import Any, List, Literal
 
-from daytona import CreateSandboxFromImageParams, Daytona, DaytonaConfig
+from daytona import CreateSandboxFromSnapshotParams, Daytona, DaytonaConfig
 from langchain.tools import tool
 
 from crypto_agent_capabilities.vector_search import vector_search_with_format_output
 from crypto_agent_infra.storage.vector.milvus_store import MilvusVectorStore
 
-# 调试可以先用本地的milvus-lite数据库，正式上线部署前完成数据入库，换成部署的milvus数据库uri
-MILVUS_URI = "path_to_your_local_db_file"
-# 与入库时的collection名称保持一致
-COLLECTION_NAME = "markdown_collection"
-
-DB_PATH_MAPPING = {
-    "seal": "scripts/data_pipelines/he/seal/milvus_0.6b.db",
-    "openfhe": "scripts/data_pipelines/he/openfhe/milvus_0.6b.db",
-    "tfhe": "scripts/data_pipelines/he/tfhe/milvus_0.6b.db",
-    "tenseal": "scripts/data_pipelines/he/tenseal/milvus_0.6b.db",
-    "default": "scripts/data_pipelines/he/HE/milvus_0.6b.db",  # 默认混合库
+# 1. 配置远程连接
+REMOTE_MILVUS_CONFIG = {
+    "uri": "https://milvus.db.cryptollm.net",
+    "user": "user_crypto_he",
+    "password": "xidianDBA",
+    "db_name": "db_crypto_he",
 }
 
-
-def get_vector_db(library: str):
-    """根据库名获取对应的向量数据库实例"""
-    db_uri = DB_PATH_MAPPING.get(library, DB_PATH_MAPPING["default"])
-
-    # 检查文件是否存在，如果不存在则回退到默认
-    if not os.path.exists(db_uri) and library != "default":
-        print(f"Warning: DB for {library} not found at {db_uri}, using default.")
-        db_uri = DB_PATH_MAPPING["default"]
-
-    return MilvusVectorStore(
-        uri=db_uri,
-        db_name=library,
-        user=os.environ.get("MILVUS_USER", ""),
-        pwd=os.environ.get("MILVUS_PASSWORD", ""),
+# 2. 初始化全局 VectorStore
+# ❌ 删除了 token 参数 (之前报错的原因)
+# ❌ 删除了 embedding 参数 (更早之前报错的原因)
+try:
+    GLOBAL_VECTOR_STORE = MilvusVectorStore(
+        uri=REMOTE_MILVUS_CONFIG["uri"],
+        user=REMOTE_MILVUS_CONFIG["user"],
+        pwd=REMOTE_MILVUS_CONFIG["password"],
+        db_name=REMOTE_MILVUS_CONFIG["db_name"],
+        # ⚠️ 这里没有任何其他参数了，绝对纯净！
     )
+    print("✅ 远程向量数据库连接初始化成功。")
+except Exception as e:
+    print(f"❌ 向量数据库连接失败: {e}")
+    GLOBAL_VECTOR_STORE = None
 
 
 @tool
@@ -47,25 +41,31 @@ def recall(
     target_library: Literal[
         "seal", "openfhe", "tfhe", "tenseal", "default"
     ] = "default",
-    user_persona: Literal["Developer", "Researcher"] = "Developer",  # [新增参数]
+    user_persona: Literal["Developer", "Researcher"] = "Developer",
 ):
     """
     Search for relevant documents based on user intent and persona.
 
     Args:
         keywords: The search queries.
-        target_library: The specific HE library to search.
+        target_library: The specific HE library to search (e.g., 'seal'). This determines which knowledge base collection is queried.
         user_persona: The identified role of the user.
-                      'Developer' focuses on high-level APIs and examples.
-                      'Researcher' focuses on internal implementation and algorithms.
+                          'Developer' focuses on high-level APIs and examples.
+                          'Researcher' focuses on internal implementation and algorithms.
     """
-    # 这里的 vector_search 依然只需要 keywords 和 library
-    # user_persona 这个参数虽然这里不用来搜索，但它的主要目的是让 LLM 显式传参，
-    # 方便我们在 Graph 节点中拦截并保存到 State 里。
+    # 1. 动态决定集合名称
+    # 规则：default -> 查 "HE" 表；其他 -> 查对应库名表 (如 "seal")
+    real_collection_name = "HE" if target_library == "default" else target_library
+
+    if GLOBAL_VECTOR_STORE is None:
+        return "Error: Vector database connection is not available."
+
+    # 2. 执行搜索
+    # 关键点：我们在搜索时才传入 collection_name，这与 DP 智能体的用法一致
     return vector_search_with_format_output(
         keywords,
-        vector_store=get_vector_db(target_library),
-        collection_name=COLLECTION_NAME,
+        vector_store=GLOBAL_VECTOR_STORE,
+        collection_name=real_collection_name,
         prompt_after="",
     )
 
@@ -154,10 +154,18 @@ def run_polyglot_interpreter(code_snippets: List[str]) -> List[Any]:
         config = DaytonaConfig(api_key=api_key)
         daytona = Daytona(config=config)
 
-        # 2. 创建沙箱
-        # 使用包含 HE 环境的自定义镜像
-        # print("🔌 [Daytona] Creating sandbox environment...")
-        sandbox_params = CreateSandboxFromImageParams(image="dcims/fhe-env:v1")
+        # 2. 创建沙箱 - 使用快照而不是镜像
+        # 生成唯一的沙箱名称
+        sandbox_name = f"fhe-execution-sandbox-{int(time.time())}"
+
+        # 从环境变量获取快照名称
+        snapshot_name = os.getenv("FHE_ENV_SNAPSHOT", "dcims/fhe-env:v1")
+
+        # 使用快照创建沙箱
+        sandbox_params = CreateSandboxFromSnapshotParams(
+            name=sandbox_name,
+            snapshot=snapshot_name
+        )
         sandbox = daytona.create(sandbox_params)
 
     except Exception as e:
