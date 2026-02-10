@@ -59,7 +59,7 @@ class REPORTAgent(DomainAgent):
         但为了简单，我们在本节点直接执行工具调用，捕获 Command 并返回。
         """
         messages = state["messages"]
-        system_prompt = "你是密测报告生成以及图像解析的路由助手。根据用户意图选择合适的工具跳转。如果涉及图片解析去image，涉及报告生成去report。"
+        system_prompt = "你是密测报告生成以及图像解析的路由助手。根据用户意图选择合适的工具跳转。如果涉及图片解析去image，涉及报告生成,报告文件里面的信息提取以及从报告或文件中提取图片去report。"
         
         # 1. 调用 LLM
         model_tool = qwen3_max.bind_tools([route_to_image_agent, route_to_report_agent, finish_task])
