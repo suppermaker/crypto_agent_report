@@ -172,3 +172,34 @@ def call_qwen_vl(base64_str: str) -> dict:
     except Exception as e:
         print(f"❌ API 调用异常: {str(e)}")
         return {"error": f"Exception: {str(e)}"}
+
+
+def call_qwen_text(prompt: str, max_tokens: int = 100, temperature: float = 0.1) -> str:
+    """
+    调用 Qwen 文本模型进行意图分类
+    """
+    try:
+        messages = [
+            {
+                "role": "user",
+                "content": prompt
+            }
+        ]
+
+        response = client.chat.completions.create(
+            model=MODEL_CONFIG['model'],  # 复用配置，qwen2.5-vl 也支持纯文本
+            messages=messages,
+            temperature=temperature,
+            top_p=MODEL_CONFIG.get('top_p', 0.1),
+            max_tokens=max_tokens,
+            response_format={"type": "json_object"}
+        )
+
+        content = response.choices[0].message.content
+        # 清理 markdown 标记
+        clean_json = content.replace("```json", "").replace("```", "").strip()
+        return clean_json
+
+    except Exception as e:
+        print(f"❌ 文本 API 调用异常：{str(e)}")
+        return None

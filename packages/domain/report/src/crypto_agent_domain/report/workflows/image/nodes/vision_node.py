@@ -117,6 +117,93 @@ def ensure_b4_1_format(images_data: List) -> List[Dict[str, str]]:
 
     return formatted_list
 
+# ================= LLM 意图分类 =================
+def classify_extract_intent(user_message: str) -> Tuple[bool, float]:
+    """
+    使用 Qwen 模型判断用户是否有提取图片的意图
+    返回：(是否是提取意图，置信度 0-1)
+    """
+    # 快速预检查：完全不相关的直接返回
+    if not any(kw in user_message for kw in ["图片", "图像", "图", "照片", "截图", "附件", "文件", "文档"]):
+        return False, 0.0
+
+    intent_prompt = f"""你是一个意图分类助手。请判断用户输入是否包含"从文档/文件/附件中提取、查看、分析图片"的意图。
+
+用户输入："{user_message}"
+
+请只回答一个 JSON 对象，不要有其他内容：
+{{"is_extract": true/false, "confidence": 0.0-1.0}}
+
+判断标准：
+- 用户想从文档/文件/附件中提取、查看、分析、显示图片 → true
+- 用户询问图片内容、数量、信息 → true
+- 普通聊天或其他问题 → false
+"""
+
+    try:
+        # 调用 Qwen 文本模型（复用 call_qwen_vl，只传文本）
+        from ..core.processor import call_qwen_text  # 需要确认是否有这个函数
+
+        response = call_qwen_text(intent_prompt, max_tokens=50, temperature=0.1)
+
+        # 解析 JSON
+        import json
+        # 提取 JSON 部分（防止模型输出多余内容）
+        json_match = re.search(r'\{[^}]+\}', response)
+        if json_match:
+            result = json.loads(json_match.group())
+            is_extract = result.get("is_extract", False)
+            confidence = result.get("confidence", 0.5)
+            return is_extract, float(confidence)
+        else:
+            # 降级处理
+            return _fallback_keyword_match(user_message)
+
+    except Exception as e:
+        print(f"⚠️ LLM 意图分类失败，降级到关键词匹配：{e}")
+        return _fallback_keyword_match(user_message)
+
+
+def _fallback_keyword_match(user_message: str) -> Tuple[bool, float]:
+    """降级关键词匹配（LLM 失败时使用）"""
+    user_message_lower = user_message.lower()
+
+    keywords = [
+        "提取图片", "提取图像", "抽取图片", "拿出图片", "图片提取",
+        "显示图片", "图片解析", "文档图片", "文件图片", "所有图片",
+        "全部图片", "图片列表", "提取文件图片", "提取文档图片",
+        "文件里的图片", "文档里的图片", "附件图片", "图片都",
+        "图片.*出来", "图片.*显示", "图片.*看", "文件.*图片",
+        "文档.*图片", "图片.*提取", "图片.*解析", "图片.*分析",
+        "图片.*内容", "图片.*信息", "图片.*全部", "图片.*所有",
+    ]
+
+    # 关键词匹配
+    for kw in ["提取图片", "提取图像", "图片提取", "文档图片", "文件图片", "附件图片"]:
+        if kw in user_message_lower:
+            return True, 0.9
+
+    # 正则匹配
+    patterns = [r"提取.*图片", r"抽取.*图片", r"图片.*出来", r"文件.*图片",
+                r"文档.*图片", r"图片.*提取", r"图片.*解析", r"图片.*分析"]
+    for pattern in patterns:
+        if re.search(pattern, user_message_lower):
+            return True, 0.8
+
+    # 包含"图片"的请求句
+    if "图片" in user_message_lower:
+        if any(kw in user_message_lower for kw in ["帮", "请", "能", "可以", "要", "想"]):
+            return True, 0.6
+
+    return False, 0.0
+
+
+# 异步版本（用于 async 上下文）
+async def classify_extract_intent_async(user_message: str) -> Tuple[bool, float]:
+    """异步版本的意图分类"""
+    return await asyncio.to_thread(classify_extract_intent, user_message)
+
+
 
 def init_complex_vars(data: dict):
     special_vars = [
@@ -298,17 +385,24 @@ async def vision_node(state, config: RunnableConfig):
     user_message_lower = user_message.lower()
 
     # 图片提取关键词
-    extract_keywords = [
-        "提取图片", "提取图像", "抽取图片", "文档中的图片",
-        "把图片拿出来", "图片提取", "显示图片", "图片解析",
-        "从文档里提取图片", "文档图片", "文件图片", "图片全部",
-        "所有图片", "图片列表"
-    ]
+#     extract_keywords = [
+#         "提取图片", "提取图像", "抽取图片", "文档中的图片",
+#         "把图片拿出来", "图片提取", "显示图片", "图片解析",
+#         "从文档里提取图片", "文档图片", "文件图片", "图片全部",
+#         "所有图片", "图片列表"
+#     ]
+#
+#     is_extract_mode = any(keyword in user_message_lower for keyword in extract_keywords)
+#     if is_extract_mode:
+#         print("🎯 检测到图片提取意图，进入图片提取模式")
 
-    is_extract_mode = any(keyword in user_message_lower for keyword in extract_keywords)
+    # 调用 LLM 进行意图分类
+    is_extract_mode, extract_confidence = await classify_extract_intent_async(user_message)
 
     if is_extract_mode:
-        print("🎯 检测到图片提取意图，进入图片提取模式")
+        print(f"🎯 [LLM] 检测到图片提取意图 (置信度：{extract_confidence:.2f})，进入图片提取模式")
+    else:
+        print(f"🔍 [LLM] 非提取意图 (置信度：{extract_confidence:.2f})，进入普通处理模式")
 
     session_file = get_session_file_path(thread_id)
     current_storage = load_session_data(session_file)
