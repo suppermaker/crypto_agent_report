@@ -175,6 +175,7 @@ workspace/
 
 .idea
 .DS_Store
+.cursorignore
 
 baselines/
 sft/wandb
