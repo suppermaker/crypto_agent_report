@@ -301,6 +301,7 @@ def get_mock_context():
         "var_2_2_images": [
             {
                 "img": "暂无图片",
+                "display_title": "无",
                 "txt": ""
             }
         ],
@@ -380,6 +381,7 @@ def get_mock_context():
         "var_3_2_3_images": [
             {
                 "img": "暂无图片",
+                "display_title": "无",
                 "txt": ""
             }
         ],
@@ -417,11 +419,13 @@ def get_mock_context():
             {
                 # 测试带前缀的情况
                 "img": f"暂无图片", 
+                "display_title": "无",
                 "txt": ""
             },
             {
                 # 测试不带前缀的情况
                 "img": "暂无图片", 
+                "display_title": "无",
                 "txt": ""
             }
         ],
@@ -444,6 +448,7 @@ def get_mock_context():
             {
                 # 测试带前缀的情况
                 "img": "暂无图片", 
+                "display_title": "无",
                 "txt": ""
             },
         ],
@@ -451,6 +456,7 @@ def get_mock_context():
             {
                 # 测试带前缀的情况
                 "img": "暂无图片", 
+                "display_title": "无",
                 "txt": ""
             }
         ],
@@ -458,18 +464,21 @@ def get_mock_context():
             {
                 # 测试带前缀的情况
                 "img": "暂无图片", 
+                "display_title": "无",
                 "txt": ""
             },
         ],
         "var_A_5_images": [
             {
                 "img": "暂无图片", 
+                "display_title": "无",
                 "txt": ""
             }
         ],
         "var_A_6_images": [
             {
                 "img": "暂无图片", 
+                "display_title": "无",
                 "txt": ""
             }
         ],
@@ -477,6 +486,7 @@ def get_mock_context():
             {
                 # 测试带前缀的情况
                 "img": "暂无图片", 
+                "display_title": "无",
                 "txt": ""
             }
         ],
@@ -484,6 +494,7 @@ def get_mock_context():
             {
                 # 测试带前缀的情况
                 "img": "暂无图片", 
+                "display_title": "无",
                 "txt": ""
             }
         ],

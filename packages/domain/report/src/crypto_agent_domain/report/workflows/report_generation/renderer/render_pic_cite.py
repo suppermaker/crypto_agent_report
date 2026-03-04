@@ -6,9 +6,9 @@ import re
 
 
 # 图编号正则：图 + [A-G] + . + [0-9] + - + [0-100]
-# 题注：段落中包含“图A.1-1 ”（末尾有空格）则在该段加书签
+# 题注：**整段以**“图A.1-1”开头的才视为图题，避免正文里“……如图A.1-1所示”这类引用被误判成题注
 FIGURE_CAPTION_PATTERN = re.compile(
-    r"图([A-G])\.([0-9])-(100|[0-9]|[1-9][0-9])\s+"
+    r"^图([A-G])\.([0-9])-(100|[0-9]|[1-9][0-9])(?:\s+|$)"
 )
 # 引用：段落中包含“A.1-1”（如 A.1-1、B.2-10）则把该处替换为 REF 字段，显示为“图A.1-1”
 FIGURE_REF_PATTERN = re.compile(
@@ -23,9 +23,27 @@ def _figure_label_to_bookmark_name(letter: str, num1: str, num2: str) -> str:
 
 def add_bookmark_to_paragraph(paragraph, bookmark_name: str, bookmark_id: int) -> None:
     """
-    在指定段落上加一个书签，书签范围为整个段落。
+    在指定段落中加一个书签，只包住该段落里的纯文本 run（w:t），
+    不把同一段落中的图片、绘图等对象算进书签范围，避免在 Word 中看起来像是“整格/整表格”都被加了标签。
     """
     p = paragraph._p  # 底层 w:p
+    # 收集当前段落中，真正包含文本（w:t）的 run 节点，忽略图片等非文本内容
+    text_runs = []
+    for el in p.iter():
+        # 只关心 run 节点（w:r）
+        if not el.tag.endswith("}r"):
+            continue
+        # 这个 run 下面是否有非空的 w:t
+        has_text = False
+        for t in el.iter():
+            if t.tag.endswith("}t") and (t.text is not None):
+                has_text = True
+                break
+        if has_text:
+            text_runs.append(el)
+
+    if not text_runs:
+        return
 
     # bookmarkStart
     bookmark_start = OxmlElement("w:bookmarkStart")
@@ -36,10 +54,11 @@ def add_bookmark_to_paragraph(paragraph, bookmark_name: str, bookmark_id: int) -
     bookmark_end = OxmlElement("w:bookmarkEnd")
     bookmark_end.set(qn("w:id"), str(bookmark_id))
 
-    # 把 bookmarkStart 插到最前面，bookmarkEnd 放到最后
-    p.insert(0, bookmark_start)
-    p.append(bookmark_end)
-
+    # 只包住当前段落内的“有文字的 run”，不跨到段落/表格外
+    first_run = text_runs[0]
+    last_run = text_runs[-1]
+    first_run.addprevious(bookmark_start)
+    last_run.addnext(bookmark_end)
 
 def replace_para_with_ref_field(paragraph, bookmark_name: str, display_text: str) -> None:
     """
@@ -176,3 +195,5 @@ def post_process_with_python_docx(TEMPLATE_PATH: str, FINAL_OUTPUT_PATH: str | N
     doc.save(out_path)
     print(f"✅ 图片交叉引用处理完成。")
 
+if __name__ == "__main__":
+    post_process_with_python_docx("./generated_report/crypto_report_20260304_215720.docx")
