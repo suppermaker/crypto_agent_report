@@ -543,73 +543,140 @@ async def vision_node(state, config: RunnableConfig):
 
         target_var = res.get('target_variable', 'var_attachments_images')
         description = res.get('description', '无描述')
+        category_name = res.get('category_name', '附件')
         structured_data = res.get('structured_data', {})
 
+        figure_order = ""
+
+
+
+        # 1. 确定基础编号规则
+        if target_var == "var_2_2_images":
+            figure_order = "图2-1" # 固定
+            # 如果 category_name 为空，给个默认值
+            if not category_name or category_name == "附件": 
+                category_name = "网络拓扑图"
+                
+        elif target_var == "var_3_2_3_images":
+            figure_order = "图3-1" # 固定
+            if not category_name or category_name == "附件":
+                category_name = "测评工具接入点示意图"
+                
+        elif target_var.startswith("var_A_"):
+            # 提取 A.x 中的 x
+            # var_A_1_images -> 1, var_A_2_images -> 2
+            match = re.search(r'var_A_(\d+)_images', target_var)
+            if match:
+                section_num = match.group(1)
+                # 计算当前是该类别的第几张图 (索引 + 1)
+                current_list = current_storage.get(target_var, [])
+                if not isinstance(current_list, list):
+                    current_list = []
+                index = len(current_list) + 1
+                figure_order = f"图A.{section_num}-{index}"
+            else:
+                figure_order = "图A.X-X" # 兜底
+            
+            # 补全 category_name 以防模型没返回
+            name_map = {
+                "var_A_1_images": "物理与环境安全",
+                "var_A_2_images": "网络与通信安全",
+                "var_A_3_images": "设备与计算安全",
+                "var_A_4_images": "应用与数据安全",
+                "var_A_5_images": "管理制度",
+                "var_A_6_images": "人员管理",
+                "var_A_7_images": "建设与运行",
+                "var_A_8_images": "应急处置"
+            }
+            if not category_name or category_name == "附件":
+                category_name = name_map.get(target_var, "测评证据")
+
+        else:
+            # 其他类别（如证书、附录B非结构化等）暂时不强制图序，或按需扩展
+            figure_order = "" 
+
+        if figure_order:
+            display_title = f"{figure_order} {category_name}"
+        else:
+            display_title = category_name
+
+        # 2. 构建完整的标题字符串 (用于前端展示，可选)
+        full_title = f"{figure_order} {category_name}" if figure_order else category_name
+
+        # 辅助函数：获取或初始化列表
+        def get_or_init_list(var):
+            if var not in current_storage:
+                current_storage[var] = []
+            if not isinstance(current_storage[var], list):
+                current_storage[var] = []
+            return current_storage[var]
+
+
         # 存储到session
-        if target_var in ["var_B_1_table_1", "var_B_2_table_2", "var_B_3_table_3", "var_B_3_table_4",
-                          "var_B_5_table_1"]:
-            current_storage[target_var]["images"].append({"img": img_b64, "txt": description})
+        if target_var in ["var_B_1_table_1", "var_B_2_table_2", "var_B_3_table_3", "var_B_3_table_4", "var_B_5_table_1"]:
+            # 表格类结构
+            current_storage[target_var]["images"].append({
+                "img": img_b64, 
+                "txt": description,
+                "display_title": display_title
+            })
             if structured_data:
                 valid_keys = current_storage[target_var]["text"].keys()
                 clean_data = {k: v for k, v in structured_data.items() if k in valid_keys and v and v != "/"}
                 current_storage[target_var]["text"].update(clean_data)
 
         elif target_var in ["var_B_2_1", "var_B_3_table_1", "var_B_3_table_2"]:
-            current_storage[target_var]["images"].append({"img": img_b64, "txt": description})
+            current_storage[target_var]["images"].append({
+                "img": img_b64, 
+                "txt": description,
+                "display_title": display_title
+            })
 
 
         # 在 vision_node 函数的图片处理部分：
         elif target_var == "var_B_4_1_images":
-            target_list = current_storage[target_var]
-
-            # 确保列表格式正确
-            target_list = ensure_b4_1_format(target_list)
-
+            # 人员资质特殊逻辑
+            target_list = ensure_b4_1_format(current_storage[target_var])
             placed = False
-
-            # 查找第一个有空位的元素
             for item in target_list:
                 if not item["img1"]:
                     item["img1"] = img_b64
                     item["txt1"] = description
-                    placed = True
-                    break
+                    item["display_title1"] = display_title
+                    placed = True; break
                 elif not item["img2"]:
                     item["img2"] = img_b64
                     item["txt2"] = description
-                    placed = True
-                    break
+                    item["display_title2"] = display_title
+                    placed = True; break
                 elif not item["img3"]:
                     item["img3"] = img_b64
                     item["txt3"] = description
-                    placed = True
-                    break
-
-            # 如果所有现有元素都满了，添加新元素
+                    item["display_title3"] = display_title
+                    placed = True; break
             if not placed:
                 new_item = {
-                    "img1": img_b64,
-                    "txt1": description,
-                    "img2": "",
-                    "txt2": "",
-                    "img3": "",
-                    "txt3": ""
+                    "img1": img_b64, "txt1": description, "display_title1": display_title,
+                    "img2": "", "txt2": "", "display_title2": "",
+                    "img3": "", "txt3": "", "display_title3": ""
                 }
                 target_list.append(new_item)
-
             current_storage[target_var] = target_list
 
         else:
-            if target_var not in current_storage:
-                current_storage[target_var] = []
-            if isinstance(current_storage[target_var], dict):
-                current_storage[target_var] = []
-            current_storage[target_var].append({"img": img_b64, "txt": description})
+            # 通用列表存储 (附录A及其他)
+            target_list = get_or_init_list(target_var)
+            target_list.append({
+                "img": img_b64, 
+                "txt": description,
+                "display_title": display_title
+            })
+            current_storage[target_var] = target_list
 
         # 添加到输出列表
-        output_details.append({
-            "type": "new",
+        output_details.append({ 
             "cat": READABLE_NAMES.get(target_var, target_var),
+            "display_title": display_title, # 【修改】传递合成后的标题
             "txt": description,
             "struct": structured_data,
             "source": source
@@ -617,9 +684,17 @@ async def vision_node(state, config: RunnableConfig):
 
     # B. 处理缓存图片
     for item in cached_display_items:
+        # 缓存图片也需要构建 display_title，如果之前没存，这里简单处理直接用 cat 或 txt
+        # 假设缓存项里可能没有拆分好的 figure_order，直接使用已有的信息
+        cache_title = item.get("display_title") 
+        if not cache_title:
+             # 如果是旧数据没有 display_title，尝试用 cat 代替，或者保持原样
+             cache_title = item.get("cat", "图片")
+        
         output_details.append({
             "type": "cached",
             "cat": READABLE_NAMES.get(item["cat"], item["cat"]),
+            "display_title": cache_title, # 【修改】
             "txt": item["txt"],
             "struct": None,
             "source": item["source"]
@@ -660,8 +735,11 @@ async def vision_node(state, config: RunnableConfig):
     msg_lines = [f"✅ **已分析图片内容:**"]
 
     for i, detail in enumerate(visible_outputs):
-        icon = "🆕" if detail["type"] == "new" else "🔄"
-        msg_lines.append(f"### {icon} 图片 {i + 1}: {detail['cat']}")
+        icon = "🆕" if detail.get("type") != "cached" else "🔄" # 稍微优化一下图标逻辑
+        
+        # 【修改点 2】在消息中使用 display_title
+        title_str = detail.get("display_title", "未命名图片")
+        msg_lines.append(f"### {icon} {title_str}")
         msg_lines.append(f"> **内容分析**: {detail['txt']}")
         # if detail.get("struct"):
             # msg_lines.append(f"> **提取数据**: {json.dumps(detail['struct'], ensure_ascii=False)}")
