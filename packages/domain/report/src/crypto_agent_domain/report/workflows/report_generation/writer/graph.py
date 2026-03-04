@@ -90,6 +90,7 @@ async def node_write_chapter(state: ReportState, config: RunnableConfig) -> dict
 
     # 2. 准备上下文 
     schema = get_schema(chap_id)
+    thread_id = config.get("configurable", {}).get("thread_id", "default_user")
     
     # 如果该章节没有 prompt，直接跳过
     if not schema.prompts:
@@ -108,6 +109,11 @@ async def node_write_chapter(state: ReportState, config: RunnableConfig) -> dict
             print(f"    [Warn] {chap_id} 缺少依赖数据，生成可能受影响")
         context += dep_msg
 
+    # 2.3 注入图片说明（来自 image/nodes/sessions_data）
+    if getattr(schema, "dep_pictures", None):
+        pic_context = writer_tools.build_pictures_context(thread_id, schema.dep_pictures)
+        if pic_context:
+            context += "\n【图片证据说明】\n" + pic_context + "\n"
     # 3. 执行 LLM 生成
     chap_result = {}
     try:
