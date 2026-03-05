@@ -2,9 +2,10 @@ import json
 import os
 import datetime
 import random
-from typing import Dict, List
+from typing import Any, Dict, List, Optional, Union
 
 from ..renderer.tools import get_session_img_path
+from .scoring import normalize_appendix_scores
 
 def generate_unique_data_path(thread_id: str,force_clear: bool = False) -> str:
     """生成唯一路径并预创建文件"""
@@ -109,10 +110,150 @@ def build_pictures_context(thread_id: str, picture_vars: List[str]) -> str:
         lines.append(f"【图片说明】")
         for display_title in collected_display_titles:
             lines.append(f"图片序号：{display_title}")
-        lines.append("")  # 空行分隔
+        lines.append("\n")  # 空行分隔
 
     if not lines:
         return ""
 
     return "\n".join(lines)
 
+def calculate_5_2_summary(all_data: dict):
+    # --- 1. 硬编码权重配置 ---
+    W_LEVELS = [10, 20, 10, 30, 8, 8, 8, 6]
+    W_UNITS = {
+        "physical": [1.0, 0.7, 0.7],
+        "network": [1.0, 0.7, 1.0, 0.4, 0.4],
+        "device": [1.0, 1.0, 0.4, 0.4, 0.4, 0.7],
+        "app": [1.0, 0.4, 0.4, 1.0, 1.0, 0.7, 0.7, 1.0],
+        "system": [1.0, 0.7, 0.7, 0.7, 0.7, 0.7],
+        "person": [0.7, 1.0, 0.7, 0.7, 0.7],
+        "construction": [1.0, 1.0, 0.7, 1.0, 0.7],
+        "emergency": [1.0, 0.7, 0.7]
+    }
+
+    # --- 2. 内部辅助工具 ---
+    def extract_numeric_score(score_val):
+        """核心修正：从字符串或数字中提取纯数字分值"""
+        if isinstance(score_val, (int, float)):
+            return float(score_val)
+        if score_val == "/":
+            return "/"
+        if isinstance(score_val, str):
+            # 使用正则提取“调整后分值：”后面的数字，或者任何浮点数
+            matches = re.findall(r"调整后分值：([\d\.]+)", score_val)
+            if matches:
+                return float(matches[-1])
+            # 兜底：尝试直接转数字
+            try:
+                return float(score_val)
+            except:
+                return 0.0
+        return 0.0
+
+    def get_row_view_data(score):
+        """判定符合情况：符合, 部分符合, 不符合, 不适用"""
+        num_s = extract_numeric_score(score)
+        res = [0, 0, 0, 0, score]  # 保持原始显示值
+        if num_s == "/":
+            res[3] = 1
+        elif num_s >= 1.0:
+            res[0] = 1
+        elif 0 < num_s < 1.0:
+            res[1] = 1
+        else:
+            res[2] = 1
+        return res
+
+    def calc_si(scores, weights):
+        """计算层面得分 Si (加权平均)"""
+        numerator, denominator = 0.0, 0.0
+        for s, w in zip(scores, weights):
+            num_s = extract_numeric_score(s)
+            if num_s != "/":
+                numerator += num_s * w
+                denominator += w
+        return round(numerator / denominator, 4) if denominator > 0 else "/"
+
+    # --- 3. 提取分数的健壮函数 ---
+    def get_score_from_appendices(chap_id, keys, is_tech=True):
+        raw = all_data.get(chap_id, {})
+        # 寻找以 var_A 开头的表格 Key，不再使用索引 [0]
+        table_key = next((k for k in raw.keys() if k.startswith("var_A_")), None)
+        table_data = raw.get(table_key, {}) if table_key else {}
+
+        scores = []
+        for k in keys:
+            unit_data = table_data.get(k, {})
+            # 技术项取 score，管理项取 v3
+            val = unit_data.get("score" if is_tech else "v3", 0)
+            scores.append(val)
+        return scores
+
+    # --- 4. 核心执行流程 ---
+    mapping = [
+        ("appendix_a_1", ["identity", "access_integrity", "surveillance_integrity"], True),
+        ("appendix_a_2", ["identity", "comm_integrity", "data_confidentiality", "nac_integrity", "access_auth"], True),
+        ("appendix_a_3", ["identity", "channel_sercurity", "information_integrity", "label_integrity", "log_integrity",
+                          "program_integrity"], True),
+        ("appendix_a_4",
+         ["identity", "control_integrity", "label_integrity", "transmission_confidentiality", "storage_confidentiality",
+          "transmission_integrity", "storage_integrity", "non_repudiation"], True),
+        ("appendix_a_5",
+         ["security_management", "key_management", "operate_procedure", "revision_policy", "release_process",
+          "record_retention"], False),
+        ("appendix_a_6", ["understand_system", "job_responsibility", "train_evaluation", "personnel_evaluation",
+                          "confidentiality_departure"], False),
+        ("appendix_a_7",
+         ["application_plan", "management_strategy", "implementation_plan", "security_assessment", "attack_defense"],
+         False),
+        ("appendix_a_8", ["emergency_strategy", "incident_handle", "report_situation"], False)
+    ]
+
+    result_json = {}
+    si_list = []
+    g_v1, g_v2, g_v3, g_v4 = 0, 0, 0, 0
+    level_names = ["physical_environment", "network_communications", "devices_computing", "applications_data",
+                   "management_system", "personnal_management", "construction_operations", "emergency_response"]
+
+    for idx, (chap, keys, is_tech) in enumerate(mapping):
+        scores = get_score_from_appendices(chap, keys, is_tech)
+        weights = W_UNITS[list(W_UNITS.keys())[idx]]
+
+        room_obj = {}
+        for r_idx, s in enumerate(scores):
+            row_view = get_row_view_data(s)
+            g_v1 += row_view[0];
+            g_v2 += row_view[1]
+            g_v3 += row_view[2];
+            g_v4 += row_view[3]
+
+            offset = r_idx * 5
+            for v_i in range(1, 6):
+                room_obj[f"v{offset + v_i}"] = row_view[v_i - 1]
+
+        si = calc_si(scores, weights)
+        si_list.append(si)
+        result_json[level_names[idx]] = {"rooms": [room_obj], "score": si}
+
+    # --- 5. 计算综合总分 S ---
+    def calc_final_s(si_vals, weights):
+        def weighted_avg(s_list, w_list):
+            num, den = 0.0, 0.0
+            for s, w in zip(s_list, w_list):
+                if s != "/":
+                    num += s * w
+                    den += w
+            return (num / den) if den > 0 else 0
+
+        s_tech = weighted_avg(si_vals[:4], weights[:4])
+        s_mgt = weighted_avg(si_vals[4:], weights[4:])
+        return round(s_tech * 70 + s_mgt * 30, 2)
+
+    final_s = calc_final_s(si_list, W_LEVELS)
+
+    return {
+        "var_5_2_table_1": {
+            **result_json,
+            "v1": g_v1, "v2": g_v2, "v3": g_v3, "v4": g_v4, "v5": final_s
+        }
+    }
