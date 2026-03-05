@@ -2,10 +2,13 @@ import json
 import os
 import datetime
 import random
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Union, Tuple
 
 from ..renderer.tools import get_session_img_path
 from .scoring import normalize_appendix_scores
+
+# 简单的会话图片数据缓存：{ thread_id: (file_mtime, session_data_dict) }
+_SESSION_DATA_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 
 def generate_unique_data_path(thread_id: str,force_clear: bool = False) -> str:
     """生成唯一路径并预创建文件"""
@@ -52,6 +55,42 @@ def format_dependency_context(generated_data: Dict, dependency_ids: List[str]) -
         
     return context_str
 
+
+def _load_session_data_cached(thread_id: str) -> Dict[str, Any]:
+    """
+    读取 image/nodes/sessions_data/{thread_id}.json，并基于文件 mtime 做简单缓存，
+    避免在同一线程内频繁重复打开和解析大 JSON 文件。
+    """
+    session_path = get_session_img_path(thread_id)
+    if not os.path.exists(session_path):
+        print(f"    [Warn] 未找到会话图片数据文件: {session_path}")
+        return {}
+
+    try:
+        current_mtime = os.path.getmtime(session_path)
+    except Exception as e:
+        print(f"    [Warn] 获取会话图片数据文件 mtime 失败: {e}")
+        current_mtime = -1.0
+
+    cached = _SESSION_DATA_CACHE.get(thread_id)
+    if cached is not None:
+        cached_mtime, cached_data = cached
+        if current_mtime >= 0 and cached_mtime == current_mtime:
+            return cached_data
+
+    try:
+        with open(session_path, "r", encoding="utf-8") as f:
+            session_data = json.load(f)
+    except Exception as e:
+        print(f"    [Warn] 读取会话图片数据失败: {e}")
+        return {}
+
+    if current_mtime >= 0:
+        # 简单缓存：按 thread_id 记录最新一次的内容和 mtime
+        _SESSION_DATA_CACHE[thread_id] = (current_mtime, session_data)
+
+    return session_data
+
 def parse_llm_json(content: str):
     """JSON 提取器"""
     import re
@@ -79,16 +118,8 @@ def build_pictures_context(thread_id: str, picture_vars: List[str]) -> str:
     if not picture_vars:
         return ""
 
-    session_path = get_session_img_path(thread_id)
-    if not os.path.exists(session_path):
-        print(f"    [Warn] 未找到会话图片数据文件: {session_path}")
-        return ""
-
-    try:
-        with open(session_path, "r", encoding="utf-8") as f:
-            session_data = json.load(f)
-    except Exception as e:
-        print(f"    [Warn] 读取会话图片数据失败: {e}")
+    session_data = _load_session_data_cached(thread_id)
+    if not isinstance(session_data, dict) or not session_data:
         return ""
 
     lines: List[str] = []
