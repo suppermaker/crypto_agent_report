@@ -5,7 +5,7 @@ import random
 from typing import Any, Dict, List, Optional, Union
 
 from ..renderer.tools import get_session_img_path
-from .scoring import apply_fixed_scoring_rules
+from .scoring import normalize_appendix_scores
 
 def generate_unique_data_path(thread_id: str,force_clear: bool = False) -> str:
     """生成唯一路径并预创建文件"""
@@ -117,127 +117,9 @@ def build_pictures_context(thread_id: str, picture_vars: List[str]) -> str:
 
     return "\n".join(lines)
 
-import json
-import os
-from typing import Dict, List
-import re
-
-from ..renderer.tools import get_session_img_path
-
-def generate_unique_data_path(thread_id: str,force_clear: bool = False) -> str:
-    """生成唯一路径并预创建文件"""
-
-    # 1. 获取当前脚本所在目录 (writer 目录)
-    current_dir = os.path.dirname(os.path.abspath(__file__))
-    base_dir = os.path.join(current_dir, "output")
-
-    # 2. 确保目录存在
-    os.makedirs(base_dir, exist_ok=True)
-
-    # 4. 构造文件名
-    filename = f"data_{thread_id}.json"
-    path = os.path.join(base_dir, filename)
-    
-    # 5. 如果文件不存在，初始化为空 JSON
-    if not os.path.exists(path) or force_clear:
-        with open(path, 'w', encoding='utf-8') as f:
-            json.dump({}, f)
-            
-    return path
-
-def format_dependency_context(generated_data: Dict, dependency_ids: List[str]) -> str:
-    """
-    直接注入原始 JSON 数据，让 LLM 直接阅读结构化数据
-    """
-    context_str = ""
-    
-    for dep_id in dependency_ids:
-        # 1. 获取该章节数据
-        chapter_data = generated_data.get(dep_id, {})
-        if not chapter_data:
-            print(f"    [Warn] 依赖数据为空: {dep_id}")
-            continue
-            
-        # 2. 直接序列化为 JSON 字符串
-        # ensure_ascii=False 保证中文可读
-        # indent=2 保证结构清晰
-        json_str = json.dumps(chapter_data, ensure_ascii=False, indent=2)
-        
-        # 3. 拼接到 Context
-        context_str += f"\n【参考数据：{dep_id}】\n"
-        context_str += f"```json\n{json_str}\n```\n"
-        
-    return context_str
-
-def parse_llm_json(content: str):
-    """JSON 提取器"""
-    import re
-    content = content.strip()
-    match = re.search(r"```json\s*(.*?)\s*```", content, re.DOTALL)
-    if match:
-        content = match.group(1)
-    
-    start = content.find('{')
-    end = content.rfind('}')
-    if start != -1 and end != -1:
-        content = content[start : end+1]
-
-    try:
-        return json.loads(content)
-    except Exception:
-        return {}
-
-
-def build_pictures_context(thread_id: str, picture_vars: List[str]) -> str:
-    """
-    从 image/nodes/sessions_data/{thread_id}.json 中读取指定图片变量的 txt 字段，
-    以文本形式注入到 Writer 的上下文中。
-    """
-    if not picture_vars:
-        return ""
-
-    session_path = get_session_img_path(thread_id)
-    if not os.path.exists(session_path):
-        print(f"    [Warn] 未找到会话图片数据文件: {session_path}")
-        return ""
-
-    try:
-        with open(session_path, "r", encoding="utf-8") as f:
-            session_data = json.load(f)
-    except Exception as e:
-        print(f"    [Warn] 读取会话图片数据失败: {e}")
-        return ""
-
-    lines: List[str] = []
-    for var in picture_vars:
-        images = session_data.get(var)
-        if not isinstance(images, list) or not images:
-            continue
-
-        collected_display_titles: List[str] = []
-        for item in images:
-            if isinstance(item, dict):
-                display_title = item.get("display_title")
-                if isinstance(display_title, str) and display_title.strip():
-                    collected_display_titles.append(display_title)
-        if not collected_display_titles:
-            continue
-
-        # 每个变量单独一段，方便模型理解
-        lines.append(f"【图片说明】")
-        for display_title in collected_display_titles:
-            lines.append(f"图片序号：{display_title}")
-        lines.append("")  # 空行分隔
-
-    if not lines:
-        return ""
-
-    return "\n".join(lines)
-
-
 def calculate_5_2_summary(all_data: dict):
     # --- 1. 硬编码权重配置 ---
-    W_LEVELS = [10, 20, 10, 30, 8, 8, 8, 6] 
+    W_LEVELS = [10, 20, 10, 30, 8, 8, 8, 6]
     W_UNITS = {
         "physical": [1.0, 0.7, 0.7],
         "network": [1.0, 0.7, 1.0, 0.4, 0.4],
@@ -271,11 +153,15 @@ def calculate_5_2_summary(all_data: dict):
     def get_row_view_data(score):
         """判定符合情况：符合, 部分符合, 不符合, 不适用"""
         num_s = extract_numeric_score(score)
-        res = [0, 0, 0, 0, score] # 保持原始显示值
-        if num_s == "/": res[3] = 1
-        elif num_s >= 1.0: res[0] = 1
-        elif 0 < num_s < 1.0: res[1] = 1
-        else: res[2] = 1
+        res = [0, 0, 0, 0, score]  # 保持原始显示值
+        if num_s == "/":
+            res[3] = 1
+        elif num_s >= 1.0:
+            res[0] = 1
+        elif 0 < num_s < 1.0:
+            res[1] = 1
+        else:
+            res[2] = 1
         return res
 
     def calc_si(scores, weights):
@@ -294,7 +180,7 @@ def calculate_5_2_summary(all_data: dict):
         # 寻找以 var_A 开头的表格 Key，不再使用索引 [0]
         table_key = next((k for k in raw.keys() if k.startswith("var_A_")), None)
         table_data = raw.get(table_key, {}) if table_key else {}
-        
+
         scores = []
         for k in keys:
             unit_data = table_data.get(k, {})
@@ -307,34 +193,44 @@ def calculate_5_2_summary(all_data: dict):
     mapping = [
         ("appendix_a_1", ["identity", "access_integrity", "surveillance_integrity"], True),
         ("appendix_a_2", ["identity", "comm_integrity", "data_confidentiality", "nac_integrity", "access_auth"], True),
-        ("appendix_a_3", ["identity", "channel_sercurity", "information_integrity", "label_integrity", "log_integrity", "program_integrity"], True),
-        ("appendix_a_4", ["identity", "control_integrity", "label_integrity", "transmission_confidentiality", "storage_confidentiality", "transmission_integrity", "storage_integrity", "non_repudiation"], True),
-        ("appendix_a_5", ["security_management", "key_management", "operate_procedure", "revision_policy", "release_process", "record_retention"], False),
-        ("appendix_a_6", ["understand_system", "job_responsibility", "train_evaluation", "personnel_evaluation", "confidentiality_departure"], False),
-        ("appendix_a_7", ["application_plan", "management_strategy", "implementation_plan", "security_assessment", "attack_defense"], False),
+        ("appendix_a_3", ["identity", "channel_sercurity", "information_integrity", "label_integrity", "log_integrity",
+                          "program_integrity"], True),
+        ("appendix_a_4",
+         ["identity", "control_integrity", "label_integrity", "transmission_confidentiality", "storage_confidentiality",
+          "transmission_integrity", "storage_integrity", "non_repudiation"], True),
+        ("appendix_a_5",
+         ["security_management", "key_management", "operate_procedure", "revision_policy", "release_process",
+          "record_retention"], False),
+        ("appendix_a_6", ["understand_system", "job_responsibility", "train_evaluation", "personnel_evaluation",
+                          "confidentiality_departure"], False),
+        ("appendix_a_7",
+         ["application_plan", "management_strategy", "implementation_plan", "security_assessment", "attack_defense"],
+         False),
         ("appendix_a_8", ["emergency_strategy", "incident_handle", "report_situation"], False)
     ]
 
     result_json = {}
     si_list = []
     g_v1, g_v2, g_v3, g_v4 = 0, 0, 0, 0
-    level_names = ["physical_environment", "network_communications", "devices_computing", "applications_data", 
+    level_names = ["physical_environment", "network_communications", "devices_computing", "applications_data",
                    "management_system", "personnal_management", "construction_operations", "emergency_response"]
 
     for idx, (chap, keys, is_tech) in enumerate(mapping):
         scores = get_score_from_appendices(chap, keys, is_tech)
         weights = W_UNITS[list(W_UNITS.keys())[idx]]
-        
+
         room_obj = {}
         for r_idx, s in enumerate(scores):
             row_view = get_row_view_data(s)
-            g_v1 += row_view[0]; g_v2 += row_view[1]
-            g_v3 += row_view[2]; g_v4 += row_view[3]
-            
+            g_v1 += row_view[0];
+            g_v2 += row_view[1]
+            g_v3 += row_view[2];
+            g_v4 += row_view[3]
+
             offset = r_idx * 5
             for v_i in range(1, 6):
-                room_obj[f"v{offset + v_i}"] = row_view[v_i-1]
-        
+                room_obj[f"v{offset + v_i}"] = row_view[v_i - 1]
+
         si = calc_si(scores, weights)
         si_list.append(si)
         result_json[level_names[idx]] = {"rooms": [room_obj], "score": si}
@@ -354,12 +250,10 @@ def calculate_5_2_summary(all_data: dict):
         return round(s_tech * 70 + s_mgt * 30, 2)
 
     final_s = calc_final_s(si_list, W_LEVELS)
-    
+
     return {
         "var_5_2_table_1": {
             **result_json,
             "v1": g_v1, "v2": g_v2, "v3": g_v3, "v4": g_v4, "v5": final_s
         }
     }
-
-   
