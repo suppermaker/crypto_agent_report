@@ -134,6 +134,11 @@ async def node_write_chapter(state: ReportState, config: RunnableConfig) -> dict
             
             data = writer_tools.parse_llm_json(res.content)
             if isinstance(data, dict) and data:
+                data = writer_tools.apply_fixed_scoring_rules(
+                    chapter_id=chap_id,
+                    chapter_payload=data,
+                    generated_data=all_data,
+                )
                 chap_result.update(data)
             else:
                 print(f"    [Error] {p_name} 解析结果为空")

@@ -2,9 +2,10 @@ import json
 import os
 import datetime
 import random
-from typing import Dict, List
+from typing import Any, Dict, List, Optional, Union
 
 from ..renderer.tools import get_session_img_path
+from .scoring import apply_fixed_scoring_rules
 
 def generate_unique_data_path(thread_id: str,force_clear: bool = False) -> str:
     """生成唯一路径并预创建文件"""
@@ -109,7 +110,7 @@ def build_pictures_context(thread_id: str, picture_vars: List[str]) -> str:
         lines.append(f"【图片说明】")
         for display_title in collected_display_titles:
             lines.append(f"图片序号：{display_title}")
-        lines.append("")  # 空行分隔
+        lines.append("\n")  # 空行分隔
 
     if not lines:
         return ""
