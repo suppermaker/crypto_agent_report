@@ -543,7 +543,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         dep_chapters=["appendix_a_4"]
     ),
     "section_5_2": ChapterSchema(
-        prompts=["prompt_5_2_table1"], 
+        prompts=[], 
         key_info_filter=[], 
         dep_chapters=["appendix_a_1","appendix_a_2","appendix_a_3","appendix_a_4","appendix_a_5","appendix_a_6","appendix_a_7","appendix_a_8"]
     ),
