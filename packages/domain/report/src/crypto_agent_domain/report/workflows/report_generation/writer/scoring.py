@@ -288,7 +288,6 @@ def normalize_appendix_scores(
     """
     统一打分入口：对附录 A.1~A.8 的评分赋值和均值计算进行固定化处理。
     """
-    print(f"[评分计算] 开始处理附录 {chapter_id} 的评分")
     if not isinstance(chapter_payload, dict):
         return chapter_payload
 
@@ -297,6 +296,10 @@ def normalize_appendix_scores(
     if not isinstance(table_data, dict):
         return chapter_payload
 
+    # 只对 A.1~A.8 进行评分计算并输出日志
+    if chapter_id in TECHNICAL_APPENDIX_IDS or chapter_id in MANAGEMENT_APPENDIX_IDS:
+        print(f"[评分计算] 开始处理附录 {chapter_id} 的评分")
+    
     if chapter_id in TECHNICAL_APPENDIX_IDS:
         _normalize_technical_table(table_data)
         if chapter_id == "appendix_a_4":
@@ -312,3 +315,5 @@ def normalize_appendix_scores(
         return chapter_payload
 
     return chapter_payload
+       #111
+       
