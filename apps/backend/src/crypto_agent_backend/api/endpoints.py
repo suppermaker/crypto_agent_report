@@ -147,12 +147,6 @@ async def list_models():
                 "object": "model",
                 "created": 1677610602,
                 "owned_by": "custom",
-            }
-            for model in models
+            } for model in models
         ],
     }
-
-
-@router.get("/health")
-async def health_check():
-    return {"status": "healthy"}

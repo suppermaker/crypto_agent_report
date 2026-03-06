@@ -76,7 +76,6 @@ async def node_write_chapter(state: ReportState, config: RunnableConfig) -> dict
 
     chapter = plan[current_idx]
     chap_id = chapter["id"]
-    chap_title = chapter.get("title", chap_id)
     
     print(f"--> [Writer] 正在生成: {chap_id} ({current_idx + 1}/{len(plan)})")
 
@@ -88,51 +87,70 @@ async def node_write_chapter(state: ReportState, config: RunnableConfig) -> dict
                 all_data = json.load(f)
         except: pass
 
-    # 2. 准备上下文 
-    schema = get_schema(chap_id)
-    
-    # 如果该章节没有 prompt，直接跳过
-    if not schema.prompts:
-        return {
-            "writer_chapter_index": current_idx + 1
-        }
-
-    # 2.1 注入基本信息
-    sliced_info = planner_tools.slice_key_info(state, chap_id)
-    context = f"【基本信息】\n{json.dumps(sliced_info, ensure_ascii=False)}\n"
-    
-    # 2.2 注入前序章节依赖数据
-    if schema.dep_chapters:
-        dep_msg = writer_tools.format_dependency_context(all_data, schema.dep_chapters)
-        if not dep_msg and schema.dep_chapters:
-            print(f"    [Warn] {chap_id} 缺少依赖数据，生成可能受影响")
-        context += dep_msg
-
-    # 3. 执行 LLM 生成
     chap_result = {}
-    try:
-        for p_name in schema.prompts:
-            prompt_tpl = getattr(prompt_lib, p_name, None)
-            if not prompt_tpl: continue
-            
-            strict_instruction = prompt_tpl + "\n\n【重要指令】\n1. 请直接输出 JSON 字符串，不要包含任何 Markdown 标记（如 ```json）。\n2. 不要输出任何解释、分析或思考过程。\n3. 确保 JSON 格式合法。"
-            
-            res =await llm.ainvoke([
-                SystemMessage(content=strict_instruction),
-                HumanMessage(content=context)
-            ],
-                config={"callbacks": []}
-            )
-            print("==================生成的内容")
-            print(res.content)
-            
-            data = writer_tools.parse_llm_json(res.content)
-            if isinstance(data, dict) and data:
-                chap_result.update(data)
-            else:
-                print(f"    [Error] {p_name} 解析结果为空")
-    except Exception as e:
-        print(f"    [Error] 生成异常: {e}")
+
+    if chap_id == "section_5_2":
+        print(f"正在自动计算 5.2 汇总表...")
+        try:
+            chap_result = writer_tools.calculate_5_2_summary(all_data)
+        except Exception as e:
+            print(f"    [Error] 5.2 计算失败: {e}")
+    else:
+        # 2. 准备上下文 
+        schema = get_schema(chap_id)
+        thread_id = config.get("configurable", {}).get("thread_id", "default_user")
+        
+        # 如果该章节没有 prompt，直接跳过
+        if not schema.prompts:
+            return {
+                "writer_chapter_index": current_idx + 1
+            }
+
+        # 2.1 注入基本信息
+        sliced_info = planner_tools.slice_key_info(state, chap_id)
+        context = f"【基本信息】\n{json.dumps(sliced_info, ensure_ascii=False)}\n"
+        
+        # 2.2 注入前序章节依赖数据
+        if schema.dep_chapters:
+            dep_msg = writer_tools.format_dependency_context(all_data, schema.dep_chapters)
+            if not dep_msg and schema.dep_chapters:
+                print(f"    [Warn] {chap_id} 缺少依赖数据，生成可能受影响")
+            context += dep_msg
+
+        # 2.3 注入图片说明（来自 image/nodes/sessions_data）
+        if getattr(schema, "dep_pictures", None):
+            pic_context = writer_tools.build_pictures_context(thread_id, schema.dep_pictures)
+            if pic_context:
+                context += "\n【图片证据说明】\n" + pic_context + "\n"
+        # 3. 执行 LLM 生成
+        try:
+            for p_name in schema.prompts:
+                prompt_tpl = getattr(prompt_lib, p_name, None)
+                if not prompt_tpl: continue
+                
+                strict_instruction = prompt_tpl + "\n\n【重要指令】\n1. 请直接输出 JSON 字符串，不要包含任何 Markdown 标记（如 ```json）。\n2. 不要输出任何解释、分析或思考过程。\n3. 确保 JSON 格式合法。"
+                
+                res =await llm.ainvoke([
+                    SystemMessage(content=strict_instruction),
+                    HumanMessage(content=context)
+                ],
+                    config={"callbacks": []}
+                )
+                print("==================生成的内容")
+                print(res.content)
+                
+                data = writer_tools.parse_llm_json(res.content)
+                if chap_id.startswith("appendix_a_"):
+                    data = writer_tools.normalize_appendix_scores(
+                        chapter_id=chap_id,
+                        chapter_payload=data,
+                        generated_data=all_data,
+                    )
+                    chap_result.update(data)
+                else:
+                    print(f"    [Error] {p_name} 解析结果为空")
+        except Exception as e:
+            print(f"    [Error] 生成异常: {e}")
 
     # 4. 写入磁盘 
     if chap_result:
