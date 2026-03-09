@@ -22,6 +22,7 @@ from .tools import get_mock_context, process_images_in_context, pre_process_data
 from .tools import get_session_img_path, merge_up_one_layer
 from dotenv import load_dotenv
 from langchain_core.callbacks.manager import adispatch_custom_event
+from .render_pic_cite import post_process_with_python_docx
 
 load_dotenv()
 
@@ -157,6 +158,9 @@ async def node_render(state: ReportState, config: RunnableConfig) -> dict:
 
 
         doc.save(output_path)
+        # 6. 处理图片交叉引用
+        post_process_with_python_docx(str(output_path))
+        
         print(f"✅ 报告保存成功: {output_path}")
 
         success_msg = (

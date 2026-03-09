@@ -94,6 +94,7 @@ SYSTEM_PROMPT = """
 {
     "category_code": "上述代码之一",
     "description": "简短描述",
+    "category_name": "概括出来的图片名称",//如果有的图片一看就是封面，那名称一定要是xxx封皮，能够看出属于一个文档里的不同页的图片尽量用相同的名字
     "structured_data": { ... } // 仅针对上述第1-4点需要提取的类
 }
 注意：所有识别不出来的字段全部填为空字符串
@@ -125,7 +126,7 @@ def call_qwen_vl(base64_str: str) -> dict:
                 "content": [
                     {
                         "type": "text",
-                        "text": f"请分析图片。JSON分类代码库: {list(SECTION_MAPPING.keys())}。"
+                        "text": f"请分析图片。JSON分类代码库：{list(SECTION_MAPPING.keys())}。"
                     },
                     {
                         "type": "image_url",
@@ -142,37 +143,39 @@ def call_qwen_vl(base64_str: str) -> dict:
             temperature=MODEL_CONFIG.get('temperature', 0.1),
             top_p=MODEL_CONFIG.get('top_p', 0.1),
             max_tokens=MODEL_CONFIG.get('max_tokens', 4096),
-            response_format={"type": "json_object"}  # Qwen2.5-VL 完美支持 JSON 模式
+            response_format={"type": "json_object"}
         )
 
         # 4. 解析结果
         content = response.choices[0].message.content
 
-        # 清理可能存在的 markdown 标记 (虽然使用了 json_object 模式，还是保险一点)
+        # 清理可能存在的 markdown 标记
         clean_json = content.replace("```json", "").replace("```", "").strip()
 
         try:
             data = json.loads(clean_json)
             code = data.get('category_code', 'other')
 
+            # 【修改点】：在这里提取 category_name 并加入返回字典
             return {
                 'target_variable': SECTION_MAPPING.get(code, "var_attachments_images"),
                 'description': data.get('description', '无描述'),
+                'category_name': data.get('category_name', ''),  # <--- 新增这一行
                 'structured_data': data.get('structured_data', {}),
                 'category_code': code
             }
         except json.JSONDecodeError:
-            print(f"❌ JSON 解析失败: {content[:100]}...")
+            print(f"❌ JSON 解析失败：{content[:100]}...")
             return {
                 "target_variable": "var_attachments_images",
-                "description": content[:200],  # 如果解析失败，把原始内容当描述
+                "description": content[:200],
+                "category_name": "",  # <--- 失败时也要给个空值，防止报错
                 "structured_data": {}
             }
 
     except Exception as e:
-        print(f"❌ API 调用异常: {str(e)}")
+        print(f"❌ API 调用异常：{str(e)}")
         return {"error": f"Exception: {str(e)}"}
-
 
 def call_qwen_text(prompt: str, max_tokens: int = 100, temperature: float = 0.1) -> str:
     """

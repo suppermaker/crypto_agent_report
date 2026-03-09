@@ -149,19 +149,3 @@ async def list_models():
             }
         ],
     }
-
-
-@router.get("/health")
-async def health_check():
-    return {"status": "healthy"}
-
-
-@router.get("/openapi.json")
-async def openapi_json():
-    """OpenAI兼容的OpenAPI文档端点"""
-    from fastapi.openapi.utils import get_openapi
-    return get_openapi(
-        title="玄知 Agent API",
-        version="3.0",
-        routes=router.routes,
-    )
