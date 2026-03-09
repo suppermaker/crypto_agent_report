@@ -147,8 +147,8 @@ async def node_write_chapter(state: ReportState, config: RunnableConfig) -> dict
                         generated_data=all_data,
                     )
                     chap_result.update(data)
-                else:
-                    print(f"    [Error] {p_name} 解析结果为空")
+                elif data:
+                    chap_result.update(data)
         except Exception as e:
             print(f"    [Error] 生成异常: {e}")
 
