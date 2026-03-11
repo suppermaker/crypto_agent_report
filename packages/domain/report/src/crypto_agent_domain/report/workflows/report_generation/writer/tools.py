@@ -2,8 +2,10 @@ import json
 import os
 import datetime
 import random
+import re
 from typing import Any, Dict, List, Optional, Union, Tuple
 
+from ..planner.config.schema import get_schema
 from ..renderer.tools import get_session_img_path
 from .scoring import normalize_appendix_scores
 
@@ -31,10 +33,77 @@ def generate_unique_data_path(thread_id: str,force_clear: bool = False) -> str:
             
     return path
 
-def format_dependency_context(generated_data: Dict, dependency_ids: List[str]) -> str:
+def load_generated_data(path: str) -> Dict[str, Any]:
+    """读取 Writer 中间产物文件，不存在或损坏时返回空字典。"""
+    if not path or not os.path.exists(path):
+        return {}
+
+    try:
+        with open(path, "r", encoding="utf-8") as file:
+            data = json.load(file)
+    except Exception as exc:
+        print(f"    [Warn] 读取生成数据失败: {exc}")
+        return {}
+
+    return data if isinstance(data, dict) else {}
+
+
+def save_generated_data(path: str, payload: Dict[str, Any]) -> None:
+    """保存 Writer 中间产物文件。"""
+    with open(path, "w", encoding="utf-8") as file:
+        json.dump(payload, file, ensure_ascii=False, indent=2)
+
+
+def get_writer_max_concurrency() -> int:
+    """读取 Writer 并发度配置，默认并发 4，非法值回退到 4。"""
+    raw_value = os.getenv("REPORT_WRITER_MAX_CONCURRENCY", "4")
+    try:
+        return max(1, int(raw_value))
+    except (TypeError, ValueError):
+        print(f"    [Warn] REPORT_WRITER_MAX_CONCURRENCY 非法，回退为 4: {raw_value}")
+        return 4
+
+
+def build_execution_batches(plan: List[Dict[str, Any]]) -> List[List[str]]:
+    """根据章节依赖构造稳定的分层拓扑批次。"""
+    remaining = [chapter["id"] for chapter in plan]
+    resolved: set[str] = set()
+    batches: List[List[str]] = []
+
+    while remaining:
+        current_batch: List[str] = []
+        for chapter_id in remaining:
+            schema = get_schema(chapter_id)
+            dep_chapters = list(getattr(schema, "dep_chapters", []) or [])
+            if set(dep_chapters).issubset(resolved):
+                current_batch.append(chapter_id)
+
+        if not current_batch:
+            unresolved = {
+                chapter_id: list(getattr(get_schema(chapter_id), "dep_chapters", []) or [])
+                for chapter_id in remaining
+            }
+            raise ValueError(f"无法构建 Writer 批次，存在循环或缺失依赖: {unresolved}")
+
+        batches.append(current_batch)
+        resolved.update(current_batch)
+        remaining = [chapter_id for chapter_id in remaining if chapter_id not in current_batch]
+
+    return batches
+
+
+def format_dependency_context(
+    generated_data: Dict[str, Any],
+    dependency_ids: List[str],
+    cache: Optional[Dict[Tuple[str, ...], str]] = None,
+) -> str:
     """
     直接注入原始 JSON 数据，让 LLM 直接阅读结构化数据
     """
+    cache_key = tuple(dependency_ids)
+    if cache is not None and cache_key in cache:
+        return cache[cache_key]
+
     context_str = ""
     
     for dep_id in dependency_ids:
@@ -52,7 +121,10 @@ def format_dependency_context(generated_data: Dict, dependency_ids: List[str]) -
         # 3. 拼接到 Context
         context_str += f"\n【参考数据：{dep_id}】\n"
         context_str += f"```json\n{json_str}\n```\n"
-        
+
+    if cache is not None:
+        cache[cache_key] = context_str
+
     return context_str
 
 

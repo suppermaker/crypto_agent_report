@@ -1,17 +1,21 @@
 # crypto_agent/agents/report_agent/sub_agents/auditor/graph.py
 
+import asyncio
+import datetime
+import os
+import time
 from types import SimpleNamespace
+from pathlib import Path
+
 from langgraph.graph import StateGraph, END
 from langchain_core.messages import AIMessage
-from ....state import ReportState
-from . import tools
-import os
 from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.runnables import RunnableConfig
+
 from crypto_agent_infra.storage.oss.minio_store import MinioStore
-from pathlib import Path
-import datetime
-import time
+
+from . import tools
+from ....state import ReportState
 
 s3_store = MinioStore(
     os.environ.get("S3_ENDPOINT"),
@@ -34,7 +38,7 @@ async def upload_local_file(file_path: str, user_id: str, chat_id: str):
         print(f"正在上传 {local_file_path} ...")
         
         # 返回结果格式通常是: s3://bucket_name/object_name
-        s3_uri = s3_store.put_file(object_name, local_file_path)
+        s3_uri = await asyncio.to_thread(s3_store.put_file, object_name, local_file_path)
         print(f"上传成功！S3 URI: {s3_uri}")
 
         # 4. (可选) 如果你需要立即获取下载链接

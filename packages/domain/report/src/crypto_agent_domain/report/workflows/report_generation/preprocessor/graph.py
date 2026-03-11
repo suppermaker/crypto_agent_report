@@ -1,8 +1,12 @@
-from typing import TypedDict, Annotated
-import os,json,re,requests
+import asyncio
+import json
+import os
+import re
+from typing import Any, Dict, TypedDict, Annotated
+
+import requests
 from types import SimpleNamespace
 from dotenv import load_dotenv
-import os
 from langgraph.constants import END
 from langgraph.graph import StateGraph, add_messages
 # from langchain.agents import create_agent
@@ -31,6 +35,47 @@ model = ChatOpenAI(
         temperature=0,
         openai_api_key=None
     )
+
+JSON_FIX_PROMPT = """
+*你是信息格式化处理专家，负责将用户提供的信息格式化为标准的JSON格式。现用户提供的信息为非规范的JSON格式，请你将其修改为正确的规范的JSON格式。
+*不要修改用户的JSON内部的内容，你只被允许做格式规范化，将JSON外部的无关内容删除
+**强制要求：严格输出JSON格式，以'{'开头，以'}'结尾，不许输出任何额外不符合JSON格式的字符。
+"""
+
+
+async def _ainvoke(messages):
+    return await model.ainvoke(messages, config={"callbacks": []})
+
+
+async def _ainvoke_text(messages) -> str:
+    return (await _ainvoke(messages)).content
+
+
+def _strip_json_markdown(content: str) -> str:
+    return content.replace("```json", "").replace("```", "").strip()
+
+
+async def _normalize_json_response(content: str) -> Dict[str, Any]:
+    cleaned_content = _strip_json_markdown(content)
+    try:
+        parsed = json.loads(cleaned_content)
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        fixed_content = await _ainvoke_text(
+            [
+                SystemMessage(content=JSON_FIX_PROMPT),
+                HumanMessage(content=cleaned_content),
+            ]
+        )
+        try:
+            parsed = json.loads(_strip_json_markdown(fixed_content))
+            return parsed if isinstance(parsed, dict) else {}
+        except Exception:
+            return {}
+
+
+async def _request(method, url: str, **kwargs):
+    return await asyncio.to_thread(method, url, **kwargs)
 def static_get_files(message: SystemMessage) -> dict[str, any]:
     content = message.content
     if not isinstance(content, str) or not content:
@@ -47,24 +92,22 @@ def static_get_files(message: SystemMessage) -> dict[str, any]:
     except json.JSONDecodeError as e:
         # raise ValueError(f"openwebui_files JSON解析失败: {e}") from e
         return {}
-def update_or_generate(content):
+async def update_or_generate(content):
     # 解析用户意图，希望更新数据还是生成报告；生成回复
-    mesg = None
-    res1 = model.invoke([SystemMessage(content = """
+    res1 = await _ainvoke_text([SystemMessage(content = """
     你是一个意图分析路由工具，请你分析用户消息，判断用户此次对话是否是希望生成报告。
     如果用户希望直接生成报告，则返回'generate'；
     如果用户希望解析/提取信息，则返回'update'；
     注意：只有用户的语义里面只有生成报告的意图时你才可以返回'generate'，如果用户希望解析/提取信息并生成报告，你应该返回'update'；
     如果用户意图显然不是关于信息提取/解析与报告生成，请你返回other
-            """), HumanMessage(content = content)], config={"callbacks": []}).content
+            """), HumanMessage(content = content)])
     
-    if res1 == "generate" or res1 == "update":
+    if res1 in {"generate", "update"}:
         return res1
-    else:
-        mesg = model.invoke([SystemMessage(content = """
+
+    return await _ainvoke_text([SystemMessage(content = """
 作为密测智能体，你目前只能够根据用户提供的被测系统资料生成密测报告。你的前置节点已经判断出用户输入内容不在任务规范内，请你根据用户的信息，给出你的回复，引导用户继续提供完整的被测系统资料或者引导用户生成报告。
-            """), HumanMessage(content = content)], config={"callbacks": []}).content
-        return mesg
+            """), HumanMessage(content = content)])
 def get_files(state: ReportState):
     print("解析文档列表中...")
     print("debug: messages:", state.get("messages", []))
@@ -83,7 +126,7 @@ def get_files(state: ReportState):
     return {"file_list": files, "current_files": current_files}
 
 
-def vector_files(state: ReportState):
+async def vector_files(state: ReportState):
     print("向量化文件中...")
     # 通过代理获取用户解析后的文档内容
     openwebui_base_api = os.getenv("OPENWEBUI_BASE_API")
@@ -92,10 +135,11 @@ def vector_files(state: ReportState):
     uris = state.get("file_vector_uri", [])
 
     if state.get("current_files", []) != []:
-        file_api_result = requests.get(
+        file_api_result = await _request(
+            requests.get,
             FILE_API,
             headers={"X-Agent-Secret": os.getenv("CRYPTO_AGENT_SECRET")},
-            params={"ids": [k.get("id") for k in state["current_files"]]}
+            params={"ids": [k.get("id") for k in state["current_files"]]},
         )
 
         # 确保响应有效
@@ -145,8 +189,8 @@ def vector_files(state: ReportState):
             uri = os.path.join(script_dir, "data", file_name)
             if uri not in uris:
                 try:
-                    # 调用embedding函数
-                    uris.append(embedding(uri, content))
+                    embedded_uri = await asyncio.to_thread(embedding, uri, content)
+                    uris.append(embedded_uri)
                     print(f"Successfully embedded file: {file_id}")
                 except Exception as e:
                     print(f"Error embedding file {file_id}: {e}")
@@ -177,7 +221,7 @@ def extract_text_from_content(content):
                 texts.append(part)
         return "\n".join(t for t in texts if t)
     return str(content)
-def parse_user_info(state: ReportState):
+async def parse_user_info(state: ReportState):
     # 获取用户文档全文string
     text_message = extract_text_from_content(state["messages"][-1].content)
     file_message = state.get("file_content", [])
@@ -197,51 +241,27 @@ def parse_user_info(state: ReportState):
     user_message = file_text + "\n" + text_message
     # 为了防止模型报错，阿里模型限制token [1, 30720]
     user_message = user_message[:20000]
-#     ret = model.invoke(
-#         [
-#             SystemMessage(
-#                 content=f"""
-# *你是密码测评信息抽取专家，作为商用密码应用安全性评估工作的前置处理，用户将提供给你被测系统的相关信息，你负责从用户提供的信息中提取是否存在规定的信息：{state["key_info"].keys()}，
-# *你需要尽可能提取详细信息，与规定信息字段有关的全部内容都应被提取完整；
-# *如果用户提供的信息中存在对应字段的值，则输出存在的字段的{{key, value}}的JSON(直接输出花括号，不要以Markdown格式的JSON输出)；
-# *如果一条都不存在，则严格固定输出{{}}；
-# *如果部分匹配，则只输出匹配到的key和value，形成json集合，没有匹配到value的key不输出到集合中；
-# **注意：只有用户提供的信息确为key对应的value才可以匹配，不允许将key匹配不符合key对应value的值。
-# **强制要求：严格输出JSON格式，以'{{'开头，以'}}'结尾，不许输出任何额外不符合JSON格式的字符。
-#                 """),
-#             HumanMessage(content=user_message)
-#         ],
-#         config={"callbacks": []},
-#     )
     parse_prompt_list = generate_prompts(schema, target_depth=2, prompt_template=parse_user_info_prompt)
     merged_info = {}
     core_info = state.get("core_info", {})
-    for prom in parse_prompt_list:
-        ret = model.invoke([SystemMessage(content = prom["prompt"]), HumanMessage(content = user_message)], config={"callbacks": []})
-        cleaned_content = ret.content.replace("```json", "").replace("```", "").strip()
-        print("信息抽取结果：", cleaned_content)
-        try:
-            ret_message = json.loads(cleaned_content)
-        except:
-            # print("json解析出错，使用默认值")
-            # 解析出错，调用大模型对错误格式进行处理
-            ret = model.invoke(
-            [
-                SystemMessage(
-                    content=f"""
-    *你是信息格式化处理专家，负责将用户提供的信息格式化为标准的JSON格式。现用户提供的信息为非规范的JSON格式，请你将其修改为正确的规范的JSON格式。
-    *不要修改用户的JSON内部的内容，你只被允许做格式规范化，将JSON外部的无关内容删除
-    **强制要求：严格输出JSON格式，以'{{'开头，以'}}'结尾，不许输出任何额外不符合JSON格式的字符。
-                    """),
-                HumanMessage(content=cleaned_content)
-            ],
-            config={"callbacks": []},
-        )
-            cleaned_content = ret.content.replace("```json", "").replace("```", "").strip()
-            try:
-                ret_message = json.loads(cleaned_content)
-            except:
-                ret_message = {}
+
+    semaphore = asyncio.Semaphore(4)
+
+    async def run_prompt(prompt_item: Dict[str, Any]) -> Dict[str, Any]:
+        async with semaphore:
+            response = await _ainvoke(
+                [
+                    SystemMessage(content=prompt_item["prompt"]),
+                    HumanMessage(content=user_message),
+                ]
+            )
+            cleaned_content = _strip_json_markdown(response.content)
+            print("信息抽取结果：", cleaned_content)
+            return await _normalize_json_response(response.content)
+
+    prompt_results = await asyncio.gather(*(run_prompt(prom) for prom in parse_prompt_list))
+
+    for ret_message in prompt_results:
         for key, val in ret_message.items():
             merged_info[key] = val
     for key, val in merged_info.items():
@@ -253,6 +273,16 @@ def parse_user_info(state: ReportState):
             core_info[key.replace("核心信息表-", "")] = val
     return {"key_info": state["key_info"], "core_info": core_info}
  
+def _build_key_info_chapter_map(key_info: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    key_info_chapter: Dict[str, Dict[str, Any]] = {}
+    for section, fields in info_json.items():
+        section_dict: Dict[str, Any] = {}
+        for field in fields:
+            section_dict[field] = key_info.get(field, None)
+        key_info_chapter[section] = section_dict
+    return key_info_chapter
+
+
 async def update_state(state: ReportState, config: RunnableConfig):
     # 检查修正数据，避免下次路由错误
     key_info = state.get("key_info")
@@ -263,8 +293,11 @@ async def update_state(state: ReportState, config: RunnableConfig):
     user_id = config.get("configurable", {}).get("user_id")
     API_URL = os.getenv("ONLINE_EDIT_BASE_API")
     # 查询当前对话是否存在在线维护记录
-    res = requests.get(f"{API_URL}/reportContent/getReportContent?chatId={thread_id}&userId={user_id}")
-    res = res.json()
+    report_response = await _request(
+        requests.get,
+        f"{API_URL}/reportContent/getReportContent?chatId={thread_id}&userId={user_id}",
+    )
+    res = report_response.json()
     
     have_data = False
     for section, data_json in res.get("data", None).items():
@@ -274,15 +307,8 @@ async def update_state(state: ReportState, config: RunnableConfig):
 
     # 无记录 -> 发送初始化数据，获取返回值，引导用户在线维护，不更新info_end
     if not have_data:
-        # 发送
         key_info = state.get("key_info", {})
-        key_info_chapter = {}
-        for section, fields in info_json.items():
-            # section 对应的 dict
-            section_dict: Dict[str, Any] = {}
-            for field in fields:
-                section_dict[field] = key_info.get(field, None)
-            key_info_chapter[section] = section_dict
+        key_info_chapter = _build_key_info_chapter_map(key_info)
         j ={ 
             "projectId": "3", 
             "fileId": "1", 
@@ -291,22 +317,26 @@ async def update_state(state: ReportState, config: RunnableConfig):
             "createBy": user_id, 
             "mapData": key_info_chapter
         }
-        create_web = requests.post(f"{API_URL}/file/saveReport", json = j)
+        create_web, save_core_info = await asyncio.gather(
+            _request(requests.post, f"{API_URL}/file/saveReport", json=j),
+            _request(
+                requests.post,
+                f"{API_URL}/measured/save",
+                json={
+                    "projectId": "3",
+                    "fileId": "1",
+                    "versionId": "1",
+                    "chatId": thread_id,
+                    "createBy": user_id,
+                    **state.get("core_info", {}),
+                },
+            ),
+        )
         print("创建接口发送消息：", j)
         print("创建接口返回结果：", create_web.json())
         USER_JUMP = os.getenv("USER_JUMP_URL")
         url = f"{USER_JUMP}/measurement/detail/1/{user_id}/{thread_id}"
         msg = f"🔗 请[点击此处]({url})查看您的系统信息\n✅ 您可以在线检查并进行更新，如您无需修改，将立即为您生成报告。"
-        # 发送关键信息表数据
-        m_j = { 
-            "projectId": "3", 
-            "fileId": "1", 
-            "versionId": "1",
-            "chatId" : thread_id, 
-            "createBy": user_id, 
-            **state.get("core_info", {})
-        }
-        save_core_info = requests.post(f"{API_URL}/measured/save", json = m_j)
         print("关键信息表保存状态：", save_core_info)
 
         await adispatch_custom_event(
@@ -321,23 +351,16 @@ async def update_state(state: ReportState, config: RunnableConfig):
     # 有记录 -> 获取接口数据，组装数据，info_end更新为true
     else:
         # 查询关键信息表
-        res_core = requests.get(f"{API_URL}/measured/detail/chat/encapsulation/{thread_id}")
+        res_core = await _request(requests.get, f"{API_URL}/measured/detail/chat/encapsulation/{thread_id}")
         res_core_json = res_core.json()
         key_info_chapter = res.get("data")
         key_info_chapter["system_info_table"] = res_core_json.get("data", "")
         # 判断用户意图，生成报告时返回"info_end": True,解析数据时更新数据
         info_end = False
-        user_want = update_or_generate(state["messages"][-1].content)
+        user_want = await update_or_generate(state["messages"][-1].content)
         if user_want == "update":
-            # 发送
             key_info = state.get("key_info", {})
-            key_info_chapter = {}
-            for section, fields in info_json.items():
-                # section 对应的 dict
-                section_dict: Dict[str, Any] = {}
-                for field in fields:
-                    section_dict[field] = key_info.get(field, None)
-                key_info_chapter[section] = section_dict
+            key_info_chapter = _build_key_info_chapter_map(key_info)
             j ={ 
                 "projectId": "3", 
                 "fileId": "1", 
@@ -346,21 +369,24 @@ async def update_state(state: ReportState, config: RunnableConfig):
                 "createBy": user_id, 
                 "mapData": key_info_chapter
             }
-            create_web = requests.post(f"{API_URL}/file/saveReport", json = j)
+            create_web, save_core_info = await asyncio.gather(
+                _request(requests.post, f"{API_URL}/file/saveReport", json=j),
+                _request(
+                    requests.post,
+                    f"{API_URL}/measured/save",
+                    json={
+                        "projectId": "3",
+                        "fileId": "1",
+                        "versionId": "1",
+                        "chatId": thread_id,
+                        "createBy": user_id,
+                        **state.get("core_info", {}),
+                    },
+                ),
+            )
             print("更新接口发送消息：", j)
             print("更新接口返回结果：", create_web.json())
-            # 发送关键信息表数据
-            m_j = { 
-                "projectId": "3", 
-                "fileId": "1", 
-                "versionId": "1",
-                "chatId" : thread_id, 
-                "createBy": user_id, 
-                **state.get("core_info", {})
-            }
-            save_core_info = requests.post(f"{API_URL}/measured/save", json = m_j)
             print("关键信息表更新状态：", save_core_info)
-
 
             info_end = False
             await adispatch_custom_event(
@@ -389,26 +415,31 @@ async def update_state(state: ReportState, config: RunnableConfig):
         print("key_info_chapter is :", key_info_chapter)
         return {"info_end": info_end, "key_info_chapter": key_info_chapter, "key_info": key_info}
     # return {"info_end": True, "key_info_chapter": {}, "key_info": {}}
-def ask_user(state: ReportState):
+async def ask_user(state: ReportState):
     print("询问用户")
     need_ask = []
     for key, val in state["key_info"].items():
         if val is None:
             need_ask.append(key)
     print("need_ask", need_ask)
-    ret_ask = model.invoke(
+    ret_ask = await _ainvoke(
         [
             SystemMessage(content=ask_prompt),
             HumanMessage(content=f"""[need_ask]:{need_ask}""")
         ]
     )
+    await adispatch_custom_event(
+        "content::custom",
+        {
+            "chunk": SimpleNamespace(content=ret_ask.content)
+        },
+    )
     return {"messages": [ret_ask] }
-def check_key_info(state: ReportState):
-    user_message = state["messages"]
+async def check_key_info(state: ReportState):
     for key,val in state["key_info"].items():
         if val is None:
             # 分析用户语义
-            flag =  model.invoke(
+            flag = await _ainvoke_text(
                 [
                     SystemMessage(
                         content=f"""
@@ -418,10 +449,9 @@ def check_key_info(state: ReportState):
 *注意，你只能输出“continue”或者“stop”，不要输出除此之外的任何额外字符和内容。 
                         """),
                     HumanMessage(content=next((m.content for m in reversed(state.get("messages") or []) if isinstance(m, HumanMessage)), None))
-                ],
-                config={"callbacks": []},
+                ]
             )
-            if flag.content == "continue":
+            if flag == "continue":
                 return "update_state"
             return "ask_user"
     return "update_state"
@@ -510,6 +540,7 @@ builder.add_edge("get_files", "vector_files")
 builder.add_edge("vector_files", "image_process_adapter")
 builder.add_edge("image_process_adapter", "parse_user_info")
 builder.add_conditional_edges("parse_user_info", check_key_info)
+builder.add_edge("ask_user", END)
 builder.add_edge("update_state", END)
 
 agent = builder.compile(name="文档处理智能体，用于解析文档；如果用户咨询密评信息是否完善或者提供密评信息进行密评任务，则必须路由到此")
