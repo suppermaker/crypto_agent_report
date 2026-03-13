@@ -191,3 +191,5 @@ wandb/
 
 
 apps/backend/src/crypto_agent_backend/me.py
+.env.example
+apps/backend/src/crypto_agent_backend/api/endpoints.py
