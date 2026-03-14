@@ -1,4 +1,5 @@
 import json
+import re
 from typing import Any, Dict, List, Optional, Union
 
 
@@ -31,7 +32,14 @@ def _to_float(value: Any) -> Optional[float]:
     try:
         return float(text)
     except ValueError:
-        return None
+        # 兼容 "调整后分值：0.125"、"部分符合/0.25" 等混合字符串
+        matches = re.findall(r"-?\d+(?:\.\d+)?", text)
+        if not matches:
+            return None
+        try:
+            return float(matches[-1])
+        except ValueError:
+            return None
 
 
 def _normalize_existing_score(value: Any) -> Optional[Union[str, int, float]]:
@@ -50,21 +58,67 @@ def _parse_yn_na(value: Any) -> Optional[str]:
     if value is None:
         return None
 
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+
+    if isinstance(value, (int, float)):
+        numeric = float(value)
+        if abs(numeric) <= 1e-12:
+            return "no"
+        if abs(numeric - 1.0) <= 1e-12:
+            return "yes"
+        return None
+
     text = str(value).strip()
     if not text:
         return None
 
-    lowered = text.lower()
-    if text in {"/", "／", "不适用"} or lowered in {"na", "n/a"}:
+    lowered = text.lower().replace("（", "(").replace("）", ")").replace("／", "/")
+    compact = re.sub(r"\s+", "", lowered)
+
+    # 数字字符串兜底（如 "1"、"0"）
+    if re.fullmatch(r"-?\d+(?:\.\d+)?", compact):
+        numeric = float(compact)
+        if abs(numeric) <= 1e-12:
+            return "no"
+        if abs(numeric - 1.0) <= 1e-12:
+            return "yes"
+        return None
+
+    if compact in {"/", "na", "n/a", "不适用"}:
         return "na"
 
-    if text in {"√", "✓", "✔", "是", "符合"} or lowered in {"true", "yes", "y"}:
+    if compact in {"√", "✓", "✔", "✅", "是", "符合", "true", "yes", "y"}:
         return "yes"
 
-    if text in {"×", "✗", "否", "不符合"} or lowered in {"false", "no", "n", "x"}:
+    if compact in {"×", "✗", "✕", "✖", "✘", "❌", "否", "不符合", "false", "no", "n", "x"}:
         return "no"
 
+    # 仅做符号/标准字面值的轻量兜底，不做语义关键词推断
+    if "不适用" in compact:
+        return "na"
+
+    if any(token in compact for token in ("×", "✗", "✕", "✖", "✘", "❌", "不符合")):
+        return "no"
+
+    if any(token in compact for token in ("√", "✓", "✔", "✅")):
+        return "yes"
+
+    if compact == "符合":
+        return "yes"
+
     return None
+
+
+def _normalize_indicator_value(value: Any) -> Any:
+    state = _parse_yn_na(value)
+    if state == "yes":
+        return "√"
+    if state == "no":
+        return "×"
+    if state == "na":
+        return NA_MARK
+    return value
 
 
 def calculate_technical_object_score(
@@ -128,6 +182,10 @@ def calculate_management_indicator_score(result_value: Any) -> Optional[Union[st
         "基本符合": 0.5,
         "不符合": 0,
         "不适用": NA_MARK,
+        "/": NA_MARK,
+        "／": NA_MARK,
+        "N/A": NA_MARK,
+        "n/a": NA_MARK,
     }
     result = mapping.get(text)
     print(f"[评分计算] 管理指标评分结果: {result}")
@@ -152,7 +210,7 @@ def calculate_average_score(values: List[Any]) -> Union[str, int, float]:
 
 def calculate_compensated_score(base_score: Any, pa_score: Any) -> Optional[Union[str, int, float]]:
     """
-    分值弥补公式：MAX(0.5*PA, PB)。
+    A.4 跨层弥补（仅在 PB=0 时触发）：Score = MAX(0.5*PA, PB)。
     """
     print(f"[评分计算] 开始计算弥补评分: base_score={base_score}, pa_score={pa_score}")
     pb = _to_float(base_score)
@@ -160,6 +218,10 @@ def calculate_compensated_score(base_score: Any, pa_score: Any) -> Optional[Unio
     if pb is None or pa is None:
         print(f"[评分计算] 弥补评分结果: None")
         return None
+    if abs(pb) > 1e-12:
+        result = _format_score_number(pb)
+        print(f"[评分计算] 弥补评分结果: {result}")
+        return result
     result = _format_score_number(max(0.5 * pa, pb))
     print(f"[评分计算] 弥补评分结果: {result}")
     return result
@@ -190,8 +252,17 @@ def _normalize_technical_table(table_data: Dict[str, Any]) -> None:
             if not isinstance(room, dict):
                 continue
 
-            ra = _to_float(room.get("ra")) or 1.0
-            rk = _to_float(room.get("rk")) or 1.0
+            # 先将输入归一化，避免 "×（不符合）"、"1/0" 等写法导致评分分支漏判
+            room["v2"] = _normalize_indicator_value(room.get("v2"))
+            room["v3"] = _normalize_indicator_value(room.get("v3"))
+            room["v4"] = _normalize_indicator_value(room.get("v4"))
+
+            ra = _to_float(room.get("ra"))
+            rk = _to_float(room.get("rk"))
+            if ra is None:
+                ra = 1.0
+            if rk is None:
+                rk = 1.0
 
             computed_score = calculate_technical_object_score(
                 room.get("v2"),
@@ -204,8 +275,13 @@ def _normalize_technical_table(table_data: Dict[str, Any]) -> None:
             if computed_score is None:
                 normalized_existing = _normalize_existing_score(room.get("score"))
                 if normalized_existing is None:
-                    continue
-                computed_score = normalized_existing
+                    print(
+                        f"[评分计算][警告] 技术项评分无法解析，按0分处理: "
+                        f"name={room.get('name')}, v2={room.get('v2')}, v3={room.get('v3')}, v4={room.get('v4')}, score={room.get('score')}"
+                    )
+                    computed_score = 0
+                else:
+                    computed_score = normalized_existing
 
             room["score"] = computed_score
             room_scores.append(computed_score)
@@ -233,29 +309,60 @@ def _apply_a4_compensation(a4_table: Dict[str, Any], a2_table: Optional[Dict[str
         if not isinstance(a4_rooms, list) or not isinstance(a2_rooms, list):
             continue
 
-        pa_scores = [
-            _to_float(room.get("score"))
-            for room in a2_rooms
-            if isinstance(room, dict)
-        ]
-        pa_scores = [score for score in pa_scores if score is not None]
-        if not pa_scores:
+        pa_candidates: List[Dict[str, Any]] = []
+        for room in a2_rooms:
+            if not isinstance(room, dict):
+                continue
+            score = _to_float(room.get("score"))
+            if score is None:
+                continue
+            pa_candidates.append(
+                {
+                    "name": str(room.get("name") or "").strip(),
+                    "score": score,
+                }
+            )
+
+        if not pa_candidates:
             continue
+
+        pa_scores = [candidate["score"] for candidate in pa_candidates]
+
+        def _pick_pa_for_room(room_obj: Dict[str, Any], list_idx: int) -> Optional[float]:
+            room_name = str(room_obj.get("name") or "").strip()
+            room_v1 = str(room_obj.get("v1") or "")
+
+            # 1) 优先按名称精确匹配
+            if room_name:
+                for candidate in pa_candidates:
+                    if room_name == candidate["name"]:
+                        return candidate["score"]
+
+            # 2) 再按 v1 文本中包含 A.2 信道名匹配
+            for candidate in pa_candidates:
+                candidate_name = candidate["name"]
+                if candidate_name and candidate_name in room_v1:
+                    return candidate["score"]
+
+            # 3) 兜底按 idx / 列表顺序
+            room_idx = room_obj.get("idx")
+            if isinstance(room_idx, int) and 1 <= room_idx <= len(pa_scores):
+                return pa_scores[room_idx - 1]
+            if list_idx < len(pa_scores):
+                return pa_scores[list_idx]
+            return max(pa_scores)
 
         for idx, room in enumerate(a4_rooms):
             if not isinstance(room, dict):
                 continue
 
-            pa: Optional[float] = None
-            room_idx = room.get("idx")
-            if isinstance(room_idx, int) and 1 <= room_idx <= len(pa_scores):
-                pa = pa_scores[room_idx - 1]
-            elif idx < len(pa_scores):
-                pa = pa_scores[idx]
-            else:
-                pa = max(pa_scores)
+            # 按提示词规则，仅当应用层原始分为 0 才允许跨层弥补
+            base_score = _to_float(room.get("score"))
+            if base_score is None or abs(base_score) > 1e-12:
+                continue
 
-            compensated = calculate_compensated_score(room.get("score"), pa)
+            pa = _pick_pa_for_room(room, idx)
+            compensated = calculate_compensated_score(base_score, pa)
             if compensated is not None:
                 room["score"] = compensated
 
@@ -274,7 +381,11 @@ def _normalize_management_table(table_data: Dict[str, Any]) -> None:
         if score is None:
             score = _normalize_existing_score(indicator.get("v3"))
         if score is None:
-            continue
+            print(
+                f"[评分计算][警告] 管理项评分无法解析，按0分处理: "
+                f"indicator={indicator_name}, v2={indicator.get('v2')}, v3={indicator.get('v3')}"
+            )
+            score = 0
 
         indicator["v3"] = score
         indicator_scores.append(score)
