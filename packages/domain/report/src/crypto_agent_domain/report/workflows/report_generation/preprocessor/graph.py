@@ -415,7 +415,7 @@ async def update_state(state: ReportState, config: RunnableConfig):
         print("key_info_chapter is :", key_info_chapter)
         return {"info_end": info_end, "key_info_chapter": key_info_chapter, "key_info": key_info}
     # return {"info_end": True, "key_info_chapter": {}, "key_info": {}}
-async def ask_user(state: ReportState):
+async def ask_user(state: ReportState, config: RunnableConfig):
     print("询问用户")
     need_ask = []
     for key, val in state["key_info"].items():
@@ -433,6 +433,7 @@ async def ask_user(state: ReportState):
         {
             "chunk": SimpleNamespace(content=ret_ask.content)
         },
+        config=config,
     )
     return {"messages": [ret_ask] }
 async def check_key_info(state: ReportState):
