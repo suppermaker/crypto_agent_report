@@ -15,8 +15,9 @@ from crypto_agent_domain.report.workflows.image.nodes.vision_node import vision_
 from .info import info_json
 from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.runnables import RunnableConfig
-from .utils import generate_prompts
+from .utils import generate_prompts, split_text_to_chunks
 from .schemas import schema
+
 script_dir = os.path.dirname(os.path.abspath(__file__))
 load_dotenv()
 # openwebui上下文注入的模式匹配
@@ -25,7 +26,7 @@ _OPENWEBUI_PATTERN = re.compile(
     re.DOTALL | re.IGNORECASE
 )
 model = ChatOpenAI(
-        model="qwen-max",
+        model="qwen3-max",
         base_url=os.getenv("QWEN_BASE_URL"),
         api_key=os.getenv("QWEN_API_KEY"),
         temperature=0,
@@ -177,7 +178,7 @@ def extract_text_from_content(content):
                 texts.append(part)
         return "\n".join(t for t in texts if t)
     return str(content)
-def parse_user_info(state: ReportState):
+def parse_user_info(state: ReportState, config: RunnableConfig):
     # 获取用户文档全文string
     text_message = extract_text_from_content(state["messages"][-1].content)
     file_message = state.get("file_content", [])
@@ -196,7 +197,7 @@ def parse_user_info(state: ReportState):
     # file_text = str(query("系统名称"))
     user_message = file_text + "\n" + text_message
     # 为了防止模型报错，阿里模型限制token [1, 30720]
-    user_message = user_message[:20000]
+    # user_message = user_message[:20000]
 #     ret = model.invoke(
 #         [
 #             SystemMessage(
@@ -213,40 +214,75 @@ def parse_user_info(state: ReportState):
 #         ],
 #         config={"callbacks": []},
 #     )
+    user_message_list = split_text_to_chunks(user_message, 20000)
     parse_prompt_list = generate_prompts(schema, target_depth=2, prompt_template=parse_user_info_prompt)
     merged_info = {}
+    merged_info_list = []
     core_info = state.get("core_info", {})
-    for prom in parse_prompt_list:
-        ret = model.invoke([SystemMessage(content = prom["prompt"]), HumanMessage(content = user_message)], config={"callbacks": []})
-        cleaned_content = ret.content.replace("```json", "").replace("```", "").strip()
-        print("信息抽取结果：", cleaned_content)
-        try:
-            ret_message = json.loads(cleaned_content)
-        except:
-            # print("json解析出错，使用默认值")
-            # 解析出错，调用大模型对错误格式进行处理
-            ret = model.invoke(
-            [
-                SystemMessage(
-                    content=f"""
-    *你是信息格式化处理专家，负责将用户提供的信息格式化为标准的JSON格式。现用户提供的信息为非规范的JSON格式，请你将其修改为正确的规范的JSON格式。
-    *不要修改用户的JSON内部的内容，你只被允许做格式规范化，将JSON外部的无关内容删除
-    **强制要求：严格输出JSON格式，以'{{'开头，以'}}'结尾，不许输出任何额外不符合JSON格式的字符。
-                    """),
-                HumanMessage(content=cleaned_content)
-            ],
-            config={"callbacks": []},
-        )
+    # await adispatch_custom_event(
+    #     "thinking::beginning", # 事件名称
+    #     {"chunk": None}, # 数据
+    #     config=config # 必须传入 config
+    # )
+    for user_message in user_message_list:
+        chunk_info = {}
+        for prom in parse_prompt_list:
+            # await adispatch_custom_event(
+            #     "content::custom", 
+            #     {"chunk": SimpleNamespace(content=f"正在提取【{prom.get("path")}】信息\n")}, 
+            #     config=config
+            # )
+            ret = model.invoke([SystemMessage(content = prom["prompt"]), HumanMessage(content = user_message)], config={"callbacks": []})
             cleaned_content = ret.content.replace("```json", "").replace("```", "").strip()
+            print("信息抽取结果：", cleaned_content)
             try:
                 ret_message = json.loads(cleaned_content)
             except:
-                ret_message = {}
+                # print("json解析出错，使用默认值")
+                # 解析出错，调用大模型对错误格式进行处理
+                ret = model.invoke(
+                [
+                    SystemMessage(
+                        content=f"""
+        *你是信息格式化处理专家，负责将用户提供的信息格式化为标准的JSON格式。现用户提供的信息为非规范的JSON格式，请你将其修改为正确的规范的JSON格式。
+        *不要修改用户的JSON内部的内容，你只被允许做格式规范化，将JSON外部的无关内容删除
+        **强制要求：严格输出JSON格式，以'{{'开头，以'}}'结尾，不许输出任何额外不符合JSON格式的字符。
+                        """),
+                    HumanMessage(content=cleaned_content)
+                ],
+                config={"callbacks": []},
+            )
+                cleaned_content = ret.content.replace("```json", "").replace("```", "").strip()
+                try:
+                    ret_message = json.loads(cleaned_content)
+                except:
+                    ret_message = {}
+            for key, val in ret_message.items():
+                chunk_info[key] = val
+        merged_info_list.append(chunk_info)
+    # await adispatch_custom_event(
+    #     "thinking::ending", # 事件名称
+    #     {"chunk": None}, # 数据
+    #     config=config # 必须传入 config
+    # )
+    print("切块合并列表：", merged_info_list)
+    # 直接合并切块的内容
+    # for item_json in merged_info_list:
+    #     for key, val in item_json.items():
+    #         merged_info[key] = merged_info.get(key, "") + "\n" + val
+    # print("合并后的切块列表：", merged_info)
+    
+    # 使用LLM解决合并切块的冲突问题
+    merged_info = {}
+    for prom in parse_prompt_list:
+        ret = model.invoke([SystemMessage(content = prom["prompt"]), HumanMessage(content = str(merged_info_list))], config={"callbacks": []})
+        ret_message = json.loads(ret.content)
         for key, val in ret_message.items():
             merged_info[key] = val
+    print("merged_info is :", merged_info)
     for key, val in merged_info.items():
         # if key in state["key_info"] and state["key_info"][key] is None:
-        key = key.replace(",","，").replace("(", "（").replace(")", "）")
+        key = key.replace(",","，").replace("(", "（").replace(")", "）").replace(" ", "")
         if key in state["key_info"]: # 允许用户更新之前的系统信息
             state["key_info"][key] = val
         if "核心信息表" in key:
