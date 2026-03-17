@@ -44,3 +44,23 @@ def generate_prompts(schema, target_depth, prompt_template):
 
     traverse_to_depth(schema, 1, "")
     return generated_results
+def split_text_to_chunks(text, chunk_size=20000):
+    """
+    将文本按指定长度分割成列表，最后一组可以不足指定长度
+    
+    参数:
+        text: 待分割的文本变量（变量A）
+        chunk_size: 每组的字符数，默认20000
+    
+    返回:
+        分割后的列表，每个元素是指定长度的文本片段
+    """
+    if not isinstance(text, str):
+        raise ValueError("输入必须是字符串类型")
+    if text == "":
+        return []
+    chunks = []
+    for i in range(0, len(text), chunk_size):
+        chunk = text[i:i+chunk_size]
+        chunks.append(chunk)
+    return chunks
