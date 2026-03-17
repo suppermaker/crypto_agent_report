@@ -2,8 +2,10 @@ import json
 import os
 import datetime
 import random
+import re
 from typing import Any, Dict, List, Optional, Union, Tuple
 
+from ..planner.config.schema import get_schema
 from ..renderer.tools import get_session_img_path
 from .scoring import normalize_appendix_scores
 
@@ -31,10 +33,73 @@ def generate_unique_data_path(thread_id: str,force_clear: bool = False) -> str:
             
     return path
 
-def format_dependency_context(generated_data: Dict, dependency_ids: List[str]) -> str:
+def load_generated_data(path: str) -> Dict[str, Any]:
+    """读取 Writer 中间产物文件，不存在或损坏时返回空字典。"""
+    if not path or not os.path.exists(path):
+        return {}
+
+    try:
+        with open(path, "r", encoding="utf-8") as file:
+            data = json.load(file)
+    except Exception as exc:
+        print(f"    [Warn] 读取生成数据失败: {exc}")
+        return {}
+
+    return data if isinstance(data, dict) else {}
+
+def save_generated_data(path: str, payload: Dict[str, Any]) -> None:
+    """保存 Writer 中间产物文件。"""
+    with open(path, "w", encoding="utf-8") as file:
+        json.dump(payload, file, ensure_ascii=False, indent=2)
+
+def get_writer_max_concurrency() -> int:
+    """读取 Writer 并发度配置，默认并发 4，非法值回退到 4。"""
+    raw_value = os.getenv("REPORT_WRITER_MAX_CONCURRENCY", "4")
+    try:
+        return max(1, int(raw_value))
+    except (TypeError, ValueError):
+        print(f"    [Warn] REPORT_WRITER_MAX_CONCURRENCY 非法，回退为 4: {raw_value}")
+        return 4
+
+def build_execution_batches(plan: List[Dict[str, Any]]) -> List[List[str]]:
+    """根据章节依赖构造稳定的分层拓扑批次。"""
+    remaining = [chapter["id"] for chapter in plan]
+    resolved: set[str] = set()
+    batches: List[List[str]] = []
+
+    while remaining:
+        current_batch: List[str] = []
+        for chapter_id in remaining:
+            schema = get_schema(chapter_id)
+            dep_chapters = list(getattr(schema, "dep_chapters", []) or [])
+            if set(dep_chapters).issubset(resolved):
+                current_batch.append(chapter_id)
+
+        if not current_batch:
+            unresolved = {
+                chapter_id: list(getattr(get_schema(chapter_id), "dep_chapters", []) or [])
+                for chapter_id in remaining
+            }
+            raise ValueError(f"无法构建 Writer 批次，存在循环或缺失依赖: {unresolved}")
+
+        batches.append(current_batch)
+        resolved.update(current_batch)
+        remaining = [chapter_id for chapter_id in remaining if chapter_id not in current_batch]
+
+    return batches
+
+def format_dependency_context(
+    generated_data: Dict[str, Any],
+    dependency_ids: List[str],
+    cache: Optional[Dict[Tuple[str, ...], str]] = None,
+) -> str:
     """
     直接注入原始 JSON 数据，让 LLM 直接阅读结构化数据
     """
+    cache_key = tuple(dependency_ids)
+    if cache is not None and cache_key in cache:
+        return cache[cache_key]
+
     context_str = ""
     
     for dep_id in dependency_ids:
@@ -52,9 +117,11 @@ def format_dependency_context(generated_data: Dict, dependency_ids: List[str]) -
         # 3. 拼接到 Context
         context_str += f"\n【参考数据：{dep_id}】\n"
         context_str += f"```json\n{json_str}\n```\n"
-        
-    return context_str
 
+    if cache is not None:
+        cache[cache_key] = context_str
+
+    return context_str
 
 def _load_session_data_cached(thread_id: str) -> Dict[str, Any]:
     """
@@ -108,7 +175,6 @@ def parse_llm_json(content: str):
         return json.loads(content)
     except Exception:
         return {}
-
 
 def build_pictures_context(thread_id: str, picture_vars: List[str]) -> str:
     """
@@ -288,3 +354,180 @@ def calculate_5_2_summary(all_data: dict):
             "v1": g_v1, "v2": g_v2, "v3": g_v3, "v4": g_v4, "v5": final_s
         }
     }
+
+# --- 层面映射常量 (供 3.x, 4.x, 6.x 共用) ---
+LAYER_MAPPING = {
+    1: ("physical_environment", "物理和环境安全"),
+    2: ("network_communications", "网络和通信安全"),
+    3: ("devices_computing", "设备和计算安全"),
+    4: ("applications_data", "应用和数据安全"),
+    5: ("management_system", "管理制度"),
+    6: ("personnal_management", "人员管理"),
+    7: ("construction_operations", "建设运行"),
+    8: ("emergency_response", "应急处置"),
+}
+
+def get_layer_idx_from_chapter(chapter_id: str) -> int:
+    """健壮的章节 ID 层面索引解析器 (返回 1-8)"""
+    parts = chapter_id.split("_")
+    try:
+        if chapter_id.startswith("front_overall_3_"):
+            return int(parts[-1]) - 1 # 3_2 对应 layer 1
+        if chapter_id.startswith("front_suggestions_4_"):
+            return int(parts[-1])     # 4_1 对应 layer 1
+        if chapter_id.startswith("section_4_1_"):
+            return int(parts[3])      # 4_1_1_x 对应 layer 1
+        if chapter_id.startswith("section_4_2_"):
+            return int(parts[3]) + 4  # 4_2_1_x 对应 layer 5
+    except: pass
+    return -1
+
+# ==========================================
+# 第六章：风险分析 
+# ==========================================
+def extract_weaknesses_for_section_6(all_data: Dict[str, Any]) -> str:
+    """[第六章] 提取薄弱项事实（带强绑定 ID 防大模型拆分发散）"""
+    var_5_2 = all_data.get("section_5_2", {}).get("var_5_2_table_1", {})
+    if not var_5_2: return "未找到 5.2 章节数据，无法分析风险。"
+    
+    mapping = [
+        ("appendix_a_1", ["identity", "access_integrity", "surveillance_integrity"], "物理和环境安全"),
+        ("appendix_a_2", ["identity", "comm_integrity", "data_confidentiality", "nac_integrity", "access_auth"], "网络和通信安全"),
+        ("appendix_a_3", ["identity", "channel_sercurity", "information_integrity", "label_integrity", "log_integrity", "program_integrity"], "设备和计算安全"),
+        ("appendix_a_4", ["identity", "control_integrity", "label_integrity", "transmission_confidentiality", "storage_confidentiality", "transmission_integrity", "storage_integrity", "non_repudiation"], "应用和数据安全"),
+        ("appendix_a_5", ["security_management", "key_management", "operate_procedure", "revision_policy", "release_process", "record_retention"], "管理制度"),
+        ("appendix_a_6", ["understand_system", "job_responsibility", "train_evaluation", "personnel_evaluation", "confidentiality_departure"], "人员管理"),
+        ("appendix_a_7", ["application_plan", "management_strategy", "implementation_plan", "security_assessment", "attack_defense"], "建设运行"),
+        ("appendix_a_8", ["emergency_strategy", "incident_handle", "report_situation"], "应急处置")
+    ]
+    
+    weaknesses = []
+    item_id = 1 # 分配绝对的递增 ID
+    
+    for idx, (chap_id, keys, layer_name) in enumerate(mapping):
+        level_key = list(LAYER_MAPPING.values())[idx][0]
+        level_data = var_5_2.get(level_key, {}).get("rooms", [{}])[0]
+        
+        appendix_raw = all_data.get(chap_id, {})
+        table_key = next((k for k in appendix_raw.keys() if k.startswith("var_A_")), None)
+        appendix_table = appendix_raw.get(table_key, {}) if table_key else {}
+        
+        for k_idx, key in enumerate(keys):
+            # 获取 5.2 中的部分符合与不符合数量
+            v_partial = int(level_data.get(f"v{k_idx*5+2}", 0))
+            v_fail = int(level_data.get(f"v{k_idx*5+3}", 0))
+            
+            # 只要数量 > 0，说明这个测评单元存在问题，整体提取一次
+            if v_partial > 0 or v_fail > 0:
+                weaknesses.append({
+                    "id": item_id,
+                    "layer": layer_name, 
+                    "unit": key, 
+                    "desc": appendix_table.get(key, {})
+                })
+                item_id += 1
+                
+    if not weaknesses: 
+        return "【薄弱项事实】\n根据 5.2 数据，系统全部符合要求，不存在薄弱项。请直接输出空风险列表。"
+    
+    # 强制在上下文最开头告诉 LLM 具体的个数
+    res = f"【系统已知薄弱项事实】（严重警告：系统检测到共 {len(weaknesses)} 个测评单元存在风险。你的输出数组必须刚好包含 {len(weaknesses)} 个对象！）\n\n"
+    
+    for w in weaknesses:
+        res += f"--- 风险薄弱项 ID：{w['id']} ---\n"
+        res += f"所属层面：{w['layer']}\n"
+        res += f"测评单元：{w['unit']}\n"
+        res += f"该单元内的原始问题详情：{json.dumps(w['desc'], ensure_ascii=False)}\n\n"
+        
+    return res
+
+def post_process_section_6(data: Dict[str, Any]) -> Dict[str, Any]:
+    if "var_6_table_1" not in data: return data
+    rooms = data["var_6_table_1"].get("rooms", [])
+    total_count = len(rooms)
+    v4_h = sum(1 for r in rooms if r.get("v4") == 1)
+    v5_m = sum(1 for r in rooms if r.get("v5") == 1)
+    v6_l = sum(1 for r in rooms if r.get("v6") == 1)
+    data["var_6_table_1"].update({"v1": total_count, "v2": v4_h, "v3": v5_m, "v4": v6_l})
+    data["var_6_content_1"] = {"v1": v4_h, "v2": v5_m, "v3": v6_l}
+    for i, room in enumerate(rooms): room["idx"] = i + 1
+    return data
+
+# ==========================================
+# 第七章：结论 
+# ==========================================
+def calculate_7_summary(all_data: Dict[str, Any], state_info: Dict[str, Any]) -> Dict[str, Any]:
+    client_name = state_info.get("委托单位", "【委托单位】")
+    system_name = state_info.get("系统名称", "【系统名称】")
+    score = float(all_data.get("section_5_2", {}).get("var_5_2_table_1", {}).get("v5", 0.0))
+    var_6 = all_data.get("section_6", {}).get("var_6_content_1", {})
+    high_risks = int(var_6.get("v1", 0))
+    mid_risks = int(var_6.get("v2", 0))
+    conclusion = "不符合" if (high_risks > 0 or score < 60) else "符合" if score >= 85 else "基本符合"
+    risk_level = "高" if high_risks > 0 else "中" if mid_risks > 0 else "低"
+    return {"var_7_content_1": {"v1": client_name, "v2": system_name, "v3": str(score), "v4": risk_level, "v5": conclusion}}
+
+# ==========================================
+# 前置摘要
+# ==========================================
+def calculate_front_overall_3_1(all_data: Dict[str, Any], state_info: Dict[str, Any]) -> Dict[str, Any]:
+    level = state_info.get("system_level", "三")
+    var_5_2 = all_data.get("section_5_2", {}).get("var_5_2_table_1", {})
+    var_6 = all_data.get("section_6", {}).get("var_6_content_1", {})
+    return {"var_0_context_3_1": {
+        "v1": str(level),
+        "v2": int(var_5_2.get("v1", 0)) + int(var_5_2.get("v2", 0)) + int(var_5_2.get("v3", 0)) + int(var_5_2.get("v4", 0)),
+        "v3": int(var_5_2.get("v4", 0)), "v4": 0, "v5": int(var_5_2.get("v1", 0)),
+        "v6": int(var_5_2.get("v2", 0)), "v7": int(var_5_2.get("v3", 0)),
+        "v8": int(var_6.get("v1", 0)), "v9": int(var_6.get("v2", 0)), "v10": int(var_6.get("v3", 0))
+    }}
+
+def calculate_front_overall_3_10(all_data: Dict[str, Any], state_info: Dict[str, Any]) -> Dict[str, Any]:
+    return {"var_0_context_3_10": {
+        "v1": state_info.get("系统名称", "【系统名称】"),
+        "v2": all_data.get("section_7", {}).get("var_7_content_1", {}).get("v5", "符合"),
+        "v3": str(state_info.get("system_level", "三"))
+    }}
+
+def build_context_for_layer(chapter_id: str, all_data: Dict[str, Any]) -> str:
+    layer_idx = get_layer_idx_from_chapter(chapter_id)
+    if layer_idx not in LAYER_MAPPING: return ""
+    _, cn_name = LAYER_MAPPING[layer_idx]
+    
+    risks = all_data.get("section_6", {}).get("var_6_table_1", {}).get("rooms", [])
+    layer_risks = [r for r in risks if r.get("layer") == cn_name]
+    
+    ctx = f"【当前处理层面：{cn_name}】\n"
+    if not layer_risks: ctx += "【该层面事实】：测评结果为符合，无风险项。"
+    else: ctx += "【该层面的安全风险事实（供参考）】：\n" + "\n".join([f"- {r.get('v1')}" for r in layer_risks])
+    return ctx
+
+def check_layer_has_risk(chapter_id: str, all_data: Dict[str, Any]) -> bool:
+    layer_idx = get_layer_idx_from_chapter(chapter_id)
+    if layer_idx not in LAYER_MAPPING: return True
+    _, cn_name = LAYER_MAPPING[layer_idx]
+    risks = all_data.get("section_6", {}).get("var_6_table_1", {}).get("rooms", [])
+    return any(r.get("layer") == cn_name for r in risks)
+
+def post_process_overall_layer(chapter_id: str, data: Dict[str, Any], all_data: Dict[str, Any]) -> Dict[str, Any]:
+    """拦截 3.2-3.9，同步 5.2 计分，增加空值兜底"""
+    layer_idx = get_layer_idx_from_chapter(chapter_id)
+    if layer_idx not in LAYER_MAPPING: return data
+    en_key, _ = LAYER_MAPPING[layer_idx]
+    
+    layer_data = all_data.get("section_5_2", {}).get("var_5_2_table_1", {}).get(en_key, {}).get("rooms", [{}])[0]
+    v1_sum = v2_sum = v3_sum = v4_sum = 0
+    for i in range(1, 40, 5):
+        if f"v{i}" in layer_data:
+            v1_sum += int(layer_data.get(f"v{i}", 0))
+            v2_sum += int(layer_data.get(f"v{i+1}", 0))
+            v3_sum += int(layer_data.get(f"v{i+2}", 0))
+            v4_sum += int(layer_data.get(f"v{i+3}", 0))
+    
+    out_key = f"var_0_context_3_{layer_idx + 1}"
+    # 如果大模型由于某种原因没生成这个键，强行初始化，保证Word模板有内容
+    if out_key not in data:
+        data[out_key] = {"v1": "经测评，该层面具备基础的安全防护能力，部分指标有待完善。"}
+        
+    data[out_key].update({"v2": v1_sum, "v3": v2_sum, "v4": v3_sum, "v5": v4_sum})
+    return data
