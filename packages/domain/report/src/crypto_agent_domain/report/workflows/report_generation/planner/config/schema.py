@@ -553,7 +553,8 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         dep_chapters=["section_5_2","appendix_a_1","appendix_a_2","appendix_a_3","appendix_a_4","appendix_a_5","appendix_a_6","appendix_a_7","appendix_a_8"]
     ),
     "section_7": ChapterSchema(
-        prompts=["prompt_7_content1"], 
+        # prompts=["prompt_7_content1"], 
+        prompts=[],
         key_info_filter=["系统名称"], 
         dep_chapters=["section_5_2","section_6","system_info_table"]
     ),
@@ -591,42 +592,42 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
     "front_overall_3_2": ChapterSchema(
         prompts=["prompt_0_content3_2"], 
         key_info_filter=[], 
-        dep_chapters=["section_4_1_1_1","section_4_1_1_2"]
+        dep_chapters=["section_5_2","section_6","section_4_1_1_2"]
     ),
     "front_overall_3_3": ChapterSchema(
         prompts=["prompt_0_content3_3"], 
         key_info_filter=[], 
-        dep_chapters=["section_4_1_2_1","section_4_1_2_2"]
+        dep_chapters=["section_5_2","section_6","section_4_1_2_2"]
     ),
     "front_overall_3_4": ChapterSchema(
         prompts=["prompt_0_content3_4"], 
         key_info_filter=[], 
-        dep_chapters=["section_4_1_3_1","section_4_1_3_2"]
+        dep_chapters=["section_5_2","section_6","section_4_1_3_2"]
     ),
     "front_overall_3_5": ChapterSchema(
         prompts=["prompt_0_content3_5"], 
         key_info_filter=[], 
-        dep_chapters=["section_4_1_4_1","section_4_1_4_2"]
+        dep_chapters=["section_5_2","section_6","section_4_1_4_2"]
     ),
     "front_overall_3_6": ChapterSchema(
         prompts=["prompt_0_content3_6"], 
         key_info_filter=[], 
-        dep_chapters=["section_4_2_1_1","section_4_2_1_2"]
+        dep_chapters=["section_5_2","section_6","section_4_2_1_2"]
     ),
     "front_overall_3_7": ChapterSchema(
         prompts=["prompt_0_content3_7"], 
         key_info_filter=[], 
-        dep_chapters=["section_4_2_2_1","section_4_2_2_2"]
+        dep_chapters=["section_5_2","section_6","section_4_2_2_2"]
     ),
     "front_overall_3_8": ChapterSchema(
         prompts=["prompt_0_content3_8"], 
         key_info_filter=[], 
-        dep_chapters=["section_4_2_3_1","section_4_2_3_2"]
+        dep_chapters=["section_5_2","section_6","section_4_2_3_2"]
     ),
     "front_overall_3_9": ChapterSchema(
         prompts=["prompt_0_content3_9"], 
         key_info_filter=[], 
-        dep_chapters=["section_4_2_4_1","section_4_2_4_2"]
+        dep_chapters=["section_5_2","section_6","section_4_2_4_2"]
     ),
     "front_overall_3_10": ChapterSchema(
         prompts=["prompt_0_content3_10"], 

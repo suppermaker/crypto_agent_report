@@ -60,7 +60,9 @@ async def _generate_chapter(
     async with semaphore:
         schema = get_schema(chapter_id)
         print(f"--> [Writer] 正在生成: {chapter_id}")
-
+        # =======================================================
+        # 1. 跳过 LLM 的章节
+        # =======================================================
         if chapter_id == "section_5_2":
             print("正在自动计算 5.2 汇总表...")
             try:
@@ -68,21 +70,46 @@ async def _generate_chapter(
             except Exception as exc:
                 print(f"    [Error] 5.2 计算失败: {exc}")
                 return chapter_id, {}
+        if chapter_id == "section_7":
+            state_info = planner_tools.slice_key_info(state, chapter_id)
+            return chapter_id, writer_tools.calculate_7_summary(all_data, state_info)
+            
+        if chapter_id == "front_overall_3_1":
+            state_info = planner_tools.slice_key_info(state, chapter_id)
+            return chapter_id, writer_tools.calculate_front_overall_3_1(all_data, state_info)
+            
+        if chapter_id == "front_overall_3_10":
+            state_info = planner_tools.slice_key_info(state, chapter_id)
+            return chapter_id, writer_tools.calculate_front_overall_3_10(all_data, state_info)
 
+        # =======================================================
+        # 2. 条件调用LLM，某层面无风险，直接不调用 LLM
+        # =======================================================
+        if chapter_id.startswith("front_suggestions_4_"):
+            if not writer_tools.check_layer_has_risk(chapter_id, all_data):
+                layer_idx = chapter_id.split("_")[-1]
+                print(f"    [Info] {chapter_id} 无风险项，自动跳过 LLM 生成。")
+                return chapter_id, {
+                    f"var_0_context_4_{layer_idx}": {
+                        "v1": "测评结果未发现明显安全问题。",
+                        "v2": "满足密码应用安全要求，建议维持当前安全保护措施。"
+                    }
+                }
         if not schema.prompts:
             return chapter_id, {}
 
         sliced_info = planner_tools.slice_key_info(state, chapter_id)
         context = f"【基本信息】\n{json.dumps(sliced_info, ensure_ascii=False)}\n"
 
-        if schema.dep_chapters:
-            dep_msg = writer_tools.format_dependency_context(
-                all_data,
-                schema.dep_chapters,
-                cache=dependency_context_cache,
-            )
-            if not dep_msg:
-                print(f"    [Warn] {chapter_id} 缺少依赖数据，生成可能受影响")
+        if chapter_id == "section_6":
+            # 为第六章
+            context += writer_tools.extract_weaknesses_for_section_6(all_data)
+        elif chapter_id.startswith("front_suggestions_4_") :
+            # 总体评价、改进建议
+            context += writer_tools.build_context_for_layer(chapter_id, all_data)
+        elif schema.dep_chapters:
+            dep_msg = writer_tools.format_dependency_context(all_data, schema.dep_chapters, cache=dependency_context_cache)
+            if not dep_msg: print(f"    [Warn] {chapter_id} 缺少依赖数据，生成可能受影响")
             context += dep_msg
 
         if getattr(schema, "dep_pictures", None):
@@ -115,6 +142,12 @@ async def _generate_chapter(
                         chapter_payload=data,
                         generated_data=all_data,
                     )
+                elif chapter_id == "section_6":
+                    data = writer_tools.post_process_section_6(data)
+                elif chapter_id.startswith("front_overall_3_"):
+                    # 前置评价：强制同步 5.2 计分
+                    data = writer_tools.post_process_overall_layer(chapter_id, data, all_data)
+
                 if data:
                     chap_result.update(data)
         except Exception as exc:

@@ -176,7 +176,7 @@ workspace/
 .idea
 .DS_Store
 .cursorignore
-
+.envrc
 baselines/
 sft/wandb
 sft/qwen-w-lora-test
@@ -191,5 +191,4 @@ wandb/
 
 
 apps/backend/src/crypto_agent_backend/me.py
-.env.example
-apps/backend/src/crypto_agent_backend/api/endpoints.py
+
