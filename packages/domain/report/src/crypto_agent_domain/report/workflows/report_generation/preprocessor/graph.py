@@ -126,79 +126,83 @@ def get_files(state: ReportState):
     print("current_files: ", current_files)
     return {"file_list": files, "current_files": current_files}
 
-
-async def vector_files(state: ReportState):
+async def vector_files(state: ReportState, config: RunnableConfig):
     print("向量化文件中...")
-    # 通过代理获取用户解析后的文档内容
+    await adispatch_custom_event(
+        "thinking::beginning", # 事件名称
+        {"chunk": None}, # 数据
+        config=config # 必须传入 config
+    )
     openwebui_base_api = os.getenv("OPENWEBUI_BASE_API")
     FILE_API = f"{openwebui_base_api}/api/v1/agent_file/get_file_info"
     file_content = state.get("file_content", [])
     uris = state.get("file_vector_uri", [])
 
-    if state.get("current_files", []) != []:
-        file_api_result = await _request(
-            requests.get,
-            FILE_API,
-            headers={"X-Agent-Secret": os.getenv("CRYPTO_AGENT_SECRET")},
-            params={"ids": [k.get("id") for k in state["current_files"]]},
-        )
+    if not state.get("current_files"):
+        return {"file_content": file_content, "file_vector_uri": uris}
 
-        # 确保响应有效
-        if file_api_result.status_code != 200:
-            print(f"API请求失败: {file_api_result.status_code}")
-            return {"file_content": file_content, "file_vector_uri": uris}
+    file_api_result = await _request(
+        requests.get,
+        FILE_API,
+        headers={"X-Agent-Secret": os.getenv("CRYPTO_AGENT_SECRET")},
+        params={"ids": [k.get("id") for k in state["current_files"]]},
+    )
 
-        api_data = file_api_result.json()
-        if not isinstance(api_data, list):
-            print(f"API返回数据格式错误: {type(api_data)}")
-            return {"file_content": file_content, "file_vector_uri": uris}
+    if file_api_result.status_code != 200:
+        print(f"API请求失败: {file_api_result.status_code}")
+        return {"file_content": file_content, "file_vector_uri": uris}
 
-        for k in api_data:
-            file_content.append(k)
+    api_data = file_api_result.json()
+    if not isinstance(api_data, list):
+        print(f"API返回数据格式错误: {type(api_data)}")
+        return {"file_content": file_content, "file_vector_uri": uris}
 
-        # 将正文内容进行向量化存储
-        data_dir = os.path.join(script_dir, "data")
-        os.makedirs(data_dir, exist_ok=True)
+    file_content.extend(api_data)
 
-        for f in api_data:
-            # 检查文件数据是否有效
-            if not f or not isinstance(f, dict):
-                print(f"Invalid file data received: {f}")
-                continue
+    data_dir = os.path.join(script_dir, "data")
+    os.makedirs(data_dir, exist_ok=True)
 
-            # 获取文件ID
-            file_id = f.get("id")
-            if not file_id:
-                print(f"File missing id: {f}")
-                continue
+    embed_tasks = []
+    task_metadata = [] # 记录 task 对应的元数据，用于后续处理结果和报错
 
-            file_name = str(file_id)[:12] if file_id else "unknown_file"
+    for f in api_data:
+        if not f or not isinstance(f, dict):
+            continue
 
-            # 检查data字段
-            data = f.get("data")
-            if data is None or not isinstance(data, dict):
-                print(f"File {file_id}: Missing or invalid data field")
-                continue
+        file_id = f.get("id")
+        if not file_id:
+            continue
 
-            # 检查content字段
-            content = data.get("content")
-            if content is None:
-                print(f"File {file_id}: Missing content")
-                continue
+        data = f.get("data")
+        if data is None or not isinstance(data, dict):
+            continue
 
-            # 构建URI并向量化
-            uri = os.path.join(script_dir, "data", file_name)
-            if uri not in uris:
-                try:
-                    embedded_uri = await asyncio.to_thread(embedding, uri, content)
-                    uris.append(embedded_uri)
-                    print(f"Successfully embedded file: {file_id}")
-                except Exception as e:
-                    print(f"Error embedding file {file_id}: {e}")
+        content = data.get("content")
+        if content is None:
+            continue
+
+        file_name = str(file_id)[:12]
+        uri = os.path.join(data_dir, file_name)
+
+        if uri not in uris:
+            task = asyncio.to_thread(embedding, uri, content)
+            embed_tasks.append(task)
+            task_metadata.append((file_id, uri)) # 记录是谁的任务
+
+    if embed_tasks:
+        
+        results = await asyncio.gather(*embed_tasks, return_exceptions=True)
+
+        for (file_id, original_uri), res in zip(task_metadata, results):
+            if isinstance(res, Exception):
+                print(f"Error embedding file {file_id}: {res}")
+            else:
+                embedded_uri = res 
+                uris.append(embedded_uri)
+                print(f"Successfully embedded file: {file_id}")
 
     print("向量化结束...")
     return {"file_content": file_content, "file_vector_uri": uris}
-
 
 def extract_text_from_content(content):
     # content 可能是 str 或 list(多模态parts) 或其他
@@ -222,117 +226,103 @@ def extract_text_from_content(content):
                 texts.append(part)
         return "\n".join(t for t in texts if t)
     return str(content)
+
+async def aextract_info(user_message: str, prom: dict, model, config: RunnableConfig):
+    """异步抽取单个 chunk 针对单个 prompt 的信息"""
+    await adispatch_custom_event(
+            "content::custom", # 事件名称
+            {"chunk": SimpleNamespace(content=f"正在提取{prom["path"]}信息...\n")}, # 数据
+            config=config # 必须传入 config
+        )
+    ret = await model.ainvoke(
+        [SystemMessage(content=prom["prompt"]), HumanMessage(content=user_message)], 
+        config={"callbacks": []}
+    )
+    cleaned_content = ret.content.replace("```json", "").replace("```", "").strip()
+    
+    try:
+        return json.loads(cleaned_content)
+    except:
+        fallback_ret = await model.ainvoke(
+            [
+                SystemMessage(
+                    content=f"""
+        *你是信息格式化处理专家，负责将用户提供的信息格式化为标准的JSON格式。现用户提供的信息为非规范的JSON格式，请你将其修改为正确的规范的JSON格式。
+        *不要修改用户的JSON内部的内容，你只被允许做格式规范化，将JSON外部的无关内容删除
+        **强制要求：严格输出JSON格式，以'{{'开头，以'}}'结尾，不许输出任何额外不符合JSON格式的字符。
+                    """
+                ),
+                HumanMessage(content=cleaned_content)
+            ],
+            config={"callbacks": []},
+        )
+        cleaned_content = fallback_ret.content.replace("```json", "").replace("```", "").strip()
+        try:
+            return json.loads(cleaned_content)
+        except:
+            return {}
+async def aresolve_conflict(prom: dict, merged_info_str: str, model):
+    """异步让大模型解决合并切块的冲突问题"""
+    ret = await model.ainvoke(
+        [SystemMessage(content=prom["prompt"]), HumanMessage(content=merged_info_str)], 
+        config={"callbacks": []}
+    )
+    cleaned_content = ret.content.replace("```json", "").replace("```", "").strip()
+    try:
+        return json.loads(cleaned_content)
+    except:
+        return {}
+
 async def parse_user_info(state: ReportState, config: RunnableConfig):
-    # 获取用户文档全文string
     text_message = extract_text_from_content(state["messages"][-1].content)
     file_message = state.get("file_content", [])
     allowed_ids = {f.get("id") for f in (state.get("current_files") or []) if isinstance(f, dict) and f.get("id")}
     file_text = "\n\n".join((item.get("data") or {}).get("content", "") for item in file_message  if isinstance(item, dict) and (item.get("data") or {}).get("content") and item.get("id") in allowed_ids)
-    ## 根据key去检索向量化后的用户文档
-    # file_text = ""
-    # for uid in state.get("file_vector_uri", []):
-    #     for key, value in state.get("key_info", []).items():
-    #         res = query(uid, key, 1)
-    #         content = res[0][0].page_content if res else ""
-    #         file_text += f"{key}: "
-    #         file_text += content + "\n\n"
     
     print("检索完毕：", file_text)
-    # file_text = str(query("系统名称"))
     user_message = file_text + "\n" + text_message
-    # 为了防止模型报错，阿里模型限制token [1, 30720]
-    # user_message = user_message[:20000]
-#     ret = model.invoke(
-#         [
-#             SystemMessage(
-#                 content=f"""
-# *你是密码测评信息抽取专家，作为商用密码应用安全性评估工作的前置处理，用户将提供给你被测系统的相关信息，你负责从用户提供的信息中提取是否存在规定的信息：{state["key_info"].keys()}，
-# *你需要尽可能提取详细信息，与规定信息字段有关的全部内容都应被提取完整；
-# *如果用户提供的信息中存在对应字段的值，则输出存在的字段的{{key, value}}的JSON(直接输出花括号，不要以Markdown格式的JSON输出)；
-# *如果一条都不存在，则严格固定输出{{}}；
-# *如果部分匹配，则只输出匹配到的key和value，形成json集合，没有匹配到value的key不输出到集合中；
-# **注意：只有用户提供的信息确为key对应的value才可以匹配，不允许将key匹配不符合key对应value的值。
-# **强制要求：严格输出JSON格式，以'{{'开头，以'}}'结尾，不许输出任何额外不符合JSON格式的字符。
-#                 """),
-#             HumanMessage(content=user_message)
-#         ],
-#         config={"callbacks": []},
-#     )
+    
     user_message_list = split_text_to_chunks(user_message, 20000)
     parse_prompt_list = generate_prompts(schema, target_depth=2, prompt_template=parse_user_info_prompt)
-    merged_info = {}
-    merged_info_list = []
     core_info = state.get("core_info", {})
-    # await adispatch_custom_event(
-    #     "thinking::beginning", # 事件名称
-    #     {"chunk": None}, # 数据
-    #     config=config # 必须传入 config
-    # )
+
+    merged_info_list = []
+
+    chunk_tasks = []
     for user_message in user_message_list:
-        chunk_info = {}
-        for prom in parse_prompt_list:
-            # await adispatch_custom_event(
-            #     "content::custom", 
-            #     {"chunk": SimpleNamespace(content=f"正在提取【{prom.get("path")}】信息\n")}, 
-            #     config=config
-            # )
-            ret = model.invoke([SystemMessage(content = prom["prompt"]), HumanMessage(content = user_message)], config={"callbacks": []})
-            cleaned_content = ret.content.replace("```json", "").replace("```", "").strip()
-            print("信息抽取结果：", cleaned_content)
-            try:
-                ret_message = json.loads(cleaned_content)
-            except:
-                # print("json解析出错，使用默认值")
-                # 解析出错，调用大模型对错误格式进行处理
-                ret = model.invoke(
-                [
-                    SystemMessage(
-                        content=f"""
-        *你是信息格式化处理专家，负责将用户提供的信息格式化为标准的JSON格式。现用户提供的信息为非规范的JSON格式，请你将其修改为正确的规范的JSON格式。
-        *不要修改用户的JSON内部的内容，你只被允许做格式规范化，将JSON外部的无关内容删除
-        **强制要求：严格输出JSON格式，以'{{'开头，以'}}'结尾，不许输出任何额外不符合JSON格式的字符。
-                        """),
-                    HumanMessage(content=cleaned_content)
-                ],
-                config={"callbacks": []},
-            )
-                cleaned_content = ret.content.replace("```json", "").replace("```", "").strip()
-                try:
-                    ret_message = json.loads(cleaned_content)
-                except:
-                    ret_message = {}
-            for key, val in ret_message.items():
-                chunk_info[key] = val
-        merged_info_list.append(chunk_info)
-    # await adispatch_custom_event(
-    #     "thinking::ending", # 事件名称
-    #     {"chunk": None}, # 数据
-    #     config=config # 必须传入 config
-    # )
-    print("切块合并列表：", merged_info_list)
-    # 直接合并切块的内容
-    # for item_json in merged_info_list:
-    #     for key, val in item_json.items():
-    #         merged_info[key] = merged_info.get(key, "") + "\n" + val
-    # print("合并后的切块列表：", merged_info)
+        
+        tasks_for_this_chunk = [aextract_info(user_message, prom, model, config) for prom in parse_prompt_list]
+        chunk_tasks.append(asyncio.gather(*tasks_for_this_chunk))
     
-    # 使用LLM解决合并切块的冲突问题
+    all_chunks_results = await asyncio.gather(*chunk_tasks)
+    
+    for chunk_results in all_chunks_results:
+        chunk_info = {}
+        for ret_message in chunk_results:
+            chunk_info.update(ret_message)
+        merged_info_list.append(chunk_info)
+
+    print("切块合并列表：", merged_info_list)
+
     merged_info = {}
-    for prom in parse_prompt_list:
-        ret = model.invoke([SystemMessage(content = prom["prompt"]), HumanMessage(content = str(merged_info_list))], config={"callbacks": []})
-        ret_message = json.loads(ret.content)
-        for key, val in ret_message.items():
-            merged_info[key] = val
+    merged_info_str = str(merged_info_list)
+    
+    conflict_tasks = [aresolve_conflict(prom, merged_info_str, model) for prom in parse_prompt_list]
+    conflict_results = await asyncio.gather(*conflict_tasks)
+    
+    for ret_message in conflict_results:
+        merged_info.update(ret_message)
+
     print("merged_info is :", merged_info)
+
     for key, val in merged_info.items():
-        # if key in state["key_info"] and state["key_info"][key] is None:
         key = key.replace(",","，").replace("(", "（").replace(")", "）").replace(" ", "")
         if key in state["key_info"]: # 允许用户更新之前的系统信息
             state["key_info"][key] = val
         if "核心信息表" in key:
             core_info[key.replace("核心信息表-", "")] = val
+    await adispatch_custom_event("thinking::ending", {})
     return {"key_info": state["key_info"], "core_info": core_info}
- 
 def _build_key_info_chapter_map(key_info: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     key_info_chapter: Dict[str, Dict[str, Any]] = {}
     for section, fields in info_json.items():
@@ -482,7 +472,7 @@ async def ask_user(state: ReportState, config: RunnableConfig):
         if val is None:
             need_ask.append(key)
     print("need_ask", need_ask)
-    ret_ask = await _ainvoke(
+    ret_ask = model.invoke(
         [
             SystemMessage(content=ask_prompt),
             HumanMessage(content=f"""[need_ask]:{need_ask}""")
