@@ -488,20 +488,19 @@ async def ask_user(state: ReportState, config: RunnableConfig):
         if val is None:
             need_ask.append(key)
     print("need_ask", need_ask)
-    ret_ask = model.invoke(
+    async for chunk in model.astream(
         [
             SystemMessage(content=ask_prompt),
             HumanMessage(content=f"""[need_ask]:{need_ask}""")
-        ]
-    )
-    await adispatch_custom_event(
-        "content::custom",
-        {
-            "chunk": SimpleNamespace(content=ret_ask.content)
-        },
-        config=config,
-    )
-    return {"messages": [ret_ask] }
+        ],
+        config={"callbacks": []},
+    ):
+        await adispatch_custom_event(
+            "content::custom",
+            {"chunk": chunk},
+            config=config,
+        )
+    return {}
 async def check_key_info(state: ReportState):
     for key,val in state["key_info"].items():
         if val is None:
