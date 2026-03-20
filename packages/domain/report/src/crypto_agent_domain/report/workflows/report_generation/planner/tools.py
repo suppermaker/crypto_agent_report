@@ -10,6 +10,11 @@ def slice_key_info(state: Dict, chapter_id: str) -> Dict:
     # 直接根据章节 ID 获取对应的字段集
     sliced = key_info_chapter.get(chapter_id, {})
     
+    if chapter_id.startswith("section_2_"):
+        extra = state.get("system_key_info_chapter2", {}).get(chapter_id, {})
+        if isinstance(extra, dict):
+            sliced.update(extra)
+
     return sliced
 
 def get_report_plan():

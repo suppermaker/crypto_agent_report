@@ -21,6 +21,7 @@ from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.runnables import RunnableConfig
 from .utils import generate_prompts, split_text_to_chunks
 from .schemas import schema
+from .tools import _extract_system_key_info_chapter2
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
 load_dotenv()
@@ -263,6 +264,7 @@ async def parse_user_info(state: ReportState, config: RunnableConfig):
     merged_info = {}
     merged_info_list = []
     core_info = state.get("core_info", {})
+    system_key_info_chapter2 = state.get("system_key_info_chapter2", {})
     # await adispatch_custom_event(
     #     "thinking::beginning", # 事件名称
     #     {"chunk": None}, # 数据
@@ -331,7 +333,13 @@ async def parse_user_info(state: ReportState, config: RunnableConfig):
             state["key_info"][key] = val
         if "核心信息表" in key:
             core_info[key.replace("核心信息表-", "")] = val
-    return {"key_info": state["key_info"], "core_info": core_info}
+
+    chapter2_patch = _extract_system_key_info_chapter2(merged_info)
+    for chapter_id, payload in chapter2_patch.items():
+        system_key_info_chapter2.setdefault(chapter_id, {})
+        system_key_info_chapter2[chapter_id].update(payload)
+        
+    return {"key_info": state["key_info"], "core_info": core_info, "system_key_info_chapter2": system_key_info_chapter2}
  
 def _build_key_info_chapter_map(key_info: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     key_info_chapter: Dict[str, Dict[str, Any]] = {}
@@ -407,7 +415,7 @@ async def update_state(state: ReportState, config: RunnableConfig):
             config=config # 必须传入 config
         )
 
-        return {"key_info": key_info}
+        return {"key_info": key_info, "system_key_info_chapter2": state.get("system_key_info_chapter2", {})}
     # 有记录 -> 获取接口数据，组装数据，info_end更新为true
     else:
         # 查询关键信息表
@@ -473,7 +481,7 @@ async def update_state(state: ReportState, config: RunnableConfig):
         key_info_chapter["front_conclusion"] = {k: key_info[k] for k in key_info if k in ["系统名称","部署环境","主要功能","网络结构","服务器部署","安全区域"]}
         key_info_chapter["front_overall_3_10"] = {k: key_info[k] for k in key_info if k in ["系统名称"]}
         print("key_info_chapter is :", key_info_chapter)
-        return {"info_end": info_end, "key_info_chapter": key_info_chapter, "key_info": key_info}
+        return {"info_end": info_end, "key_info_chapter": key_info_chapter, "key_info": key_info, "system_key_info_chapter2": state.get("system_key_info_chapter2", {})}
     # return {"info_end": True, "key_info_chapter": {}, "key_info": {}}
 async def ask_user(state: ReportState, config: RunnableConfig):
     print("询问用户")
@@ -552,6 +560,10 @@ def init_node(state: ReportState):
         state["key_info"].setdefault(k, v)
     # state["info_end"] = False
     # print("state[key_info]--------------", state["key_info"])
+
+    if "system_key_info_chapter2" not in state or not isinstance(state["system_key_info_chapter2"], dict):
+        state["system_key_info_chapter2"] = {}
+
     return {"key_info": state["key_info"], "info_end": False}
 
 
