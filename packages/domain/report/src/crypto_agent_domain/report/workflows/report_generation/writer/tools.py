@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Union, Tuple
 from ..planner.config.schema import get_schema
 from ..renderer.tools import get_session_img_path
 from .scoring import normalize_appendix_scores
+from .chapter_3_calculator import calculate_chapter_3_data
 
 # 简单的会话图片数据缓存：{ thread_id: (file_mtime, session_data_dict) }
 _SESSION_DATA_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}

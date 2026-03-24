@@ -68,7 +68,14 @@ async def _generate_chapter(
             try:
                 return chapter_id, writer_tools.calculate_5_2_summary(all_data)
             except Exception as exc:
-                print(f"    [Error] 5.2 计算失败: {exc}")
+                print(f"    [Error] 5.2 计算失败：{exc}")
+                return chapter_id, {}
+        if chapter_id == "section_3_1_3":
+            print("正在自动计算 3.1.3 不适用指标...")
+            try:
+                return chapter_id, writer_tools.calculate_chapter_3_data(all_data)
+            except Exception as exc:
+                print(f"    [Error] 3.1.3 计算失败：{exc}")
                 return chapter_id, {}
         if chapter_id == "section_7":
             state_info = planner_tools.slice_key_info(state, chapter_id)
