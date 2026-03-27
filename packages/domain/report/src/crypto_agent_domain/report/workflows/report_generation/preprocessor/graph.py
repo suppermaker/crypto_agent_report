@@ -313,7 +313,11 @@ async def parse_user_info(state: ReportState, config: RunnableConfig):
 
     merged_info = {}
     merged_info_str = str(merged_info_list)
-    
+    await adispatch_custom_event(
+            "content::custom", # 事件名称
+            {"chunk": SimpleNamespace(content=f"正在进行深度解析...\n")}, # 数据
+            config=config # 必须传入 config
+        )
     conflict_tasks = [aresolve_conflict(prom, merged_info_str, model) for prom in parse_prompt_list]
     conflict_results = await asyncio.gather(*conflict_tasks)
     
