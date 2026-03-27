@@ -36,6 +36,7 @@ class ReportState(TypedDict):
     key_info_chapter: Dict
     core_info: Dict
 
+    system_key_info_chapter2: Dict     # 被测系统核心信息（第二章）
     writer_chapter_index: int       # Writer 循环控制的索引，默认为 0
     writer_batch_index: int         # Writer 当前处理的批次索引
     writer_batches: List[List[str]] # Writer 按依赖预计算的批次计划
