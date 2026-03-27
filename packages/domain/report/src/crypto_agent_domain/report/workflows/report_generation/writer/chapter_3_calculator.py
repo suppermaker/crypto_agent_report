@@ -50,10 +50,10 @@ def calculate_chapter_3_data(all_data: Dict[str, Any]) -> Dict[str, Any]:
             ('v39', '不可否认性', '8.4h) 在可能涉及法律责任认定的应用中，宜采用密码技术提供数据原发证据和数据接收证据，实现数据原发行为的不可否认性和数据接收行为的不可否认性。')
         ]),
         'management_system': ('管理制度', [
-            ('v4', '具备密码应用安全管理制度', '8.5a) 应具备密码应用安全管理制度'),
+            ('v4', '具备密码应用安全管理制度', '8.5a) 应具备密码应用安全管理制度，包括密码人员管理、密钥管理、建设运行、应急处置、密码软硬件及介质管理等制度'),
             ('v9', '密钥管理规则', '8.5b) 应根据密码应用方案建立相应密钥管理规则'),
             ('v14', '建立操作规程', '8.5c) 应对管理人员或操作人员执行的日常管理操作建立操作规程'),
-            ('v19', '定期修订安全管理制度', '8.5d) 应定期对密码应用安全管理制度和操作规程的合理性和适用性进行论证和审定'),
+            ('v19', '定期修订安全管理制度', '8.5d) 应定期对密码应用安全管理制度和操作规程的合理性和适用性进行论证和审定，对存在不足或需要改进之处进行修订'),
             ('v24', '明确管理制度发布流程', '8.5e) 应明确相关密码应用安全管理制度和操作规程的发布流程并进行版本控制'),
             ('v29', '制度执行过程记录留存', '8.5f) 应具有密码应用操作规程的相关执行记录并妥善保存')
         ]),
@@ -80,7 +80,15 @@ def calculate_chapter_3_data(all_data: Dict[str, Any]) -> Dict[str, Any]:
     
     # 从附录 A 中提取不适用原因
     def extract_reason_from_appendix(layer_key: str, metric_name: str) -> str:
-        """从附录 A 中提取不适用原因"""
+        """从附录 A 中提取不适用原因
+        
+        匹配逻辑：
+        1. 根据层面（layer_key）找到对应的附录 A ID
+        2. 在附录 A 中查找对应的测评单元（metric_name）
+        3. 如果找到，则从 v1 中提取原因
+        4. 如果找不到，使用默认原因
+        """
+        # 1. 层面到附录 A 的映射
         appendix_mapping = {
             'physical_environment': 'appendix_a_1',
             'network_communications': 'appendix_a_2',
@@ -97,18 +105,105 @@ def calculate_chapter_3_data(all_data: Dict[str, Any]) -> Dict[str, Any]:
             return "被测系统无相关需求，故该测评指标不适用。"
         
         appendix_data = all_data.get(appendix_key, {})
-        # 查找对应的测评单元
+        
+        # 2. 提取附录 A 中的表格数据
+        appendix_table = None
         for table_key, table_data in appendix_data.items():
-            if table_key.startswith('var_A_'):
-                # 在表格数据中查找匹配的指标
-                for key, value in table_data.items():
-                    if isinstance(value, dict) and value.get('v1') == metric_name:
-                        # 找到匹配的测评单元，提取不适用原因
-                        reason = value.get('v2', '')
-                        if reason and '不适用' in reason:
-                            return reason
-                        # 如果没有明确的不适用描述，基于指标名称生成默认原因
-                        break
+            if table_key.startswith('var_A_') and isinstance(table_data, dict):
+                appendix_table = table_data
+                break
+        
+        if not appendix_table:
+            return "被测系统无相关需求，故该测评指标不适用。"
+        
+        # 3. 定义测评单元名称到附录 A 单元 key 的映射
+        metric_to_unit_mapping = {
+            # 物理和环境安全
+            '身份鉴别': 'identity',
+            '电子门禁记录数据存储完整性': 'access_integrity',
+            '视频监控记录数据存储完整性': 'surveillance_integrity',
+            
+            # 网络和通信安全
+            '身份鉴别': 'identity',
+            '通信数据完整性': 'comm_integrity',
+            '通信过程中重要数据的机密性': 'data_confidentiality',
+            '网络边界访问控制信息的完整性': 'nac_integrity',
+            '安全接入认证': 'access_auth',
+            
+            # 设备和计算安全
+            '身份鉴别': 'identity',
+            '远程管理通道安全': 'channel_sercurity',
+            '系统资源访问控制信息完整性': 'information_integrity',
+            '重要信息资源安全标记完整性': 'label_integrity',
+            '日志记录完整性': 'log_integrity',
+            '重要可执行程序完整性、重要可执行程序来源真实性': 'program_integrity',
+            
+            # 应用和数据安全
+            '身份鉴别': 'identity',
+            '访问控制信息完整性': 'control_integrity',
+            '重要信息资源安全标记完整性': 'label_integrity',
+            '重要数据传输机密性': 'transmission_confidentiality',
+            '重要数据存储机密性': 'storage_confidentiality',
+            '重要数据传输完整性': 'transmission_integrity',
+            '重要数据存储完整性': 'storage_integrity',
+            '不可否认性': 'non_repudiation',
+            
+            # 管理制度
+            '具备密码应用安全管理制度': 'security_management',
+            '密钥管理规则': 'key_management',
+            '建立操作规程': 'operate_procedure',
+            '定期修订安全管理制度': 'revision_policy',
+            '明确管理制度发布流程': 'release_process',
+            '制度执行过程记录留存': 'record_retention',
+            
+            # 人员管理
+            '了解并遵守密码相关法律法规和密码管理制度': 'understand_system',
+            '建立密码应用岗位责任制度': 'job_responsibility',
+            '建立上岗人员培训制度': 'train_evaluation',
+            '定期进行安全岗位人员考核': 'personnel_evaluation',
+            '建立关键岗位人员保密制度和调离制度': 'confidentiality_departure',
+            
+            # 建设运行
+            '制定密码应用方案': 'application_plan',
+            '制定密钥安全管理策略': 'management_strategy',
+            '制定实施方案': 'implementation_plan',
+            '投入运行前进行密码应用安全性评估': 'security_assessment',
+            '定期开展密码应用安全性评估及攻防对抗演习': 'attack_defense',
+            
+            # 应急处置
+            '应急策略': 'emergency_strategy',
+            '事件处置': 'incident_handle',
+            '向有关主管部门上报处置情况': 'report_situation'
+        }
+        
+        # 4. 根据测评单元名称查找对应的附录 A 单元
+        unit_key = metric_to_unit_mapping.get(metric_name)
+        if not unit_key:
+            # 如果找不到精确匹配，尝试模糊匹配
+            for key, value in metric_to_unit_mapping.items():
+                if key in metric_name or metric_name in key:
+                    unit_key = value
+                    break
+        
+        if unit_key:
+            unit_data = appendix_table.get(unit_key)
+            if isinstance(unit_data, dict):
+                # 检查是否是技术附录（有rooms列表）
+                rooms = unit_data.get('rooms')
+                if isinstance(rooms, list):
+                    # 技术附录（A.1~A.4）的处理方式
+                    for room in rooms:
+                        if isinstance(room, dict):
+                            # 直接提取不适用原因（表5-2已确认是不适用项）
+                            reason = room.get('v1', '')
+                            if reason:
+                                return reason
+                else:
+                    # 管理附录（A.5~A.8）的处理方式
+                    # 直接提取不适用原因（表5-2已确认是不适用项）
+                    reason = unit_data.get('v1', '')
+                    if reason:
+                        return reason
         
         # 默认原因
         default_reasons = {
@@ -134,11 +229,13 @@ def calculate_chapter_3_data(all_data: Dict[str, Any]) -> Dict[str, Any]:
         for field, metric_name, metric_desc in metrics:
             # 关键：严格检查字段值是否精确等于 1
             if room_data.get(field) == 1:
+                # 从附录 A 中提取不适用原因
+                reason = extract_reason_from_appendix(layer_key, metric_name)
                 rooms.append({
                     'name': layer_name,
                     'v1': metric_name,
                     'v2': metric_desc,
-                    'v3': extract_reason_from_appendix(layer_key, metric_name)
+                    'v3': reason
                 })
     
     return {
