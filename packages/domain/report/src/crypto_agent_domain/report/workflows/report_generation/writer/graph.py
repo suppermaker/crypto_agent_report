@@ -172,7 +172,6 @@ async def node_init_writer(state: ReportState, config: RunnableConfig) -> dict:
     data_path = writer_tools.generate_unique_data_path(thread_id, force_clear=True)
 
     print(f"\n[Agent 3: Writer] 初始化... 批次数={len(batches)} 并发度={max_concurrency}")
-
     await adispatch_custom_event(
         "content::custom",
         {
@@ -246,8 +245,7 @@ async def node_write_batch(state: ReportState, config: RunnableConfig) -> dict:
         if is_last_chapter and not milestone_text:
             milestone_text = "所有章节内容生成完毕"
 
-        progress_count = plan_index[chapter_id] + 1
-        progress_msg = f"\n**进度更新 ({progress_count}/{len(plan)})**      {milestone_text}"
+        progress_msg = f"\n{milestone_text}"
         await adispatch_custom_event(
             "content::custom",
             {"chunk": SimpleNamespace(content=progress_msg)},
