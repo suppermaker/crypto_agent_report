@@ -68,7 +68,14 @@ async def _generate_chapter(
             try:
                 return chapter_id, writer_tools.calculate_5_2_summary(all_data)
             except Exception as exc:
-                print(f"    [Error] 5.2 计算失败: {exc}")
+                print(f"    [Error] 5.2 计算失败：{exc}")
+                return chapter_id, {}
+        if chapter_id == "section_3_1_3":
+            print("正在自动计算 3.1.3 不适用指标...")
+            try:
+                return chapter_id, writer_tools.calculate_chapter_3_data(all_data)
+            except Exception as exc:
+                print(f"    [Error] 3.1.3 计算失败：{exc}")
                 return chapter_id, {}
         if chapter_id == "section_7":
             state_info = planner_tools.slice_key_info(state, chapter_id)
@@ -165,7 +172,6 @@ async def node_init_writer(state: ReportState, config: RunnableConfig) -> dict:
     data_path = writer_tools.generate_unique_data_path(thread_id, force_clear=True)
 
     print(f"\n[Agent 3: Writer] 初始化... 批次数={len(batches)} 并发度={max_concurrency}")
-
     await adispatch_custom_event(
         "content::custom",
         {
@@ -239,8 +245,7 @@ async def node_write_batch(state: ReportState, config: RunnableConfig) -> dict:
         if is_last_chapter and not milestone_text:
             milestone_text = "所有章节内容生成完毕"
 
-        progress_count = plan_index[chapter_id] + 1
-        progress_msg = f"\n**进度更新 ({progress_count}/{len(plan)})**      {milestone_text}"
+        progress_msg = f"\n{milestone_text}"
         await adispatch_custom_event(
             "content::custom",
             {"chunk": SimpleNamespace(content=progress_msg)},

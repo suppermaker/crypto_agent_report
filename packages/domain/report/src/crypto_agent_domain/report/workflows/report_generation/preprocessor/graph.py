@@ -313,7 +313,11 @@ async def parse_user_info(state: ReportState, config: RunnableConfig):
 
     merged_info = {}
     merged_info_str = str(merged_info_list)
-    
+    await adispatch_custom_event(
+            "content::custom", # 事件名称
+            {"chunk": SimpleNamespace(content=f"正在进行深度解析...\n")}, # 数据
+            config=config # 必须传入 config
+        )
     conflict_tasks = [aresolve_conflict(prom, merged_info_str, model) for prom in parse_prompt_list]
     conflict_results = await asyncio.gather(*conflict_tasks)
     
@@ -488,20 +492,19 @@ async def ask_user(state: ReportState, config: RunnableConfig):
         if val is None:
             need_ask.append(key)
     print("need_ask", need_ask)
-    ret_ask = model.invoke(
+    async for chunk in model.astream(
         [
             SystemMessage(content=ask_prompt),
             HumanMessage(content=f"""[need_ask]:{need_ask}""")
-        ]
-    )
-    await adispatch_custom_event(
-        "content::custom",
-        {
-            "chunk": SimpleNamespace(content=ret_ask.content)
-        },
-        config=config,
-    )
-    return {"messages": [ret_ask] }
+        ],
+        config={"callbacks": []},
+    ):
+        await adispatch_custom_event(
+            "content::custom",
+            {"chunk": chunk},
+            config=config,
+        )
+    return {}
 async def check_key_info(state: ReportState):
     for key,val in state["key_info"].items():
         if val is None:

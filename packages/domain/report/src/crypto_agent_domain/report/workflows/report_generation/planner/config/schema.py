@@ -329,17 +329,9 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         dep_chapters=[]
     ),
     "section_3_1_3": ChapterSchema(
-        prompts=["prompt_3_1_3_table_1"], 
-        key_info_filter=[
-            "部署环境",
-            "是否有物理环境、外部接入、数据存储",
-            "网络结构",
-            "对外部设备接入内部网络，是否有证书认证或其他密码身份鉴别手段",
-            "系统日志、安全标记、重要可执行程序（如内核文件、关键服务）是否定期生成哈希值或签名以检测完整性",
-            "应用层权限表（ACL）和安全标记是否进行了防篡改保护",
-            "业务流程中是否涉及电子签名、电子印章或时间戳"
-        ], 
-        dep_chapters=[]
+        prompts=[], 
+        key_info_filter=[], 
+        dep_chapters=["section_5_2"]
     ),
     "section_3_2_2": ChapterSchema(
         prompts=["prompt_3_2_2_table_1"], 
