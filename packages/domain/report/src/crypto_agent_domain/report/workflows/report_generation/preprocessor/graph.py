@@ -302,7 +302,7 @@ async def parse_user_info(state: ReportState, config: RunnableConfig):
         chunk_tasks.append(asyncio.gather(*tasks_for_this_chunk))
     
     all_chunks_results = await asyncio.gather(*chunk_tasks)
-    
+    print(f"all_chunks_results is :{all_chunks_results}")
     for chunk_results in all_chunks_results:
         chunk_info = {}
         for ret_message in chunk_results:

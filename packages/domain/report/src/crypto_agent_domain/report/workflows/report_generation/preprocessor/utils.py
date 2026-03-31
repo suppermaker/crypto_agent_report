@@ -1,3 +1,4 @@
+import re
 def generate_prompts(schema, target_depth, prompt_template):
     """
     根据指定深度生成Prompt列表
@@ -44,23 +45,52 @@ def generate_prompts(schema, target_depth, prompt_template):
 
     traverse_to_depth(schema, 1, "")
     return generated_results
-def split_text_to_chunks(text, chunk_size=20000):
+def split_text_to_chunks(text, chunk_size=20000, window_size=1000):
     """
-    将文本按指定长度分割成列表，最后一组可以不足指定长度
+    将文本按接近指定长度分割，优先按最近的换行符分割，其次按最近的句末标点分割。
     
     参数:
-        text: 待分割的文本变量（变量A）
-        chunk_size: 每组的字符数，默认20000
-    
+        text: 待分割的文本变量
+        chunk_size: 目标切分长度，默认 20000
+        window_size: 搜索换行符/句号的范围（目标长度的前后 window_size 个字符内），默认 1000
+        
     返回:
-        分割后的列表，每个元素是指定长度的文本片段
+        分割后的列表，每个元素是语义完整的文本片段
     """
     if not isinstance(text, str):
         raise ValueError("输入必须是字符串类型")
-    if text == "":
+    if not text:
         return []
+
     chunks = []
-    for i in range(0, len(text), chunk_size):
-        chunk = text[i:i+chunk_size]
-        chunks.append(chunk)
+    terminator_pattern = r'[。！？.!?]'
+    
+    while len(text) > chunk_size:
+        search_start = max(0, chunk_size - window_size)
+        search_end = min(len(text), chunk_size + window_size)
+        search_window = text[search_start:search_end]
+        
+        target_in_window = chunk_size - search_start
+        
+        newline_indices = [i for i, char in enumerate(search_window) if char == '\n']
+        
+        best_split_idx = -1
+        
+        if newline_indices:
+            best_idx_in_window = min(newline_indices, key=lambda x: abs(x - target_in_window))
+            best_split_idx = search_start + best_idx_in_window + 1
+        else:
+            term_matches = list(re.finditer(terminator_pattern, search_window))
+            
+            if term_matches:
+                best_match = min(term_matches, key=lambda m: abs(m.start() - target_in_window))
+                best_split_idx = search_start + best_match.end()
+            else:
+                best_split_idx = chunk_size
+                
+        chunks.append(text[:best_split_idx])
+        text = text[best_split_idx:]
+    if text:
+        chunks.append(text)
+        
     return chunks
