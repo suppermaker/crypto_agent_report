@@ -14,8 +14,8 @@ from packages.domain.report.src.crypto_agent_domain.report.state import ReportSt
 
 from ..planner import tools as planner_tools
 from ..planner.config.schema import get_schema
+from ..prompt_loader import load_prompt
 from . import tools as writer_tools
-from .prompts import prompt as prompt_lib
 
 llm = ChatOpenAI(
     model="qwen-max",
@@ -127,9 +127,7 @@ async def _generate_chapter(
         chap_result: Dict[str, Any] = {}
         try:
             for prompt_name in schema.prompts:
-                prompt_tpl = getattr(prompt_lib, prompt_name, None)
-                if not prompt_tpl:
-                    continue
+                prompt_tpl = load_prompt(prompt_name)
 
                 strict_instruction = prompt_tpl + STRICT_JSON_SUFFIX
                 response = await llm.ainvoke(

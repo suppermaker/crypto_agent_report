@@ -13,7 +13,7 @@ from langgraph.graph import StateGraph, add_messages
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import SystemMessage,HumanMessage,AIMessage
 from packages.domain.report.src.crypto_agent_domain.report.state import ReportState
-from .prompts import ask_prompt, parse_user_info_prompt
+from ..prompt_loader import load_prompt
 from .RAG.embedding import embedding, query
 from crypto_agent_domain.report.workflows.image.nodes.vision_node import vision_node
 from .info import info_json
@@ -284,7 +284,11 @@ async def parse_user_info(state: ReportState, config: RunnableConfig):
     user_message = file_text + "\n" + text_message
     
     user_message_list = split_text_to_chunks(user_message, 20000)
-    parse_prompt_list = generate_prompts(schema, target_depth=2, prompt_template=parse_user_info_prompt)
+    parse_prompt_list = generate_prompts(
+        schema,
+        target_depth=2,
+        prompt_template=load_prompt("parse_user_info_prompt"),
+    )
     core_info = state.get("core_info", {})
     system_key_info_chapter2 = state.get("system_key_info_chapter2", {})
     # await adispatch_custom_event(
@@ -494,7 +498,7 @@ async def ask_user(state: ReportState, config: RunnableConfig):
     print("need_ask", need_ask)
     async for chunk in model.astream(
         [
-            SystemMessage(content=ask_prompt),
+            SystemMessage(content=load_prompt("ask_prompt")),
             HumanMessage(content=f"""[need_ask]:{need_ask}""")
         ],
         config={"callbacks": []},
