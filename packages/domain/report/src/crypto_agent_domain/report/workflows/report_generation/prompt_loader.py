@@ -10,6 +10,11 @@ _INDEX: Dict[str, Path] | None = None
 _CACHE: Dict[str, str] = {}
 
 
+def _read_text_raw(path: Path) -> str:
+    with path.open("r", encoding="utf-8", newline="") as file:
+        return file.read()
+
+
 def _parse_frontmatter(raw_text: str, source: Path) -> Tuple[Dict[str, str], int]:
     if not raw_text.startswith("---\n"):
         return {}, 0
@@ -49,7 +54,7 @@ def _build_index() -> Dict[str, Path]:
         if prompt_path.name == "SKILL.md":
             continue
 
-        raw_text = prompt_path.read_text(encoding="utf-8")
+        raw_text = _read_text_raw(prompt_path)
         metadata, _ = _parse_frontmatter(raw_text, prompt_path)
         prompt_name = metadata.get("name")
         if not prompt_name:
@@ -76,7 +81,7 @@ def _load_markdown_prompt(prompt_name: str) -> str | None:
     if prompt_path is None:
         return None
 
-    raw_text = prompt_path.read_text(encoding="utf-8")
+    raw_text = _read_text_raw(prompt_path)
     _, body_start = _parse_frontmatter(raw_text, prompt_path)
     return raw_text[body_start:]
 

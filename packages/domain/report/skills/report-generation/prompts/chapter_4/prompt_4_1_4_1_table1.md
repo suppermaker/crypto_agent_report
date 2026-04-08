@@ -50,7 +50,7 @@ description: Migrated prompt asset for prompt_4_1_4_1_table1
       "rooms": [
         {
           "idx": 1,
-          "name": "某某业务平台", 
+          "name": "", 
           "v1": "符合", 
           "v2": "不符合",
           "v3": "不适用",

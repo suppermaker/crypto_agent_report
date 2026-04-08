@@ -44,11 +44,11 @@ description: Migrated prompt asset for prompt_4_1_4_1_table3
     "var_4_1_4_1_table_3": {
       "rooms": [
         { 
-          "idx": 1, "name": "鉴别数据", 
+          "idx": 1, "name": "", 
           "v1": "不符合", "v2": "符合", "v3": "不符合", "v4": "符合" 
         },
         { 
-          "idx": 2, "name": "重要业务数据", 
+          "idx": 2, "name": "", 
           "v1": "符合", "v2": "符合", "v3": "符合", "v4": "符合" 
         }
       ],

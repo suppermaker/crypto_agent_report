@@ -19,6 +19,10 @@ description: Migrated prompt asset for prompt_3_3_2_1_table_3
 
   **步骤 1：识别测评对象 (`name`)**
   请遍历系统中的以下组件，生成测评对象列表：
+  * **硬性约束**：
+      * `name` 必须来自用户输入中的明确设备/软件名称，或使用本提示词已经明确给出的通用组件类别。
+      * 严禁复用输出格式示例中的任何字面值。
+      * 严禁生成用户输入中没有提到的额外设备、数据库或安全组件。
 
   1.  **密码及网络安全设备** (高优先级):
       * VPN网关 (如深信服VPN)
@@ -73,31 +77,31 @@ description: Migrated prompt asset for prompt_3_3_2_1_table_3
       "rooms": [
         {
           "idx": 1,
-          "name": "云服务器密码机",
+          "name": "<根据输入识别的设备名称>",
           "v1": { "interview": true, "doc": true, "site": false, "config": true, "tool": true },
           "v2": "/"
         },
         {
           "idx": 2,
-          "name": "应用服务器",
+          "name": "<根据输入识别的设备名称>",
           "v1": { "interview": true, "doc": true, "site": false, "config": true, "tool": false },
           "v2": "/"
         },
         {
           "idx": 3,
-          "name": "数据库服务器",
+          "name": "<根据输入识别的设备名称>",
           "v1": { "interview": true, "doc": true, "site": false, "config": true, "tool": false },
           "v2": "/"
         },
         {
           "idx": 4,
-          "name": "堡垒机",
+          "name": "<根据输入识别的设备名称>",
           "v1": { "interview": true, "doc": true, "site": false, "config": true, "tool": false },
           "v2": "/"
         },
         {
           "idx": 5,
-          "name": "MySQL数据库",
+          "name": "<根据输入识别的数据库或系统软件名称>",
           "v1": { "interview": true, "doc": true, "site": false, "config": true, "tool": false },
           "v2": "/"
         }

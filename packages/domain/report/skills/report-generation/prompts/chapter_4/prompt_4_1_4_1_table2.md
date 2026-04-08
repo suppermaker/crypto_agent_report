@@ -34,8 +34,8 @@ description: Migrated prompt asset for prompt_4_1_4_1_table2
   {
     "var_4_1_4_1_table_2": {
       "rooms": [
-        { "idx": 1, "name": "管理员用户", "v1": "符合" },
-        { "idx": 2, "name": "业务操作员", "v1": "不符合" }
+        { "idx": 1, "name": "", "v1": "符合" },
+        { "idx": 2, "name": "", "v1": "不符合" }
       ],
       "total_v1": "部分符合"
     }
