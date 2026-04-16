@@ -14,10 +14,10 @@ description: Migrated prompt asset for prompt_1_3_1_table_1
       - 若无人员列表，则尝试从 `var_0_table_1.institution.linkman.name` 提取作为默认负责人。
       - 若皆无，输出："未提供"。
     - **task (任务分工)**: 
-      - 若为负责人，通常填写："报告批准" 或 "项目总体协调、质量控制"。
+      - 仅当输入中有明确描述时才填写。
       - 未找到明确描述则输出："未提供"。
     - **pass (考核情况)**: 
-      - 若人员在密评机构名单内，通常填写："是"。
+      - 仅当输入中有明确“通过密评人员考核”等证据时才填写。
       - 未找到则输出："未提供"。
 
   2. **项目成员 (member.rooms)**
@@ -57,14 +57,13 @@ description: Migrated prompt asset for prompt_1_3_1_table_1
   {
     "var_1_3_1_table_1": {
       "leader": {
-        "name": "肖晓冬",
+        "name": "未提供",
         "task": "报告批准",
         "pass": "是"
       },
       "member": {
         "rooms": [
-          {"name": "胡谦", "v1": "项目协调、现场测评、报告编写", "v2": "是"},
-          {"name": "张恒", "v1": "报告审核、现场测评", "v2": "是"}
+          {"name": "未提供", "v1": "项目协调、现场测评、报告编写", "v2": "是"}
         ]
       }
     }

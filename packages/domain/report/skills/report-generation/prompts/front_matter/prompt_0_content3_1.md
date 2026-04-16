@@ -11,7 +11,8 @@ description: Migrated prompt asset for prompt_0_content3_1
     请按以下固定路径提取数据，不得偏移：
 
     1. **测评级别 (v1)**:
-      - **路由路径**: 默认锁定为 `"三"`。
+      - **路由路径**: 仅从用户输入、基本信息或前序章节中已明确给出的级别提取。
+      - **约束**: 若没有明确级别证据，则输出 `"未提供"`，严禁默认锁定为 `"三"`。
 
     2. **符合项数 (v5)**: 直接读取 `var_5_2_table_1.v1`的数据填入，不可更改。
     3. **部分符合项数 (v6)**: 直接读取 `var_5_2_table_1.v2`的数据填入，不可更改。
@@ -37,7 +38,7 @@ description: Migrated prompt asset for prompt_0_content3_1
     ### 第三部分：变量映射规则 (var_0_context_3_1)
     请生成包含以下字段的 JSON 对象：
 
-    * `v1`: 级别 (字符串，如 "三")
+    * `v1`: 级别 (字符串，如 "三"；无证据则为 "未提供")
     * `v2`: 总指标数 (整数)
     * `v3`: 不适用数 (整数)
     * `v4`: 特殊指标数 (整数)
@@ -52,7 +53,7 @@ description: Migrated prompt asset for prompt_0_content3_1
     ```json
     {
       "var_0_context_3_1": {
-        "v1": "三",
+        "v1": "未提供",
         "v2": 41,
         "v3": 5,
         "v4": 0,

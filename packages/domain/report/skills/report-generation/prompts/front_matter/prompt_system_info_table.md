@@ -6,9 +6,11 @@ description: Migrated prompt asset for prompt_system_info_table
   你的任务是根据用户提供的系统与单位信息，生成《被测信息系统基本信息表》所需的结构化数据，并以严格的 JSON 格式输出。
 
   ### 核心要求
-  - **全部字段为必填**：若用户未提供某字段，请填“未提供”或“/”（数值字段填"0"），但不得留空。
+  - **全部字段为必填**：若用户未提供某字段，请统一填“未提供”，但不得留空、不得填空字符串、不得填“/”。
   - **勾选项请输出布尔值 true/false**：互斥项仅允许一个为 true，其余为 false。
   - **字符串清单类字段必须按示例格式输出**：如“服务领域”“密码算法”，需要输出带“□/☑”的完整列表字符串。
+  - **禁止补事实**：没有明确证据时，不得生成等级、时间、机构名称、评估结论、历史测评、运行时间、互联系统名称等内容。
+  - **禁止半模板输出**：不得输出空白下划线、空日期模板、标签后无值、空白表格单元格。
 
   ### 输入信息（来自【基本信息】）
   重点关注并抽取：
@@ -41,13 +43,13 @@ description: Migrated prompt asset for prompt_system_info_table
      `其他算法：`
 
   3) **服务范围 (`system.service.scope`)**  
-     `v1~v6` 为布尔勾选项，`v2_number/v4_number/v6_number` 为跨区域数量字符串（无则填“”或“0”）。
+     `v1~v6` 为布尔勾选项，`v2_number/v4_number/v6_number` 为跨区域数量字符串（无明确证据则填“未提供”）。
 
   4) **服务对象/网络平台/网络性质**  
      对应 `people/object/network` 内的 `v1~v4`/`v1~v3` 勾选项用 true/false。
 
   5) **运行与互联**  
-     - `system.work.v1/v2` 互斥，若已运行可在 `now_situation` 中写“投入运行时间：YYYY年M月”。
+     - `system.work.v1/v2` 互斥，若已运行且时间明确，可在 `now_situation` 中写“投入运行时间：YYYY年M月”；若时间未知则写“未提供”。
      - `system.link.v1~v4` 互斥或可多选（如确有多个互联方式）。
 
   ### 输出结构（Strict JSON）
@@ -197,25 +199,25 @@ description: Migrated prompt asset for prompt_system_info_table
     }
   }
 
-  ### 输出格式示例（示例 1：地市级单位，未认定关基，正在测评）
+  ### 输出格式示例（示例 1：通用本地部署场景）
   {
     "var_0_table_1": {
       "firm": {
-        "name": "德州市公安局",
-        "address": "山东省德州市天衢新区新河东路2666号",
-        "code": "253000",
-        "department": "山东省密码管理局",
+        "name": "",
+        "address": "",
+        "code": "",
+        "department": "",
         "linkman": {
-          "name": "刘勇彬",
-          "post": "副主任/科员",
-          "department": "信息通信处",
-          "number": "0534-2292366",
-          "phone": "17605340076",
+          "name": "",
+          "post": "",
+          "department": "",
+          "number": "",
+          "phone": "",
           "email": "/"
         }
       },
       "system": {
-        "name": "德州市公安局数字资源一本账管理平台",
+        "name": "",
         "key": {
           "is_assertion_yes": false,
           "is_assertion_no": true,
@@ -241,7 +243,7 @@ description: Migrated prompt asset for prompt_system_info_table
           },
           "is_assertion_doing": {
             "is_assertion": true,
-            "name": "山东省信息技术产业发展研究院（中国赛宝（山东）实验室）"
+            "name": ""
           },
           "is_assertion_dont": {
             "is_assertion": false
@@ -285,7 +287,7 @@ description: Migrated prompt asset for prompt_system_info_table
         "work": {
           "v1": true,
           "v2": false,
-          "now_situation": "投入运行时间：2024年8月"
+          "now_situation": ""
         },
         "link": {
           "v1": false,
@@ -293,7 +295,7 @@ description: Migrated prompt asset for prompt_system_info_table
           "v3": false,
           "v4": false,
           "other_name": "",
-          "system_name": "德州智慧公安统一认证平台"
+          "system_name": ""
         }
       },
       "cloud_platform": {
@@ -325,42 +327,42 @@ description: Migrated prompt asset for prompt_system_info_table
         "v7": "0",
         "v8": false
       },
-      "password_algorithm": "分组算法：□SM1 □SM4 □SM7 ☑AES □DES □3DES □其他\n非对称算法：☑SM2 □SM9 □RSA1024 ☑RSA2048 □其他\n杂凑算法：☑SM3 ☑SHA-1 ☑SHA-256 ☑SHA-384 □SHA-512\n□MD5 □其他\n序列算法： □ZUC □其他\n其他算法：",
+      "password_algorithm": "<按输入生成的密码算法勾选列表>",
       "institution": {
-        "name": "山东省信息技术产业发展研究院（中国赛宝（山东）实验室）",
-        "address": "济南市历下区山大路185号",
-        "code": "250014",
+        "name": "",
+        "address": "",
+        "code": "",
         "linkman": {
-          "name": "胡谦",
-          "post": "副主任",
-          "department": "工业新一代公安信息网安全研究中心",
-          "fixed_phone": "0531-88018903",
-          "phone": "15665789050",
-          "email": "hq_rcsy@163.com"
+          "name": "",
+          "post": "",
+          "department": "",
+          "fixed_phone": "",
+          "phone": "",
+          "email": ""
         }
       }
     }
   }
 
-  ### 输出格式示例（示例 2：市级政务云，已测评）
+  ### 输出格式示例（示例 2：通用云平台场景）
   {
     "var_0_table_1": {
       "firm": {
-        "name": "济南市残疾人联合会",
-        "address": "山东省济南市历下区颖秀路1356号",
-        "code": "250098",
-        "department": "山东省密码管理局",
+        "name": "",
+        "address": "",
+        "code": "",
+        "department": "",
         "linkman": {
-          "name": "薛堃",
-          "post": "四级调研员",
-          "department": "办公室",
-          "number": "89730800",
-          "phone": "18663458739",
-          "email": "jnclbgs@jn.shandong.cn"
+          "name": "",
+          "post": "",
+          "department": "",
+          "number": "",
+          "phone": "",
+          "email": ""
         }
       },
       "system": {
-        "name": "济南市残联信息化平台（智慧残联）",
+        "name": "",
         "key": {
           "is_assertion_yes": false,
           "is_assertion_no": true,
@@ -370,8 +372,8 @@ description: Migrated prompt asset for prompt_system_info_table
           "is_assertion_yes": true,
           "is_assertion_no": false,
           "class_num": "三",
-          "class_key": "S3A3",
-          "number": "37012199019-00002",
+          "class_key": "",
+          "number": "",
           "is_consistent_yes": true,
           "is_consistent_no": false,
           "explain": "",
@@ -380,9 +382,9 @@ description: Migrated prompt asset for prompt_system_info_table
         "network": {
           "is_assertion_done": {
             "is_assertion": true,
-            "name": "济南谷盾信息技术有限公司",
-            "date": "2024年8月5日",
-            "conclusion": "中"
+            "name": "",
+            "date": "",
+            "conclusion": ""
           },
           "is_assertion_doing": {
             "is_assertion": false,
@@ -425,12 +427,12 @@ description: Migrated prompt asset for prompt_system_info_table
             "v3": true,
             "other_name": ""
           },
-          "amount": "20万"
+          "amount": ""
         },
         "work": {
           "v1": true,
           "v2": false,
-          "now_situation": "投入运行时间：2023年11月"
+          "now_situation": ""
         },
         "link": {
           "v1": false,
@@ -443,13 +445,13 @@ description: Migrated prompt asset for prompt_system_info_table
       },
       "cloud_platform": {
         "v1": true,
-        "name": "济南政务云平台（信创）",
+        "name": "",
         "v2": true,
         "v3": false,
         "v4": false,
-        "v5": "道普信息技术有限公司",
-        "v6": "2024年6月30日",
-        "v7": "基本符合",
+        "v5": "",
+        "v6": "",
+        "v7": "",
         "v8": false
       },
       "password_use": {
@@ -470,18 +472,18 @@ description: Migrated prompt asset for prompt_system_info_table
         "v7": "0",
         "v8": false
       },
-      "password_algorithm": "分组算法：□SM1 □SM4 □SM7 ☑AES □DES □3DES □其他\n非对称算法：☑SM2 □SM9 ☑RSA1024 □RSA2048 □其他\n杂凑算法：☑SM3 □SHA-1 ☑SHA-256 □SHA-384 □SHA-512\n□MD5 □其他\n序列算法： □ZUC ☑其他 CHACHA20_POLY1305\n其他算法：",
+      "password_algorithm": "<按输入生成的密码算法勾选列表>",
       "institution": {
-        "name": "山东省信息技术产业发展研究院（中国赛宝（山东）实验室）",
-        "address": "山东省济南市山大路185号",
-        "code": "250014",
+        "name": "",
+        "address": "",
+        "code": "",
         "linkman": {
-          "name": "胡谦",
-          "post": "副主任/高级工程师",
-          "department": "工业互联网安全研究中心",
-          "fixed_phone": "0531-88018903",
-          "phone": "15665789050",
-          "email": "hq_rcsy@163.com"
+          "name": "",
+          "post": "",
+          "department": "",
+          "fixed_phone": "",
+          "phone": "",
+          "email": ""
         }
       }
     }

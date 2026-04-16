@@ -34,8 +34,8 @@ description: Migrated prompt asset for prompt_4_1_4_1_table4
   {
     "var_4_1_4_1_table_4": {
       "rooms": [
-        { "idx": 1, "name": "数据原发", "v1": "不适用" },
-        { "idx": 2, "name": "数据接收", "v1": "不适用" }
+        { "idx": 1, "name": "", "v1": "不适用" },
+        { "idx": 2, "name": "", "v1": "不适用" }
       ],
       "total_v1": "不适用"
     }

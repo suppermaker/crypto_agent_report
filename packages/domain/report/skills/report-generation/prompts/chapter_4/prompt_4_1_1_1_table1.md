@@ -23,6 +23,8 @@ description: Migrated prompt asset for prompt_4_1_1_1_table1
   ### 变量映射
   1. **table_1 (表格数据)**:
     - **rooms**: 请直接复用附录A.1中出现的 `rooms` 列表中的 `name`。
+      - `name` 必须直接复用【参考数据】中的原始值；若【参考数据】里没有对应名称，禁止自行虚构名称。
+      - 输出格式示例仅用于说明 JSON 结构，示例中的任何字面值都不得复用，除非【参考数据】中明确出现完全相同的内容。
       - `idx`: 请自动生成序号（1, 2, 3...）
       - `v1` (身份鉴别): 对应附录 A.1 中 `identity` 单元的结论。
       - `v2` (电子门禁): 对应附录 A.1 中 `access_integrity` 单元的结论。
@@ -34,13 +36,17 @@ description: Migrated prompt asset for prompt_4_1_1_1_table1
   ### 输出格式要求 (Strict JSON)
   仅输出 JSON 数据，严禁包含任何 Markdown 标记或解释性文字。
 
+  ### 事实约束 (必须遵守)
+  - 只能依据【参考数据】中的明确内容生成，严禁补写输入中没有的机房名称、单位名称、结论来源或其他事实。
+  - 若输入中缺少某项事实，只能按本提示词的既有映射和判定逻辑输出，不得自行脑补。
+
   ### 输出格式示例
   {
     "var_4_1_1_1_table_1": {
       "rooms": [
         {
           "idx": 1,
-          "name": "德州市公安局数据中心机房", 
+          "name": "<从参考数据复用的机房名称>",
           "v1": "不符合",  // 对应 A.1 identity score=0
           "v2": "不符合",  // 对应 A.1 access_integrity score=0
           "v3": "不符合"   // 对应 A.1 surveillance_integrity score=0

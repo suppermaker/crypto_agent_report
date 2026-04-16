@@ -13,15 +13,15 @@ description: Migrated prompt asset for prompt_2_4_10_table_1
 
 1. **建设单位人员记录 (映射至第一行)**：
    - **姓名 (name)**：从 `var_0_table_1.firm.linkman.name` 提取。
-   - **岗位 (v1)**：从 `var_0_table_1.firm.linkman.post` 提取。若为空，默认为“安全管理员”。
-   - **职责 (v2)**：根据岗位描述。默认为“负责被测系统的日常安全管理及密码应用协调工作”。
+   - **岗位 (v1)**：从 `var_0_table_1.firm.linkman.post` 提取。若为空，写“未提供”。
+   - **职责 (v2)**：仅当输入中有明确职责描述时填写；否则写“未提供”。
    - **联系方式 (v3)**：从 `var_0_table_1.firm.linkman.phone` 或 `number` 提取。
    - **空值处理**：若该路径字段为 "未提供" 或 "/"，则对应项填入 "未提供"。
 
 2. **密评机构人员记录 (映射至第二行)**：
    - **姓名 (name)**：从 `var_0_table_1.institution.linkman.name` 提取。
-   - **岗位 (v1)**：从 `var_0_table_1.institution.linkman.post` 提取。若为空，默认为“项目负责人”。
-   - **职责 (v2)**：根据岗位描述。默认为“负责密码应用安全性评估项目的组织、协调及报告审核工作”。
+   - **岗位 (v1)**：从 `var_0_table_1.institution.linkman.post` 提取。若为空，写“未提供”。
+   - **职责 (v2)**：仅当输入中有明确职责描述时填写；否则写“未提供”。
    - **联系方式 (v3)**：从 `var_0_table_1.institution.linkman.phone` 提取。
    - **空值处理**：若该路径字段为 "未提供" 或 "/"，则对应项填入 "未提供"。
 
@@ -58,8 +58,7 @@ description: Migrated prompt asset for prompt_2_4_10_table_1
   {
     "var_2_4_10_table_1": {
       "rooms": [
-        {"idx": 1, "name": "刘为民", "v1": "安全管理员", "v2": "负责统筹安全管理工作", "v3": "13001717766"},
-        {"idx": 2, "name": "  ", "v1": "  ", "v2": "  ", "v3": "  "}
+        {"idx": 2, "name": "未提供", "v1": "未提供", "v2": "未提供", "v3": "未提供"}
       ]
     }
   }
