@@ -60,7 +60,6 @@ router = APIRouter(prefix="/v1", tags=["chat"])
 
 @router.post("/chat/completions")
 async def chat_completions(request: ChatCompletionRequest):
-    request.model = "密测智能体"
     """
     OpenAI 兼容的聊天补全接口
     """
@@ -143,10 +142,10 @@ async def list_models():
         "object": "list",
         "data": [
             {
-                "id": "YKW",
+                "id": model["id"],
                 "object": "model",
                 "created": 1677610602,
                 "owned_by": "custom",
-            } for model in models if model["id"] == "密测智能体"
+            } for model in models
         ],
     }
