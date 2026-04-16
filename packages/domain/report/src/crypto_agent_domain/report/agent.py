@@ -11,6 +11,7 @@ from crypto_agent_infra.llm.completion.qwen import qwen3_max
 
 from .state import ReportState
 from .workflows.image.agent import agent as image_subgraph
+from .workflows.orchestrator.agent import orchestrator as orchestrator_subgraph
 from .workflows.qa_problem.agent import qa as qa_subgraph
 from .workflows.report_generation.agent import agent as report_subgraph
 
@@ -32,6 +33,16 @@ def route_to_report_agent() -> Command[Literal["report_agent"]]:
     """
     return Command(
         goto="report_agent",
+    )
+
+
+@tool
+def route_to_orchestrator() -> Command[Literal["orchestrator"]]:
+    """
+    当用户提取图片、绘制图表、处理视觉内容时调用此工具。
+    """
+    return Command(
+        goto="orchestrator",
     )
 
 
@@ -71,6 +82,7 @@ class REPORTAgent(DomainAgent):
             "你是密测智能体的路由助手，请根据用户意图在工具中做唯一选择。"
             "如果用户诉求是图片理解、图片分析或视觉内容，选择 image。"
             "如果用户诉求是密评报告生成、文档信息提取、报告编辑，选择 report。"
+            "如果用户诉求是通用工具使用，选择 orchestrator。"
             "如果用户诉求是密码测评题库问答、刷题、单选多选题解析、题号 Qxxxxx，或密码测评流程、标准、规范、合规相关解释，选择 qa。"
             "如果用户已经说任务结束，选择 finish。"
         )
@@ -80,6 +92,7 @@ class REPORTAgent(DomainAgent):
             [
                 route_to_image_agent,
                 route_to_report_agent,
+                route_to_orchestrator,
                 route_to_qa,
                 finish_task,
             ]
@@ -96,6 +109,8 @@ class REPORTAgent(DomainAgent):
                 return route_to_image_agent.invoke(tool_call)
             if selected_tool_name == "route_to_report_agent":
                 return route_to_report_agent.invoke(tool_call)
+            if selected_tool_name == "route_to_orchestrator":
+                return route_to_orchestrator.invoke(tool_call)
             if selected_tool_name == "route_to_qa":
                 return route_to_qa.invoke(tool_call)
             if selected_tool_name == "finish_task":
@@ -113,6 +128,7 @@ class REPORTAgent(DomainAgent):
         agent.add_node(
             "report_agent", report_subgraph.with_config({"recursion_limit": 100})
         )
+        agent.add_node("orchestrator", orchestrator_subgraph)
         agent.add_node("qa", qa_subgraph)
 
         # 定义入口
@@ -121,6 +137,7 @@ class REPORTAgent(DomainAgent):
         # 定义闭环：子智能体结束后，回到 router 继续听候差遣
         agent.add_edge("image_agent", END)
         agent.add_edge("report_agent", END)
+        agent.add_edge("orchestrator", END)
         agent.add_edge("qa", END)
 
         return agent.compile(
