@@ -18,6 +18,7 @@ from .constants import CANDIDATE_UPLOAD_DIRS, MAX_FILE_AGE_SECONDS, OPENWEBUI_AP
 
 
 def classify_extract_intent(user_message: str) -> tuple[bool, float]:
+    """判断用户是否表达了提取/分析图片的意图。"""
     if not any(kw in user_message for kw in ["图片", "图像", "图", "照片", "截图", "附件", "文件", "文档"]):
         return False, 0.0
     prompt = (
@@ -37,6 +38,7 @@ def classify_extract_intent(user_message: str) -> tuple[bool, float]:
 
 
 def get_visual_fingerprint(base64_str: str) -> str:
+    """计算稳定的视觉指纹，用于图片去重。"""
     try:
         payload = base64_str.split(",", 1)[1] if "," in base64_str[:80] else base64_str
         img_data = base64.b64decode(payload)
@@ -51,6 +53,7 @@ def get_visual_fingerprint(base64_str: str) -> str:
 
 
 def get_default_b_structure(var_name: str) -> dict[str, Any] | list[dict[str, str]] | None:
+    """返回附录 B 特殊字段的默认存储结构。"""
     if var_name == "var_B_1_table_1":
         return {"text": {"type": "", "date": "", "firm": "", "money": "", "unit_price": ""}, "images": []}
     if var_name == "var_B_2_table_2":
@@ -67,6 +70,7 @@ def get_default_b_structure(var_name: str) -> dict[str, Any] | list[dict[str, st
 
 
 def ensure_b4_1_format(images_data: list[Any]) -> list[dict[str, str]]:
+    """将 B4.1 图片槽位规范为固定三列结构。"""
     formatted: list[dict[str, str]] = []
     for item in images_data:
         if isinstance(item, dict):
@@ -101,6 +105,7 @@ def ensure_b4_1_format(images_data: list[Any]) -> list[dict[str, str]]:
 
 
 def init_complex_vars(data: dict[str, Any]) -> None:
+    """初始化复杂报告变量和元数据容器。"""
     special_vars = [
         "var_B_1_table_1",
         "var_B_2_1",
@@ -129,6 +134,7 @@ def init_complex_vars(data: dict[str, Any]) -> None:
 
 
 def load_session_data(path: Path) -> dict[str, Any]:
+    """加载会话 JSON，并在过期时清理缓存文件。"""
     if not path.exists():
         return {}
     try:
@@ -141,10 +147,12 @@ def load_session_data(path: Path) -> dict[str, Any]:
 
 
 def save_session_data(path: Path, data: dict[str, Any]) -> None:
+    """将会话存储以 UTF-8 JSON 持久化到磁盘。"""
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def build_memory_index(storage: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """构建 指纹->历史描述 索引，供缓存复用。"""
     index: dict[str, dict[str, str]] = {}
     for var_name, content in storage.items():
         if var_name == "_meta":
@@ -167,6 +175,7 @@ def build_memory_index(storage: dict[str, Any]) -> dict[str, dict[str, str]]:
 
 
 def get_file_bytes(file_info: dict[str, Any]) -> bytes | None:
+    """优先走 API 获取文件字节，失败再走本地兜底路径。"""
     file_id = file_info.get("id", "")
     filename = file_info.get("filename", "") or file_info.get("name", "")
     raw_path = file_info.get("path")

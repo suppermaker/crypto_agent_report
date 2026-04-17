@@ -145,46 +145,46 @@ async def run_image_agent_tool(
         effective_message_content
     )
     normalized_file_content = _normalize_file_items(effective_file_content)
-    print(
-        "[orchestrator.run_image_agent_tool] resolved inputs:",
-        {
-            "thread_id": effective_thread_id,
-            "thread_id_source": "configurable" if runtime_thread_id else "missing",
-            "config_source": "arg" if config else ("context" if runtime_config else "missing"),
-            "message_content_source": (
-                "tool_arg"
-                if message_content is not None
-                else (
-                    "configurable"
-                    if runtime_message_content is not None
-                    else ("state" if state_message_content is not None else "missing")
-                )
-            ),
-            "file_list_source": (
-                "tool_arg"
-                if file_list is not None
-                else (
-                    "configurable"
-                    if runtime_file_list is not None
-                    else ("state" if state_file_list is not None else "missing")
-                )
-            ),
-            "file_content_source": (
-                "tool_arg"
-                if file_content is not None
-                else (
-                    "configurable"
-                    if runtime_file_content is not None
-                    else ("state" if state_file_content is not None else "missing")
-                )
-            ),
-            "state_has_messages": bool(state.get("messages")) if isinstance(state, dict) else False,
-            "file_list_count": len(normalized_file_list),
-            "file_content_count": len(normalized_file_content),
-            "has_message_content": effective_message_content is not None,
-            "force_extract_mode": force_extract_mode,
-        },
-    )
+    # print(
+    #     "[orchestrator.run_image_agent_tool] resolved inputs:",
+    #     {
+    #         "thread_id": effective_thread_id,
+    #         "thread_id_source": "configurable" if runtime_thread_id else "missing",
+    #         "config_source": "arg" if config else ("context" if runtime_config else "missing"),
+    #         "message_content_source": (
+    #             "tool_arg"
+    #             if message_content is not None
+    #             else (
+    #                 "configurable"
+    #                 if runtime_message_content is not None
+    #                 else ("state" if state_message_content is not None else "missing")
+    #             )
+    #         ),
+    #         "file_list_source": (
+    #             "tool_arg"
+    #             if file_list is not None
+    #             else (
+    #                 "configurable"
+    #                 if runtime_file_list is not None
+    #                 else ("state" if state_file_list is not None else "missing")
+    #             )
+    #         ),
+    #         "file_content_source": (
+    #             "tool_arg"
+    #             if file_content is not None
+    #             else (
+    #                 "configurable"
+    #                 if runtime_file_content is not None
+    #                 else ("state" if state_file_content is not None else "missing")
+    #             )
+    #         ),
+    #         "state_has_messages": bool(state.get("messages")) if isinstance(state, dict) else False,
+    #         "file_list_count": len(normalized_file_list),
+    #         "file_content_count": len(normalized_file_content),
+    #         "has_message_content": effective_message_content is not None,
+    #         "force_extract_mode": force_extract_mode,
+    #     },
+    # )
 
     args = ImageAgentInput(
         message=message,
@@ -206,16 +206,16 @@ async def run_image_agent_tool(
 
     result = await ImageAgentTool.call(args, context)
     payload = result.data
-    print(
-        "[orchestrator.run_image_agent_tool] tool output:",
-        {
-            "thread_id": payload.thread_id,
-            "extract_mode": payload.extract_mode,
-            "analyzed_count": payload.analyzed_count,
-            "visible_count": payload.visible_count,
-            "session_file": payload.session_file,
-        },
-    )
+    # print(
+    #     "[orchestrator.run_image_agent_tool] tool output:",
+    #     {
+    #         "thread_id": payload.thread_id,
+    #         "extract_mode": payload.extract_mode,
+    #         "analyzed_count": payload.analyzed_count,
+    #         "visible_count": payload.visible_count,
+    #         "session_file": payload.session_file,
+    #     },
+    # )
     return (
         f"thread_id={payload.thread_id}\n"
         f"extract_mode={payload.extract_mode}\n"

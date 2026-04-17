@@ -29,17 +29,20 @@ from .utils import (
 
 
 def _session_file(thread_id: str) -> Path:
+    """将 thread_id 映射为安全的会话文件路径。"""
     safe = re.sub(r"[^a-zA-Z0-9_\-]", "_", thread_id) or "default_user"
     return SESSIONS_DIR / f"{safe}.json"
 
 
 def _get_or_init_list(storage: dict[str, Any], var_name: str) -> list[dict[str, Any]]:
+    """确保 storage 中存在可写的通用列表桶。"""
     if var_name not in storage or not isinstance(storage[var_name], list):
         storage[var_name] = []
     return storage[var_name]
 
 
 def _normalize_file_name(file_info: dict[str, Any]) -> str:
+    """兼容多种字段结构读取文件名。"""
     return (
         file_info.get("filename")
         or file_info.get("name")
@@ -85,16 +88,25 @@ def _resolve_file_content_by_ids(file_list: list[dict[str, Any]]) -> list[dict[s
 
 
 def _format_display_title(target_var: str, category_name: str, storage: dict[str, Any]) -> str:
+    """按报告分类规则生成前端展示标题。"""
+    # 与 workflows/image/nodes/vision_node.py 对齐的图序规则
     if target_var == "var_2_2_images":
-        return f"图2-1 {category_name or '网络拓扑图'}"
+        fixed_name = category_name if (category_name and category_name != "附件") else "网络拓扑图"
+        return f"图2-1 {fixed_name}"
     if target_var == "var_3_2_3_images":
-        return f"图3-1 {category_name or '测评工具接入点示意图'}"
+        fixed_name = category_name if (category_name and category_name != "附件") else "测评工具接入点示意图"
+        return f"图3-1 {fixed_name}"
     if target_var.startswith("var_A_"):
         match = re.search(r"var_A_(\d+)_images", target_var)
         if match:
             idx = len(storage.get(target_var, [])) + 1
-            return f"图A.{match.group(1)}-{idx} {category_name or READABLE_NAMES.get(target_var, '测评证据')}"
-    return category_name or READABLE_NAMES.get(target_var, target_var)
+            if not category_name or category_name == "附件":
+                category_name = READABLE_NAMES.get(target_var, "测评证据")
+            return f"图A.{match.group(1)}-{idx} {category_name}"
+        # 保留与 vision_node 一致的兜底前缀
+        fallback_name = category_name if (category_name and category_name != "附件") else "测评证据"
+        return f"图A.X-X {fallback_name}"
+    return category_name
 
 
 def _store_image_result(
@@ -105,6 +117,7 @@ def _store_image_result(
     structured_data: dict[str, Any],
     display_title: str,
 ) -> None:
+    """把单张分析结果写入对应报告字段。"""
     if target_var in ["var_B_1_table_1", "var_B_2_table_2", "var_B_3_table_3", "var_B_3_table_4", "var_B_5_table_1"]:
         storage[target_var]["images"].append({"img": img_b64, "txt": description, "display_title": display_title})
         if structured_data:
@@ -154,6 +167,7 @@ async def run_image_agent(
     args: ImageAgentInput,
     on_progress=None,
 ) -> ImageAgentOutput:
+    """主流程：收集图片、去重、分析、落盘并生成摘要。"""
     print(
         "[image_agent_tool.run_image_agent] start",
         {
@@ -198,6 +212,7 @@ async def run_image_agent(
             images_with_source.append((img_b64, source))
             new_hashes.add(v_hash)
 
+    # 1) 从多模态消息内容中提取聊天图片。
     for img in extract_all_images_from_message(args.message_content):
         process_image_entry(img, "chat")
     print(
@@ -205,6 +220,7 @@ async def run_image_agent(
         {"count": len(images_with_source)},
     )
 
+    # 2) 组装待处理文件记录（优先使用 file_content）。
     normalized_file_content = [item for item in args.file_content if isinstance(item, dict)]
     if not normalized_file_content and args.file_list:
         resolved = await asyncio.to_thread(_resolve_file_content_by_ids, args.file_list)
@@ -233,6 +249,7 @@ async def run_image_agent(
             if fid:
                 new_file_ids.append(fid)
 
+    # 3) 从待处理文件中提取内嵌图片。
     for file_info in items_to_process:
         filename = _normalize_file_name(file_info)
         file_bytes = get_file_bytes(file_info)
@@ -254,12 +271,14 @@ async def run_image_agent(
         },
     )
 
+    # 4) 仅对新增/未命中缓存的图片调用视觉模型。
     ai_results: list[dict[str, Any]] = []
     if images_with_source:
         if on_progress:
             on_progress({"stage": "analyzing", "count": len(images_with_source)})
         ai_results = await asyncio.gather(*[asyncio.to_thread(call_qwen_vl, img) for img, _ in images_with_source])
 
+    # 5) 组装展示明细并更新分栏位存储。
     details: list[dict[str, Any]] = []
     for i, (img_b64, source) in enumerate(images_with_source):
         result = ai_results[i]
@@ -287,7 +306,7 @@ async def run_image_agent(
             {
                 "type": "cached",
                 "cat": READABLE_NAMES.get(item["cat"], item["cat"]),
-                "display_title": item.get("cat", "图片"),
+                "display_title": item.get("display_title") or item.get("cat", "图片"),
                 "txt": item["txt"],
                 "struct": None,
                 "source": item["source"],
@@ -297,6 +316,7 @@ async def run_image_agent(
     # 不区分提取/非提取模式：所有已分析图片都回传给前端展示。
     visible = details
 
+    # 6) 持久化元数据（文件 ID 与视觉指纹）供下轮复用。
     storage["_meta"]["processed_file_ids"].extend([fid for fid in new_file_ids if fid not in processed_files])
     storage["_meta"]["visual_hashes"].extend(list(new_hashes))
     save_session_data(session_file, storage)

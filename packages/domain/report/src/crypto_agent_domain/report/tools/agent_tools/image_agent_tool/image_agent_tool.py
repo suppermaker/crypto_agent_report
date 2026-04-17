@@ -9,6 +9,7 @@ from .types import ImageAgentInput, ImageAgentOutput
 
 
 async def _validate_input(args: ImageAgentInput, _: dict[str, Any]) -> ValidationResult:
+    """校验会话隔离所需的 thread_id 参数。"""
     if not args.thread_id or not str(args.thread_id).strip():
         return ValidationResult(
             ok=False,
@@ -25,6 +26,7 @@ async def _validate_input(args: ImageAgentInput, _: dict[str, Any]) -> Validatio
 
 
 async def _check_permissions(_: ImageAgentInput, __: dict[str, Any]) -> PermissionResult:
+    """当前工作流对调用方默认放行。"""
     return PermissionResult(behavior="allow")
 
 
@@ -33,6 +35,7 @@ async def _call(
     _: dict[str, Any],
     on_progress,
 ) -> ToolResult[ImageAgentOutput, dict[str, Any]]:
+    """调用运行时主流程并封装为 ToolResult。"""
     output = await run_image_agent(args, on_progress=on_progress)
     return ToolResult(data=output)
 
@@ -41,6 +44,7 @@ async def _description(_: ImageAgentInput) -> str:
     return "Analyze and extract images from chat/file inputs with thread-level memory."
 
 
+# 供 orchestrator.run_image_agent_tool 调用的工具注册入口。
 ImageAgentTool = build_tool(
     ToolDef[ImageAgentInput, ImageAgentOutput, dict[str, Any], dict[str, Any]](
         name=IMAGE_AGENT_TOOL_NAME,
