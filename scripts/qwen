@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -ne 1 ]]; then
+  echo "usage: scripts/qwen '<review prompt containing /tmp/qwen-review-*.diff>'" >&2
+  exit 2
+fi
+
+PROMPT="$1"
+
+DIFF_FILE="$(printf '%s\n' "${PROMPT}" | grep -oE '/tmp/qwen-review-[^[:space:]]+\.diff' | head -n 1 || true)"
+if [[ -z "${DIFF_FILE}" ]]; then
+  echo "prompt must contain a /tmp/qwen-review-*.diff path" >&2
+  exit 2
+fi
+
+case "${DIFF_FILE}" in
+  /tmp/qwen-review-*.diff) ;;
+  *)
+    echo "diff file must match /tmp/qwen-review-*.diff" >&2
+    exit 2
+    ;;
+esac
+
+if [[ ! -f "${DIFF_FILE}" || -L "${DIFF_FILE}" ]]; then
+  echo "diff file must be a regular non-symlink file" >&2
+  exit 2
+fi
+
+find_reviewer_bin() {
+  if [[ -n "${QWEN_CODE_BIN:-}" ]]; then
+    if [[ -x "${QWEN_CODE_BIN}" ]]; then
+      printf '%s\n' "${QWEN_CODE_BIN}"
+      return 0
+    fi
+    echo "QWEN_CODE_BIN is set but not executable: ${QWEN_CODE_BIN}" >&2
+    return 127
+  fi
+
+  local candidate
+  for candidate in qwen-code qwencode qwen; do
+    if command -v "${candidate}" >/dev/null 2>&1; then
+      command -v "${candidate}"
+      return 0
+    fi
+  done
+
+  local repo_root
+  repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  for candidate in \
+    "${repo_root}/node_modules/.bin/qwen-code" \
+    "${repo_root}/node_modules/.bin/qwencode" \
+    "${repo_root}/node_modules/.bin/qwen" \
+    "/home/xidian/.npm/_npx/0e0b77626da0348c/node_modules/.bin/qwen"; do
+    if [[ -x "${candidate}" ]]; then
+      printf '%s\n' "${candidate}"
+      return 0
+    fi
+  done
+
+  echo "missing qwen-code/qwencode/qwen executable; set QWEN_CODE_BIN to a fixed local reviewer binary" >&2
+  return 127
+}
+
+REVIEWER_BIN="$(find_reviewer_bin)"
+
+DIFF_CONTENT="$(cat "${DIFF_FILE}")"
+QWEN_SETTINGS="${QWEN_SETTINGS_PATH:-/home/xidian/.qwen/settings.json}"
+
+read_qwen_setting() {
+  local jq_expr="$1"
+  if [[ -f "${QWEN_SETTINGS}" ]] && command -v jq >/dev/null 2>&1; then
+    jq -er "${jq_expr}" "${QWEN_SETTINGS}" 2>/dev/null || true
+  fi
+}
+
+# 不读取 .env；只使用调用方已经显式导出的环境变量。
+if [[ -z "${OPENAI_API_KEY:-}" ]]; then
+  if [[ -n "${QWEN_CODE_API_KEY:-}" ]]; then
+    export OPENAI_API_KEY="${QWEN_CODE_API_KEY}"
+  elif [[ -n "${QWEN_API_KEY:-}" ]]; then
+    export OPENAI_API_KEY="${QWEN_API_KEY}"
+  elif [[ -n "${DASHSCOPE_API_KEY:-}" ]]; then
+    export OPENAI_API_KEY="${DASHSCOPE_API_KEY}"
+  else
+    # 本地 Qwen settings 的 env 区由用户配置；只读入进程环境，不写入仓库。
+    SETTINGS_KEY="$(read_qwen_setting '.env.DASHSCOPE_API_KEY // empty')"
+    if [[ -n "${SETTINGS_KEY}" ]]; then
+      export OPENAI_API_KEY="${SETTINGS_KEY}"
+    fi
+  fi
+fi
+
+if [[ -z "${OPENAI_BASE_URL:-}" ]]; then
+  if [[ -n "${QWEN_CODE_BASE_URL:-}" ]]; then
+    export OPENAI_BASE_URL="${QWEN_CODE_BASE_URL}"
+  elif [[ -n "${QWEN_BASE_URL:-}" ]]; then
+    export OPENAI_BASE_URL="${QWEN_BASE_URL}"
+  elif [[ -n "${DASHSCOPE_API_KEY:-}" ]]; then
+    export OPENAI_BASE_URL="https://dashscope.aliyuncs.com/compatible-mode/v1"
+  elif [[ -n "${OPENAI_API_KEY:-}" ]]; then
+    SETTINGS_BASE_URL="$(read_qwen_setting '.modelProviders.openai[0].baseUrl // empty')"
+    export OPENAI_BASE_URL="${SETTINGS_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}"
+  fi
+fi
+
+FULL_PROMPT="${PROMPT}
+
+下面是唯一允许审查的 diff 内容。不要读取仓库其他文件；如需上下文，请在结论中标记“证据不足”。
+
+--- BEGIN DIFF ---
+${DIFF_CONTENT}
+--- END DIFF ---"
+
+AUTH_TYPE="${QWEN_CODE_AUTH_TYPE:-}"
+if [[ -z "${AUTH_TYPE}" && -n "${OPENAI_API_KEY:-}" ]]; then
+  AUTH_TYPE="openai"
+fi
+
+ARGS=(
+  --approval-mode plan
+  --output-format text
+  --bare
+)
+
+if [[ -n "${AUTH_TYPE}" ]]; then
+  ARGS+=(--auth-type "${AUTH_TYPE}")
+fi
+
+exec "${REVIEWER_BIN}" "${ARGS[@]}" "${FULL_PROMPT}"

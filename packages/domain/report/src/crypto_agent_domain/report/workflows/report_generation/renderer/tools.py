@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from PIL import Image  
 import copy
+from ....tools.sessions import report_image_session_path
 
 def merge_up_one_layer(data):
     """
@@ -673,13 +674,5 @@ def pre_process_data(context: dict) -> dict:
     return context
 
 def get_session_img_path(thread_id: str) -> str:
-    """根据 thread_id 生成独立的文件路径"""
-
-    current_dir = os.path.dirname(os.path.abspath(__file__))
-    target_path = os.path.join(current_dir, "../../image/nodes/sessions_data")
-    STORAGE_DIR = os.path.abspath(target_path)
-    # 清洗文件名，防止非法字符 (比如有人传了 '../../hack')
-    safe_id = re.sub(r'[^a-zA-Z0-9_\-]', '_', thread_id)
-    if not safe_id:
-        safe_id = "default_user"
-    return os.path.join(STORAGE_DIR, f"{safe_id}.json")
+    """根据统一 ToolSessionStore 协议生成图片 session 文件路径。"""
+    return str(report_image_session_path(thread_id))

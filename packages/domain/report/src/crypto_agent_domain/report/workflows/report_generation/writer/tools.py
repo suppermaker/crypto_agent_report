@@ -1,16 +1,23 @@
+import asyncio
 import json
 import os
 import datetime
 import random
 import re
+import threading
 from typing import Any, Dict, List, Optional, Union, Tuple
 
+from crypto_agent_domain.report.tools.sessions import (
+    ToolSessionStore,
+    build_report_image_session_store,
+    image_session_key,
+)
+
 from ..planner.config.schema import get_schema
-from ..renderer.tools import get_session_img_path
 from .scoring import normalize_appendix_scores
 from .chapter_3_calculator import calculate_chapter_3_data
 
-# 简单的会话图片数据缓存：{ thread_id: (file_mtime, session_data_dict) }
+# 简单的会话图片数据缓存：{ cache_key: (file_mtime, session_data_dict) }
 _SESSION_DATA_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 
 def generate_unique_data_path(thread_id: str,force_clear: bool = False) -> str:
@@ -124,38 +131,72 @@ def format_dependency_context(
 
     return context_str
 
-def _load_session_data_cached(thread_id: str) -> Dict[str, Any]:
+def _run_session_load_sync(session_store: ToolSessionStore, key: str) -> Dict[str, Any]:
+    """在同步 writer 工具函数中执行异步 session load。"""
+    result: Dict[str, Any] = {}
+    error: BaseException | None = None
+
+    def runner() -> None:
+        nonlocal result, error
+        try:
+            loaded = asyncio.run(session_store.load(key))
+            result = loaded if isinstance(loaded, dict) else {}
+        except BaseException as exc:
+            error = exc
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        runner()
+    else:
+        # 已在事件循环中时，放到独立线程运行，避免嵌套 asyncio.run。
+        thread = threading.Thread(target=runner, daemon=True)
+        thread.start()
+        thread.join()
+
+    if error is not None:
+        raise error
+    return result
+
+
+def _load_session_data_cached(
+    thread_id: str,
+    session_store: ToolSessionStore | None = None,
+) -> Dict[str, Any]:
     """
-    读取 image/nodes/sessions_data/{thread_id}.json，并基于文件 mtime 做简单缓存，
+    通过统一 ToolSessionStore 读取图片 session，并基于文件 mtime 做简单缓存，
     避免在同一线程内频繁重复打开和解析大 JSON 文件。
     """
-    session_path = get_session_img_path(thread_id)
-    if not os.path.exists(session_path):
-        print(f"    [Warn] 未找到会话图片数据文件: {session_path}")
+    active_store = session_store or build_report_image_session_store()
+    session_key = image_session_key(thread_id)
+    try:
+        session_path = active_store.path_for(session_key)
+    except Exception as exc:
+        print(f"    [Warn] 构造会话图片数据路径失败: {exc}")
         return {}
 
     try:
-        current_mtime = os.path.getmtime(session_path)
+        current_mtime = session_path.stat().st_mtime if session_path.exists() else -1.0
     except Exception as e:
         print(f"    [Warn] 获取会话图片数据文件 mtime 失败: {e}")
         current_mtime = -1.0
 
-    cached = _SESSION_DATA_CACHE.get(thread_id)
+    cache_key = f"{session_path}:{thread_id}"
+    cached = _SESSION_DATA_CACHE.get(cache_key)
     if cached is not None:
         cached_mtime, cached_data = cached
         if current_mtime >= 0 and cached_mtime == current_mtime:
             return cached_data
 
     try:
-        with open(session_path, "r", encoding="utf-8") as f:
-            session_data = json.load(f)
+        session_data = _run_session_load_sync(active_store, session_key)
     except Exception as e:
         print(f"    [Warn] 读取会话图片数据失败: {e}")
         return {}
 
     if current_mtime >= 0:
         # 简单缓存：按 thread_id 记录最新一次的内容和 mtime
-        _SESSION_DATA_CACHE[thread_id] = (current_mtime, session_data)
+        _SESSION_DATA_CACHE[cache_key] = (current_mtime, session_data)
 
     return session_data
 
@@ -177,15 +218,19 @@ def parse_llm_json(content: str):
     except Exception:
         return {}
 
-def build_pictures_context(thread_id: str, picture_vars: List[str]) -> str:
+def build_pictures_context(
+    thread_id: str,
+    picture_vars: List[str],
+    session_store: ToolSessionStore | None = None,
+) -> str:
     """
-    从 image/nodes/sessions_data/{thread_id}.json 中读取指定图片变量的 txt 字段，
+    从统一图片 session store 中读取指定图片变量的 display_title 字段，
     以文本形式注入到 Writer 的上下文中。
     """
     if not picture_vars:
         return ""
 
-    session_data = _load_session_data_cached(thread_id)
+    session_data = _load_session_data_cached(thread_id, session_store)
     if not isinstance(session_data, dict) or not session_data:
         return ""
 

@@ -1,4 +1,3 @@
-from .image_agent_tool import ImageAgentInput, ImageAgentOutput, ImageAgentTool
+from .image_agent_tool import ImageAgentInput, ImageAgentOutput, ImageAgentTool, ImageAgentToolClass
 
-__all__ = ["ImageAgentTool", "ImageAgentInput", "ImageAgentOutput"]
-
+__all__ = ["ImageAgentTool", "ImageAgentToolClass", "ImageAgentInput", "ImageAgentOutput"]

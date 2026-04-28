@@ -1,48 +1,36 @@
 import asyncio
-import json
 import os
-import re
 from typing import Any, Dict, TypedDict, Annotated
 
-import requests
 from types import SimpleNamespace
 from dotenv import load_dotenv
 from langgraph.constants import END
 from langgraph.graph import StateGraph, add_messages
-# from langchain.agents import create_agent
-from langchain_openai import ChatOpenAI
 from langchain_core.messages import SystemMessage,HumanMessage,AIMessage
 from packages.domain.report.src.crypto_agent_domain.report.state import ReportState
 from ..prompt_loader import load_prompt
-from .RAG.embedding import embedding, query
 from crypto_agent_domain.report.workflows.image.nodes.vision_node import vision_node
 from .info import info_json
 from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.runnables import RunnableConfig
+from crypto_agent_domain.report.tools import (
+    AttachmentInfoTool,
+    CoreInfoChapterMapTool,
+    DocumentEmbeddingTool,
+    StructuredInfoExtractTool,
+    ToolExecutionContext,
+    ToolExecutor,
+    build_default_report_client_provider,
+    build_default_tool_registry,
+)
 from .utils import generate_prompts, split_text_to_chunks
 from .schemas import schema
-from .tools import _extract_system_key_info_chapter2
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
 load_dotenv()
-# openwebui上下文注入的模式匹配
-_OPENWEBUI_PATTERN = re.compile(
-    r"<openwebui_files>\s*(.*?)\s*</openwebui_files>",
-    re.DOTALL | re.IGNORECASE
-)
-model = ChatOpenAI(
-        model="qwen3-max",
-        base_url=os.getenv("QWEN_BASE_URL"),
-        api_key=os.getenv("QWEN_API_KEY"),
-        temperature=0,
-        openai_api_key=None
-    )
-
-JSON_FIX_PROMPT = """
-*你是信息格式化处理专家，负责将用户提供的信息格式化为标准的JSON格式。现用户提供的信息为非规范的JSON格式，请你将其修改为正确的规范的JSON格式。
-*不要修改用户的JSON内部的内容，你只被允许做格式规范化，将JSON外部的无关内容删除
-**强制要求：严格输出JSON格式，以'{'开头，以'}'结尾，不许输出任何额外不符合JSON格式的字符。
-"""
+_PREPROCESSOR_TOOL_EXECUTOR = ToolExecutor(build_default_tool_registry())
+_PREPROCESSOR_CLIENTS = build_default_report_client_provider()
+model = _PREPROCESSOR_CLIENTS.build_preprocessor_llm()
 
 
 async def _ainvoke(messages):
@@ -53,47 +41,10 @@ async def _ainvoke_text(messages) -> str:
     return (await _ainvoke(messages)).content
 
 
-def _strip_json_markdown(content: str) -> str:
-    return content.replace("```json", "").replace("```", "").strip()
+async def _request(method: str, url: str, **kwargs):
+    return await _PREPROCESSOR_CLIENTS.http.request(method, url, **kwargs)
 
 
-async def _normalize_json_response(content: str) -> Dict[str, Any]:
-    cleaned_content = _strip_json_markdown(content)
-    try:
-        parsed = json.loads(cleaned_content)
-        return parsed if isinstance(parsed, dict) else {}
-    except Exception:
-        fixed_content = await _ainvoke_text(
-            [
-                SystemMessage(content=JSON_FIX_PROMPT),
-                HumanMessage(content=cleaned_content),
-            ]
-        )
-        try:
-            parsed = json.loads(_strip_json_markdown(fixed_content))
-            return parsed if isinstance(parsed, dict) else {}
-        except Exception:
-            return {}
-
-
-async def _request(method, url: str, **kwargs):
-    return await asyncio.to_thread(method, url, **kwargs)
-def static_get_files(message: SystemMessage) -> dict[str, any]:
-    content = message.content
-    if not isinstance(content, str) or not content:
-        # raise ValueError("SystemMessage.content为空或不是字符串，无法解析openwebui_files。")
-        return {}
-
-    m = _OPENWEBUI_PATTERN.search(content)
-    if not m:
-        # raise ValueError("未找到<openwebui_files>...</openwebui_files> 块。")
-        return {}
-    json_text = m.group(1).strip()
-    try:
-        return json.loads(json_text)
-    except json.JSONDecodeError as e:
-        # raise ValueError(f"openwebui_files JSON解析失败: {e}") from e
-        return {}
 async def update_or_generate(content):
     # 解析用户意图，希望更新数据还是生成报告；生成回复
     res1 = await _ainvoke_text([SystemMessage(content = """
@@ -110,22 +61,23 @@ async def update_or_generate(content):
     return await _ainvoke_text([SystemMessage(content = """
 作为密测智能体，你目前只能够根据用户提供的被测系统资料生成密测报告。你的前置节点已经判断出用户输入内容不在任务规范内，请你根据用户的信息，给出你的回复，引导用户继续提供完整的被测系统资料或者引导用户生成报告。
             """), HumanMessage(content = content)])
-def get_files(state: ReportState):
+async def get_files(state: ReportState):
     print("解析文档列表中...")
     print("debug: messages:", state.get("messages", []))
-    files = state.get("file_list", [])
-    current_files = []
-    for message in state.get("messages", []):
-        if isinstance(message, SystemMessage):
-            data = static_get_files(message).get("files", [])
-            for f in data:
-                if f not in files:
-                    files.append(f)
-                    current_files.append(f)
-            # print(data)
-    print("file_list:", files)
-    print("current_files: ", current_files)
-    return {"file_list": files, "current_files": current_files}
+    executed = await _PREPROCESSOR_TOOL_EXECUTOR.execute(
+        AttachmentInfoTool.name,
+        {
+            "messages": state.get("messages", []),
+            "existing_files": state.get("file_list", []),
+        },
+        ToolExecutionContext(state=dict(state)),
+    )
+    payload = executed.result.data
+    print("file_list:", payload.file_list)
+    print("current_files: ", payload.current_files)
+    if payload.parse_errors:
+        print("openwebui_files parse_errors:", payload.parse_errors)
+    return {"file_list": payload.file_list, "current_files": payload.current_files}
 
 async def vector_files(state: ReportState, config: RunnableConfig):
     print("向量化文件中...")
@@ -143,7 +95,7 @@ async def vector_files(state: ReportState, config: RunnableConfig):
         return {"file_content": file_content, "file_vector_uri": uris}
 
     file_api_result = await _request(
-        requests.get,
+        "GET",
         FILE_API,
         headers={"X-Agent-Secret": os.getenv("CRYPTO_AGENT_SECRET")},
         params={"ids": [k.get("id") for k in state["current_files"]]},
@@ -163,44 +115,21 @@ async def vector_files(state: ReportState, config: RunnableConfig):
     data_dir = os.path.join(script_dir, "data")
     os.makedirs(data_dir, exist_ok=True)
 
-    embed_tasks = []
-    task_metadata = [] # 记录 task 对应的元数据，用于后续处理结果和报错
-
-    for f in api_data:
-        if not f or not isinstance(f, dict):
-            continue
-
-        file_id = f.get("id")
-        if not file_id:
-            continue
-
-        data = f.get("data")
-        if data is None or not isinstance(data, dict):
-            continue
-
-        content = data.get("content")
-        if content is None:
-            continue
-
-        file_name = str(file_id)[:12]
-        uri = os.path.join(data_dir, file_name)
-
-        if uri not in uris:
-            task = asyncio.to_thread(embedding, uri, content)
-            embed_tasks.append(task)
-            task_metadata.append((file_id, uri)) # 记录是谁的任务
-
-    if embed_tasks:
-        
-        results = await asyncio.gather(*embed_tasks, return_exceptions=True)
-
-        for (file_id, original_uri), res in zip(task_metadata, results):
-            if isinstance(res, Exception):
-                print(f"Error embedding file {file_id}: {res}")
-            else:
-                embedded_uri = res 
-                uris.append(embedded_uri)
-                print(f"Successfully embedded file: {file_id}")
+    embed_executed = await _PREPROCESSOR_TOOL_EXECUTOR.execute(
+        DocumentEmbeddingTool.name,
+        {
+            "files": api_data,
+            "existing_uris": uris,
+            "data_dir": data_dir,
+        },
+        ToolExecutionContext(state=dict(state)),
+    )
+    embed_payload = embed_executed.result.data
+    uris = embed_payload.file_vector_uri
+    for item in embed_payload.embedded_files:
+        print(f"Successfully embedded file: {item['file_id']}")
+    for failure in embed_payload.failures:
+        print(f"Error embedding file {failure.file_id}: {failure.error}")
 
     print("向量化结束...")
     return {"file_content": file_content, "file_vector_uri": uris}
@@ -228,52 +157,6 @@ def extract_text_from_content(content):
         return "\n".join(t for t in texts if t)
     return str(content)
 
-async def aextract_info(user_message: str, prom: dict, model, config: RunnableConfig):
-    """异步抽取单个 chunk 针对单个 prompt 的信息"""
-    await adispatch_custom_event(
-            "content::custom", # 事件名称
-            {"chunk": SimpleNamespace(content=f"正在提取{prom["path"]}信息...\n")}, # 数据
-            config=config # 必须传入 config
-        )
-    ret = await model.ainvoke(
-        [SystemMessage(content=prom["prompt"]), HumanMessage(content=user_message)], 
-        config={"callbacks": []}
-    )
-    cleaned_content = ret.content.replace("```json", "").replace("```", "").strip()
-    
-    try:
-        return json.loads(cleaned_content)
-    except:
-        fallback_ret = await model.ainvoke(
-            [
-                SystemMessage(
-                    content=f"""
-        *你是信息格式化处理专家，负责将用户提供的信息格式化为标准的JSON格式。现用户提供的信息为非规范的JSON格式，请你将其修改为正确的规范的JSON格式。
-        *不要修改用户的JSON内部的内容，你只被允许做格式规范化，将JSON外部的无关内容删除
-        **强制要求：严格输出JSON格式，以'{{'开头，以'}}'结尾，不许输出任何额外不符合JSON格式的字符。
-                    """
-                ),
-                HumanMessage(content=cleaned_content)
-            ],
-            config={"callbacks": []},
-        )
-        cleaned_content = fallback_ret.content.replace("```json", "").replace("```", "").strip()
-        try:
-            return json.loads(cleaned_content)
-        except:
-            return {}
-async def aresolve_conflict(prom: dict, merged_info_str: str, model):
-    """异步让大模型解决合并切块的冲突问题"""
-    ret = await model.ainvoke(
-        [SystemMessage(content=prom["prompt"]), HumanMessage(content=merged_info_str)], 
-        config={"callbacks": []}
-    )
-    cleaned_content = ret.content.replace("```json", "").replace("```", "").strip()
-    try:
-        return json.loads(cleaned_content)
-    except:
-        return {}
-
 async def parse_user_info(state: ReportState, config: RunnableConfig):
     text_message = extract_text_from_content(state["messages"][-1].content)
     file_message = state.get("file_content", [])
@@ -297,36 +180,28 @@ async def parse_user_info(state: ReportState, config: RunnableConfig):
     #     config=config # 必须传入 config
     # )
 
-    merged_info_list = []
-
-    chunk_tasks = []
-    for user_message in user_message_list:
-        
-        tasks_for_this_chunk = [aextract_info(user_message, prom, model, config) for prom in parse_prompt_list]
-        chunk_tasks.append(asyncio.gather(*tasks_for_this_chunk))
-    
-    all_chunks_results = await asyncio.gather(*chunk_tasks)
-    print(f"all_chunks_results is :{all_chunks_results}")
-    for chunk_results in all_chunks_results:
-        chunk_info = {}
-        for ret_message in chunk_results:
-            chunk_info.update(ret_message)
-        merged_info_list.append(chunk_info)
+    await adispatch_custom_event(
+            "content::custom", # 事件名称
+            {"chunk": SimpleNamespace(content=f"正在提取并合并结构化信息...\n")}, # 数据
+            config=config # 必须传入 config
+        )
+    extract_executed = await _PREPROCESSOR_TOOL_EXECUTOR.execute(
+        StructuredInfoExtractTool.name,
+        {
+            "text_chunks": user_message_list,
+            "prompts": parse_prompt_list,
+            "conflict_resolution": True,
+        },
+        ToolExecutionContext(state=dict(state), runtime=_PREPROCESSOR_CLIENTS),
+    )
+    extract_payload = extract_executed.result.data
+    merged_info_list = extract_payload.chunk_results
+    if extract_payload.issues:
+        print("结构化抽取 issues:", [issue.model_dump() for issue in extract_payload.issues])
 
     print("切块合并列表：", merged_info_list)
 
-    merged_info = {}
-    merged_info_str = str(merged_info_list)
-    await adispatch_custom_event(
-            "content::custom", # 事件名称
-            {"chunk": SimpleNamespace(content=f"正在进行深度解析...\n")}, # 数据
-            config=config # 必须传入 config
-        )
-    conflict_tasks = [aresolve_conflict(prom, merged_info_str, model) for prom in parse_prompt_list]
-    conflict_results = await asyncio.gather(*conflict_tasks)
-    
-    for ret_message in conflict_results:
-        merged_info.update(ret_message)
+    merged_info = extract_payload.merged_info
 
     print("merged_info is :", merged_info)
 
@@ -337,7 +212,12 @@ async def parse_user_info(state: ReportState, config: RunnableConfig):
         if "核心信息表" in key:
             core_info[key.replace("核心信息表-", "")] = val
 
-    chapter2_patch = _extract_system_key_info_chapter2(merged_info)
+    chapter2_executed = await _PREPROCESSOR_TOOL_EXECUTOR.execute(
+        CoreInfoChapterMapTool.name,
+        {"merged_info": merged_info},
+        ToolExecutionContext(state=dict(state)),
+    )
+    chapter2_patch = chapter2_executed.result.data.chapter_patch
     for chapter_id, payload in chapter2_patch.items():
         system_key_info_chapter2.setdefault(chapter_id, {})
         system_key_info_chapter2[chapter_id].update(payload)
@@ -368,7 +248,7 @@ async def update_state(state: ReportState, config: RunnableConfig):
     API_URL = os.getenv("ONLINE_EDIT_BASE_API")
     # 查询当前对话是否存在在线维护记录
     report_response = await _request(
-        requests.get,
+        "GET",
         f"{API_URL}/reportContent/getReportContent?chatId={thread_id}&userId={user_id}",
     )
     res = report_response.json()
@@ -392,9 +272,9 @@ async def update_state(state: ReportState, config: RunnableConfig):
             "mapData": key_info_chapter
         }
         create_web, save_core_info = await asyncio.gather(
-            _request(requests.post, f"{API_URL}/file/saveReport", json=j),
+            _request("POST", f"{API_URL}/file/saveReport", json=j),
             _request(
-                requests.post,
+                "POST",
                 f"{API_URL}/measured/save",
                 json={
                     "projectId": "3",
@@ -425,7 +305,7 @@ async def update_state(state: ReportState, config: RunnableConfig):
     # 有记录 -> 获取接口数据，组装数据，info_end更新为true
     else:
         # 查询关键信息表
-        res_core = await _request(requests.get, f"{API_URL}/measured/detail/chat/encapsulation/{thread_id}")
+        res_core = await _request("GET", f"{API_URL}/measured/detail/chat/encapsulation/{thread_id}")
         res_core_json = res_core.json()
         key_info_chapter = res.get("data")
         key_info_chapter["system_info_table"] = res_core_json.get("data", "")
@@ -444,9 +324,9 @@ async def update_state(state: ReportState, config: RunnableConfig):
                 "mapData": key_info_chapter
             }
             create_web, save_core_info = await asyncio.gather(
-                _request(requests.post, f"{API_URL}/file/saveReport", json=j),
+                _request("POST", f"{API_URL}/file/saveReport", json=j),
                 _request(
-                    requests.post,
+                    "POST",
                     f"{API_URL}/measured/save",
                     json={
                         "projectId": "3",

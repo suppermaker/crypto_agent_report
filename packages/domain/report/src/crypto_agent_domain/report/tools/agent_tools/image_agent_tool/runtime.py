@@ -2,18 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import re
-from pathlib import Path
 from typing import Any
 
-import requests
-
+from ...runtime import ReportHttpClient, build_default_report_client_provider
+from ...sessions import ToolSessionStore, image_session_key
 from .clients import call_qwen_vl, extract_all_images_from_message, extract_images_from_stream
 from .constants import (
     CRYPTO_AGENT_SECRET,
     IMAGE_AGENT_EMPTY_SUMMARY,
     OPENWEBUI_BASE_API,
     READABLE_NAMES,
-    SESSIONS_DIR,
 )
 from .types import ImageAgentInput, ImageAgentOutput
 from .utils import (
@@ -23,15 +21,12 @@ from .utils import (
     get_file_bytes,
     get_visual_fingerprint,
     init_complex_vars,
-    load_session_data,
-    save_session_data,
 )
 
 
-def _session_file(thread_id: str) -> Path:
-    """将 thread_id 映射为安全的会话文件路径。"""
-    safe = re.sub(r"[^a-zA-Z0-9_\-]", "_", thread_id) or "default_user"
-    return SESSIONS_DIR / f"{safe}.json"
+def _session_key(thread_id: str) -> str:
+    """把运行时 thread_id 映射为 ToolSessionStore 使用的稳定逻辑 key。"""
+    return image_session_key(thread_id)
 
 
 def _get_or_init_list(storage: dict[str, Any], var_name: str) -> list[dict[str, Any]]:
@@ -51,7 +46,10 @@ def _normalize_file_name(file_info: dict[str, Any]) -> str:
     )
 
 
-def _resolve_file_content_by_ids(file_list: list[dict[str, Any]]) -> list[dict[str, Any]]:
+async def _resolve_file_content_by_ids(
+    file_list: list[dict[str, Any]],
+    http_client: ReportHttpClient,
+) -> list[dict[str, Any]]:
     """
     Mirror preprocessor `vector_files` behavior:
     resolve raw file ids into detailed file content records via agent_file API.
@@ -64,7 +62,7 @@ def _resolve_file_content_by_ids(file_list: list[dict[str, Any]]) -> list[dict[s
 
     url = f"{OPENWEBUI_BASE_API}/api/v1/agent_file/get_file_info"
     try:
-        resp = requests.get(
+        resp = await http_client.get(
             url,
             headers={"X-Agent-Secret": CRYPTO_AGENT_SECRET},
             params={"ids": ids},
@@ -103,9 +101,9 @@ def _format_display_title(target_var: str, category_name: str, storage: dict[str
             if not category_name or category_name == "附件":
                 category_name = READABLE_NAMES.get(target_var, "测评证据")
             return f"图A.{match.group(1)}-{idx} {category_name}"
-        # 保留与 vision_node 一致的兜底前缀
-        fallback_name = category_name if (category_name and category_name != "附件") else "测评证据"
-        return f"图A.X-X {fallback_name}"
+        # 保留与 vision_node 一致的默认前缀
+        default_name = category_name if (category_name and category_name != "附件") else "测评证据"
+        return f"图A.X-X {default_name}"
     return category_name
 
 
@@ -165,9 +163,12 @@ def _store_image_result(
 
 async def run_image_agent(
     args: ImageAgentInput,
+    session_store: ToolSessionStore,
+    http_client: ReportHttpClient | None = None,
     on_progress=None,
 ) -> ImageAgentOutput:
     """主流程：收集图片、去重、分析、落盘并生成摘要。"""
+    client = http_client or build_default_report_client_provider().http
     print(
         "[image_agent_tool.run_image_agent] start",
         {
@@ -179,8 +180,9 @@ async def run_image_agent(
             "force_extract_mode": args.force_extract_mode,
         },
     )
-    session_file = _session_file(args.thread_id)
-    storage = load_session_data(session_file)
+    session_key = _session_key(args.thread_id)
+    session_file = session_store.path_for(session_key)
+    storage = await session_store.load(session_key)
     init_complex_vars(storage)
 
     is_extract_mode, _ = classify_extract_intent(args.message)
@@ -223,7 +225,7 @@ async def run_image_agent(
     # 2) 组装待处理文件记录（优先使用 file_content）。
     normalized_file_content = [item for item in args.file_content if isinstance(item, dict)]
     if not normalized_file_content and args.file_list:
-        resolved = await asyncio.to_thread(_resolve_file_content_by_ids, args.file_list)
+        resolved = await _resolve_file_content_by_ids(args.file_list, client)
         if resolved:
             normalized_file_content = resolved
             print(
@@ -252,7 +254,7 @@ async def run_image_agent(
     # 3) 从待处理文件中提取内嵌图片。
     for file_info in items_to_process:
         filename = _normalize_file_name(file_info)
-        file_bytes = get_file_bytes(file_info)
+        file_bytes = await asyncio.to_thread(get_file_bytes, file_info, client)
         if not file_bytes:
             print(
                 "[image_agent_tool.run_image_agent] file bytes missing",
@@ -319,7 +321,7 @@ async def run_image_agent(
     # 6) 持久化元数据（文件 ID 与视觉指纹）供下轮复用。
     storage["_meta"]["processed_file_ids"].extend([fid for fid in new_file_ids if fid not in processed_files])
     storage["_meta"]["visual_hashes"].extend(list(new_hashes))
-    save_session_data(session_file, storage)
+    await session_store.save(session_key, storage)
 
     if visible:
         # 不要汇总式输出：每张图片生成一个独立展示块
@@ -352,4 +354,3 @@ async def run_image_agent(
         details=visible,
         report_images=storage,
     )
-

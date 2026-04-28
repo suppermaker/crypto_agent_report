@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
+
+from ...sessions import default_report_image_session_dir
 
 
 IMAGE_AGENT_TOOL_NAME = "image_agent_tool"
 IMAGE_AGENT_MAX_RESULT_SIZE_CHARS = 200_000
 IMAGE_AGENT_EMPTY_SUMMARY = "本次未检测到可分析图片。"
 
-BASE_DIR = Path(__file__).resolve().parent
-SESSIONS_DIR = BASE_DIR / "sessions_data"
+# 兼容旧导出：实际读写已统一到 workflows/image/nodes/sessions_data。
+SESSIONS_DIR = default_report_image_session_dir()
 SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
 
 MAX_FILE_AGE_SECONDS = 7 * 24 * 60 * 60
@@ -75,4 +76,3 @@ SECTION_MAPPING = {
     "qual_agency": "var_agency_images",
     "other": "var_attachments_images",
 }
-

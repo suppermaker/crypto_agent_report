@@ -1,28 +1,33 @@
 import asyncio
 import json
-import os
 from types import SimpleNamespace
 from typing import Any, Dict, List, Tuple
 
 from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
-from langchain_openai import ChatOpenAI
 from langgraph.graph import END, StateGraph
 
 from packages.domain.report.src.crypto_agent_domain.report.state import ReportState
+from crypto_agent_domain.report.tools import (
+    DependencyContextTool,
+    ImageSessionReadTool,
+    ScoreSummaryTool,
+    ToolExecutionContext,
+    ToolExecutor,
+    WriterArtifactStoreTool,
+    build_default_report_client_provider,
+    build_default_tool_registry,
+)
 
 from ..planner import tools as planner_tools
 from ..planner.config.schema import get_schema
 from ..prompt_loader import load_prompt
 from . import tools as writer_tools
 
-llm = ChatOpenAI(
-    model="qwen-max",
-    temperature=0.1,
-    api_key=os.getenv("QWEN_API_KEY"),
-    base_url=os.getenv("QWEN_BASE_URL"),
-)
+_WRITER_TOOL_EXECUTOR = ToolExecutor(build_default_tool_registry())
+_WRITER_CLIENTS = build_default_report_client_provider()
+llm = _WRITER_CLIENTS.build_writer_llm()
 
 STRICT_JSON_SUFFIX = (
     "\n\n【重要指令】\n"
@@ -49,6 +54,16 @@ def _build_plan_index(plan: List[Dict[str, Any]]) -> Dict[str, int]:
     return {chapter["id"]: idx for idx, chapter in enumerate(plan)}
 
 
+def _require_thread_id(config: RunnableConfig) -> str:
+    """Writer 产物和图片 session 都按真实 thread_id 隔离。"""
+    thread_id = config.get("configurable", {}).get("thread_id")
+    if not thread_id or not str(thread_id).strip():
+        raise ValueError("thread_id is required for writer workflow artifact isolation.")
+    if thread_id in {"default_user", "default_thread"}:
+        raise ValueError("thread_id cannot be a placeholder for writer workflow artifact isolation.")
+    return str(thread_id)
+
+
 async def _generate_chapter(
     chapter_id: str,
     state: ReportState,
@@ -66,28 +81,53 @@ async def _generate_chapter(
         if chapter_id == "section_5_2":
             print("正在自动计算 5.2 汇总表...")
             try:
-                return chapter_id, writer_tools.calculate_5_2_summary(all_data)
+                executed = await _WRITER_TOOL_EXECUTOR.execute(
+                    ScoreSummaryTool.name,
+                    {"chapter_id": chapter_id, "all_data": all_data},
+                    ToolExecutionContext(state=dict(state)),
+                )
+                return chapter_id, executed.result.data.payload
             except Exception as exc:
                 print(f"    [Error] 5.2 计算失败：{exc}")
                 return chapter_id, {}
         if chapter_id == "section_3_1_3":
             print("正在自动计算 3.1.3 不适用指标...")
             try:
-                return chapter_id, writer_tools.calculate_chapter_3_data(all_data)
+                executed = await _WRITER_TOOL_EXECUTOR.execute(
+                    ScoreSummaryTool.name,
+                    {"chapter_id": chapter_id, "all_data": all_data},
+                    ToolExecutionContext(state=dict(state)),
+                )
+                return chapter_id, executed.result.data.payload
             except Exception as exc:
                 print(f"    [Error] 3.1.3 计算失败：{exc}")
                 return chapter_id, {}
         if chapter_id == "section_7":
             state_info = planner_tools.slice_key_info(state, chapter_id)
-            return chapter_id, writer_tools.calculate_7_summary(all_data, state_info)
+            executed = await _WRITER_TOOL_EXECUTOR.execute(
+                ScoreSummaryTool.name,
+                {"chapter_id": chapter_id, "all_data": all_data, "state_info": state_info},
+                ToolExecutionContext(state=dict(state)),
+            )
+            return chapter_id, executed.result.data.payload
             
         if chapter_id == "front_overall_3_1":
             state_info = planner_tools.slice_key_info(state, chapter_id)
-            return chapter_id, writer_tools.calculate_front_overall_3_1(all_data, state_info)
+            executed = await _WRITER_TOOL_EXECUTOR.execute(
+                ScoreSummaryTool.name,
+                {"chapter_id": chapter_id, "all_data": all_data, "state_info": state_info},
+                ToolExecutionContext(state=dict(state)),
+            )
+            return chapter_id, executed.result.data.payload
             
         if chapter_id == "front_overall_3_10":
             state_info = planner_tools.slice_key_info(state, chapter_id)
-            return chapter_id, writer_tools.calculate_front_overall_3_10(all_data, state_info)
+            executed = await _WRITER_TOOL_EXECUTOR.execute(
+                ScoreSummaryTool.name,
+                {"chapter_id": chapter_id, "all_data": all_data, "state_info": state_info},
+                ToolExecutionContext(state=dict(state)),
+            )
+            return chapter_id, executed.result.data.payload
 
         # =======================================================
         # 2. 条件调用LLM，某层面无风险，直接不调用 LLM
@@ -115,12 +155,31 @@ async def _generate_chapter(
             # 总体评价、改进建议
             context += writer_tools.build_context_for_layer(chapter_id, all_data)
         elif schema.dep_chapters:
-            dep_msg = writer_tools.format_dependency_context(all_data, schema.dep_chapters, cache=dependency_context_cache)
+            cache_key = tuple(schema.dep_chapters)
+            if cache_key in dependency_context_cache:
+                dep_msg = dependency_context_cache[cache_key]
+            else:
+                dep_executed = await _WRITER_TOOL_EXECUTOR.execute(
+                    DependencyContextTool.name,
+                    {
+                        "action": "format_context",
+                        "generated_data": all_data,
+                        "dependency_ids": list(schema.dep_chapters),
+                    },
+                    ToolExecutionContext(state=dict(state)),
+                )
+                dep_msg = dep_executed.result.data.context_text
+                dependency_context_cache[cache_key] = dep_msg
             if not dep_msg: print(f"    [Warn] {chapter_id} 缺少依赖数据，生成可能受影响")
             context += dep_msg
 
         if getattr(schema, "dep_pictures", None):
-            pic_context = writer_tools.build_pictures_context(thread_id, schema.dep_pictures)
+            pic_executed = await _WRITER_TOOL_EXECUTOR.execute(
+                ImageSessionReadTool.name,
+                {"thread_id": thread_id, "picture_vars": list(schema.dep_pictures)},
+                ToolExecutionContext(state=dict(state)),
+            )
+            pic_context = pic_executed.result.data.context_text
             if pic_context:
                 context += "\n【图片证据说明】\n" + pic_context + "\n"
 
@@ -163,11 +222,21 @@ async def _generate_chapter(
 
 # --- 节点 1: 初始化节点 (只执行一次) ---
 async def node_init_writer(state: ReportState, config: RunnableConfig) -> dict:
-    thread_id = config.get("configurable", {}).get("thread_id", "default_user")
+    thread_id = _require_thread_id(config)
     plan = state.get("report_plan", [])
     max_concurrency = writer_tools.get_writer_max_concurrency()
-    batches = writer_tools.build_execution_batches(plan)
-    data_path = writer_tools.generate_unique_data_path(thread_id, force_clear=True)
+    batches_executed = await _WRITER_TOOL_EXECUTOR.execute(
+        DependencyContextTool.name,
+        {"action": "build_batches", "report_plan": plan},
+        ToolExecutionContext(state=dict(state)),
+    )
+    batches = batches_executed.result.data.batches
+    artifact_executed = await _WRITER_TOOL_EXECUTOR.execute(
+        WriterArtifactStoreTool.name,
+        {"action": "init", "thread_id": thread_id, "force_clear": True},
+        ToolExecutionContext(state=dict(state)),
+    )
+    data_path = artifact_executed.result.data.path
 
     print(f"\n[Agent 3: Writer] 初始化... 批次数={len(batches)} 并发度={max_concurrency}")
     await adispatch_custom_event(
@@ -199,9 +268,14 @@ async def node_write_batch(state: ReportState, config: RunnableConfig) -> dict:
 
     batch = writer_batches[writer_batch_index]
     plan_index = _build_plan_index(plan)
-    thread_id = config.get("configurable", {}).get("thread_id", "default_user")
+    thread_id = _require_thread_id(config)
     max_concurrency = writer_tools.get_writer_max_concurrency()
-    all_data = writer_tools.load_generated_data(data_path)
+    load_executed = await _WRITER_TOOL_EXECUTOR.execute(
+        WriterArtifactStoreTool.name,
+        {"action": "load", "path": data_path},
+        ToolExecutionContext(state=dict(state)),
+    )
+    all_data = load_executed.result.data.payload
     dependency_context_cache: Dict[Tuple[str, ...], str] = {}
     semaphore = asyncio.Semaphore(max_concurrency)
 
@@ -232,7 +306,11 @@ async def node_write_batch(state: ReportState, config: RunnableConfig) -> dict:
             print(f"==================已经生成章节: {chapter_id}")
 
     if has_new_data:
-        writer_tools.save_generated_data(data_path, all_data)
+        await _WRITER_TOOL_EXECUTOR.execute(
+            WriterArtifactStoreTool.name,
+            {"action": "save", "path": data_path, "payload": all_data},
+            ToolExecutionContext(state=dict(state)),
+        )
 
     for chapter_id in batch:
         milestone_text = MILESTONE_CONFIG.get(chapter_id)

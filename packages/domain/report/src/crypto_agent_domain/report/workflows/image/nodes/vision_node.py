@@ -3,7 +3,6 @@ import json
 import time
 import asyncio
 import re
-import requests
 import hashlib
 import base64
 import io
@@ -20,18 +19,18 @@ from langchain_core.callbacks.manager import adispatch_custom_event
 from ..core.processor import call_qwen_vl
 from ..utils.extractor import extract_all_images_from_message, extract_images_from_stream
 from ..core.config import OPENWEBUI_BASE_URL, OPENWEBUI_API_KEY
+from ....tools.sessions import (
+    REPORT_IMAGE_SESSION_CLEANUP_INTERVAL_SECONDS,
+    build_report_image_session_store,
+    cleanup_report_image_sessions,
+    image_session_key,
+)
+from ....tools.runtime import ReportHttpClient, build_default_report_client_provider
 
 # ================= 配置区域 =================
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-STORAGE_DIR = os.path.join(BASE_DIR, "sessions_data")
-os.makedirs(STORAGE_DIR, exist_ok=True)
-# 保留策略
-MAX_FILE_AGE_SECONDS = 7 * 24 * 60 * 60  # 7天
-MAX_STORAGE_SIZE_MB = 10240  # 总目录大小限制 10GB
-CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60  # 每天清理一次
-
 _last_cleanup_time = 0
 _cleanup_lock = threading.Lock()
+_IMAGE_HTTP_CLIENT = build_default_report_client_provider().http
 
 # 备用扫描目录
 CANDIDATE_UPLOAD_DIRS = [
@@ -236,32 +235,6 @@ def init_complex_vars(data: dict):
         }
 
 
-# ================= 辅助函数 =================
-def get_session_file_path(thread_id: str) -> str:
-    safe_id = re.sub(r'[^a-zA-Z0-9_\-]', '_', thread_id) or "default_user"
-    return os.path.join(STORAGE_DIR, f"{safe_id}.json")
-
-
-def load_session_data(file_path: str) -> dict:
-    if not os.path.exists(file_path): return {}
-    try:
-        if time.time() - os.path.getmtime(file_path) > MAX_FILE_AGE_SECONDS:
-            os.remove(file_path)
-            return {}
-        with open(file_path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except:
-        return {}
-
-
-def save_session_data(file_path: str, data: dict):
-    try:
-        with open(file_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-    except Exception as e:
-        print(f"❌ 写入 Session 失败: {e}")
-
-
 def get_visual_fingerprint(base64_str: str) -> str:
     """生成图片视觉指纹"""
     try:
@@ -318,7 +291,7 @@ def build_memory_index(storage: dict) -> Dict[str, Dict]:
 
 
 # ================= 核心修改：内存读取替代文件下载 =================
-def get_file_bytes(file_info: dict) -> bytes:
+def get_file_bytes(file_info: dict, http_client: ReportHttpClient | None = None) -> bytes:
     """获取文件内容的二进制流 (Bytes)，不保存到硬盘。"""
     file_id = file_info.get("id", "")
     filename = file_info.get("filename", "") or file_info.get("name", "")
@@ -340,7 +313,8 @@ def get_file_bytes(file_info: dict) -> bytes:
 
         print(f"⬇️ API 内存读取: {filename} (ID: {file_id})...")
         try:
-            resp = requests.get(url, headers=headers, timeout=60)
+            # 图片工作流保持同步函数接口，HTTP 细节统一经 ReportHttpClient 收口。
+            resp = (http_client or _IMAGE_HTTP_CLIENT).request_sync("GET", url, headers=headers, timeout=60)
             if resp.status_code == 200:
                 print(f"✅ 获取成功 (大小: {len(resp.content)} bytes)")
                 return resp.content
@@ -371,7 +345,12 @@ def get_file_bytes(file_info: dict) -> bytes:
 
 # ================= 主逻辑 Node =================
 async def vision_node(state, config: RunnableConfig):
-    thread_id = config.get("configurable", {}).get("thread_id", "default_user")
+    thread_id = config.get("configurable", {}).get("thread_id")
+    if not thread_id or not str(thread_id).strip():
+        raise ValueError("thread_id is required for image vision workflow session isolation.")
+    if thread_id in {"default_user", "default_thread"}:
+        raise ValueError("thread_id cannot be a placeholder for image vision workflow session isolation.")
+    thread_id = str(thread_id)
     print(f"\n======== [Vision Node] Thread: {thread_id} ========")
 
     user_message = ""
@@ -404,8 +383,10 @@ async def vision_node(state, config: RunnableConfig):
     else:
         print(f"🔍 [LLM] 非提取意图 (置信度：{extract_confidence:.2f})，进入普通处理模式")
 
-    session_file = get_session_file_path(thread_id)
-    current_storage = load_session_data(session_file)
+    image_store = build_report_image_session_store()
+    image_key = image_session_key(thread_id)
+    image_session_path = image_store.path_for(image_key)
+    current_storage = await image_store.load(image_key)
     init_complex_vars(current_storage)
 
     # 建立历史索引
@@ -517,7 +498,7 @@ async def vision_node(state, config: RunnableConfig):
     if not images_with_source and not cached_display_items:
         if new_file_ids:
             current_storage["_meta"]["processed_file_ids"].extend(new_file_ids)
-            save_session_data(session_file, current_storage)
+            await image_store.save(image_key, current_storage)
         print("📭 本次交互无新图片，保持当前状态")
         return {"report_images": current_storage}
 
@@ -704,8 +685,8 @@ async def vision_node(state, config: RunnableConfig):
     if new_file_ids:
         current_storage["_meta"]["processed_file_ids"].extend(new_file_ids)
     current_storage["_meta"]["visual_hashes"].extend(list(new_hashes_to_save))
-    save_session_data(session_file, current_storage)
-    print(f"💾 Session 已更新: {session_file}")
+    await image_store.save(image_key, current_storage)
+    print(f"💾 Session 已更新: {image_session_path}")
 
     # 关键修复：过滤输出消息
     # 规则：只保留 source == "chat" 的条目（直接上传的图片）
@@ -762,66 +743,22 @@ async def vision_node(state, config: RunnableConfig):
 
 
 def cleanup_expired_sessions(force=False):
-    """清理过期会话文件"""
+    """清理过期会话文件。"""
     global _last_cleanup_time
 
     with _cleanup_lock:
         now = time.time()
 
-        # 避免频繁清理
-        if not force and now - _last_cleanup_time < CLEANUP_INTERVAL_SECONDS:
+        # 按统一时间窗口触发清理，具体文件策略由工具 session 层负责。
+        if not force and now - _last_cleanup_time < REPORT_IMAGE_SESSION_CLEANUP_INTERVAL_SECONDS:
             return
 
         _last_cleanup_time = now
         print(f"🧹 开始清理过期会话文件... {datetime.now()}")
 
-        deleted_count = 0
-        total_size = 0
-
         try:
-            for filename in os.listdir(STORAGE_DIR):
-                if not filename.endswith('.json'):
-                    continue
-
-                filepath = os.path.join(STORAGE_DIR, filename)
-
-                try:
-                    stat = os.stat(filepath)
-                    file_age = now - stat.st_mtime
-                    file_size = stat.st_size
-
-                    # 删除过期文件
-                    if file_age > MAX_FILE_AGE_SECONDS:
-                        os.remove(filepath)
-                        deleted_count += 1
-                        print(f"  🗑️ 删除过期: {filename} ({file_age // 86400}天)")
-                    else:
-                        total_size += file_size
-
-                except Exception as e:
-                    print(f"  ⚠️ 处理失败 {filename}: {e}")
-
-            # 如果总大小超过限制，删除最旧的文件
-            if total_size > MAX_STORAGE_SIZE_MB * 1024 * 1024:
-                print(f"  ⚠️ 存储超限 ({total_size // 1024 // 1024}MB)，删除最旧文件...")
-                files = [
-                    (f, os.path.getmtime(os.path.join(STORAGE_DIR, f)))
-                    for f in os.listdir(STORAGE_DIR)
-                    if f.endswith('.json')
-                ]
-                files.sort(key=lambda x: x[1])  # 按时间排序
-
-                # 删除最旧的直到满足限制
-                for old_file, _ in files:
-                    old_path = os.path.join(STORAGE_DIR, old_file)
-                    total_size -= os.path.getsize(old_path)
-                    os.remove(old_path)
-                    deleted_count += 1
-                    if total_size <= MAX_STORAGE_SIZE_MB * 1024 * 1024 * 0.8:  # 留20%余量
-                        break
-
+            deleted_count = cleanup_report_image_sessions()
             print(f"✅ 清理完成: 删除 {deleted_count} 个文件")
-
         except Exception as e:
             print(f"❌ 清理失败: {e}")
 
@@ -833,7 +770,7 @@ cleanup_expired_sessions(force=True)
 # 后台定时清理线程
 def _cleanup_worker():
     while True:
-        time.sleep(CLEANUP_INTERVAL_SECONDS)
+        time.sleep(REPORT_IMAGE_SESSION_CLEANUP_INTERVAL_SECONDS)
         cleanup_expired_sessions()
 
 

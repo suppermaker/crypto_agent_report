@@ -6,15 +6,14 @@ import io
 import json
 import os
 import re
-import time
 from pathlib import Path
 from typing import Any
 
-import requests
 from PIL import Image
 
+from ...runtime import ReportHttpClient, build_default_report_client_provider
 from .clients import call_qwen_text
-from .constants import CANDIDATE_UPLOAD_DIRS, MAX_FILE_AGE_SECONDS, OPENWEBUI_API_KEY, OPENWEBUI_BASE_URL
+from .constants import CANDIDATE_UPLOAD_DIRS, OPENWEBUI_API_KEY, OPENWEBUI_BASE_URL
 
 
 def classify_extract_intent(user_message: str) -> tuple[bool, float]:
@@ -133,24 +132,6 @@ def init_complex_vars(data: dict[str, Any]) -> None:
         data["_meta"] = {"processed_file_ids": [], "visual_hashes": []}
 
 
-def load_session_data(path: Path) -> dict[str, Any]:
-    """加载会话 JSON，并在过期时清理缓存文件。"""
-    if not path.exists():
-        return {}
-    try:
-        if time.time() - path.stat().st_mtime > MAX_FILE_AGE_SECONDS:
-            path.unlink(missing_ok=True)
-            return {}
-        return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
-
-
-def save_session_data(path: Path, data: dict[str, Any]) -> None:
-    """将会话存储以 UTF-8 JSON 持久化到磁盘。"""
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-
-
 def build_memory_index(storage: dict[str, Any]) -> dict[str, dict[str, str]]:
     """构建 指纹->历史描述 索引，供缓存复用。"""
     index: dict[str, dict[str, str]] = {}
@@ -174,8 +155,9 @@ def build_memory_index(storage: dict[str, Any]) -> dict[str, dict[str, str]]:
     return index
 
 
-def get_file_bytes(file_info: dict[str, Any]) -> bytes | None:
-    """优先走 API 获取文件字节，失败再走本地兜底路径。"""
+def get_file_bytes(file_info: dict[str, Any], http_client: ReportHttpClient | None = None) -> bytes | None:
+    """按明确优先级读取附件字节：OpenWebUI API、本地声明路径、候选上传目录。"""
+    client = http_client or build_default_report_client_provider().http
     file_id = file_info.get("id", "")
     filename = file_info.get("filename", "") or file_info.get("name", "")
     raw_path = file_info.get("path")
@@ -189,7 +171,7 @@ def get_file_bytes(file_info: dict[str, Any]) -> bytes | None:
         url = f"{OPENWEBUI_BASE_URL}/api/v1/files/{file_id}/content"
         headers = {"Authorization": f"Bearer {OPENWEBUI_API_KEY}"}
         try:
-            resp = requests.get(url, headers=headers, timeout=60)
+            resp = client.request_sync("GET", url, headers=headers, timeout=60)
             if resp.status_code == 200:
                 print(
                     "[image_agent_tool.get_file_bytes] api hit",
@@ -232,7 +214,7 @@ def get_file_bytes(file_info: dict[str, Any]) -> bytes | None:
                 try:
                     data = target.read_bytes()
                     print(
-                        "[image_agent_tool.get_file_bytes] fallback dir hit",
+                    "[image_agent_tool.get_file_bytes] candidate upload dir hit",
                         {"target": str(target), "bytes": len(data)},
                     )
                     return data
@@ -243,4 +225,3 @@ def get_file_bytes(file_info: dict[str, Any]) -> bytes | None:
         {"file_id": file_id, "filename": filename},
     )
     return None
-

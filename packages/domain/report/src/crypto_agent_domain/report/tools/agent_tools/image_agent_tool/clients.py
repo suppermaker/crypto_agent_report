@@ -10,14 +10,14 @@ from typing import Any
 import docx
 import fitz
 import openpyxl
-from openai import OpenAI
 
+from ...runtime import build_default_report_client_provider
 from .constants import SECTION_MAPPING
 
 
 DASHSCOPE_API_KEY = os.getenv("DASHSCOPE_API_KEY")
-API_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 MODEL_NAME = "qwen2.5-vl-72b-instruct"
+_CLIENT_PROVIDER = build_default_report_client_provider()
 
 MODEL_CONFIG = {
     "model": MODEL_NAME,
@@ -167,7 +167,7 @@ def call_qwen_vl(base64_str: str) -> dict[str, Any]:
     if not DASHSCOPE_API_KEY:
         return {"error": "DASHSCOPE_API_KEY is not configured"}
     image_url = base64_str if base64_str.startswith("data:image") else f"data:image/jpeg;base64,{base64_str}"
-    client = OpenAI(api_key=DASHSCOPE_API_KEY, base_url=API_BASE_URL)
+    client = _CLIENT_PROVIDER.build_dashscope_openai_client()
     try:
         response = client.chat.completions.create(
             model=MODEL_CONFIG["model"],
@@ -204,7 +204,7 @@ def call_qwen_text(prompt: str, max_tokens: int = 100, temperature: float = 0.1)
     """轻量文本调用，用于识别是否是提图意图。"""
     if not DASHSCOPE_API_KEY:
         return '{"is_extract": false, "confidence": 0.0}'
-    client = OpenAI(api_key=DASHSCOPE_API_KEY, base_url=API_BASE_URL)
+    client = _CLIENT_PROVIDER.build_dashscope_openai_client()
     response = client.chat.completions.create(
         model=MODEL_CONFIG["model"],
         messages=[{"role": "user", "content": prompt}],
@@ -214,4 +214,3 @@ def call_qwen_text(prompt: str, max_tokens: int = 100, temperature: float = 0.1)
         response_format={"type": "json_object"},
     )
     return (response.choices[0].message.content or "").replace("```json", "").replace("```", "").strip()
-

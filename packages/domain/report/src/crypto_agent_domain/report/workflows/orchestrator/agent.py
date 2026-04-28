@@ -1,17 +1,9 @@
-from langchain.agents import create_agent
+"""兼容导出 orchestrator 子图。
 
-from crypto_agent_infra.llm.completion.qwen import qwen3_max
+真实实现已迁入 graph.py：那里负责 snapshot、ctx_buffer、消息窗口和工具结果瘦身。
+保留本文件是为了不破坏上层 `workflows.orchestrator.agent` 导入路径。
+"""
 
-from .prompts import ORCHESTRATOR_SYSTEM_PROMPT
-from .tools import finish, read_local_file, run_image_agent_tool
+from .graph import agent, orchestrator
 
-
-orchestrator = create_agent(
-    model=qwen3_max,
-    tools=[read_local_file, run_image_agent_tool, finish],
-    system_prompt=ORCHESTRATOR_SYSTEM_PROMPT,
-)
-
-# Backward compatibility
-agent = orchestrator
-
+__all__ = ["agent", "orchestrator"]

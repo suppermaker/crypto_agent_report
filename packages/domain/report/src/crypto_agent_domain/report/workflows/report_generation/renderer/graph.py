@@ -71,23 +71,23 @@ async def node_render(state: ReportState, config: RunnableConfig) -> dict:
     # -------------------------------------------------------
     # 3. 获取 thread_id 并加载图片数据，处理 Base64 图片
     # -------------------------------------------------------
-    # thread_id = config.get("configurable", {}).get("thread_id", "default_user")
-    # image_json_path = get_session_file_path(thread_id)
-
-    thread_id = config.get("configurable", {}).get("thread_id", "default_user")
-    image_json_path = Path(get_session_img_path(thread_id))
     saved_images_data = {}
-    if image_json_path.exists():
-        try:
-            with open(image_json_path, "r", encoding="utf-8") as f:
-                saved_images_data = json.load(f)
-                for k, v in saved_images_data.items():
-                    render_context[k] = v
-            print(f"📸 已加载图片数据: {image_json_path}")
-        except Exception as e:
-            print(f"⚠️ 图片数据加载失败: {e}")
+    thread_id = config.get("configurable", {}).get("thread_id")
+    if thread_id and str(thread_id).strip() and thread_id not in {"default_user", "default_thread"}:
+        image_json_path = Path(get_session_img_path(str(thread_id)))
+        if image_json_path.exists():
+            try:
+                with open(image_json_path, "r", encoding="utf-8") as f:
+                    saved_images_data = json.load(f)
+                    for k, v in saved_images_data.items():
+                        render_context[k] = v
+                print(f"📸 已加载图片数据: {image_json_path}")
+            except Exception as e:
+                print(f"⚠️ 图片数据加载失败: {e}")
+        else:
+            print(f"⚠️ 未找到图片数据文件: {image_json_path}")
     else:
-        print(f"⚠️ 未找到图片数据文件: {image_json_path}")
+        print("⚠️ 未提供真实 thread_id，跳过图片 session 加载")
 
     try:
         print("DEBUG:正在处理上下文中的 Base64 图片...")

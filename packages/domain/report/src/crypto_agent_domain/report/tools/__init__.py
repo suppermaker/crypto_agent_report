@@ -7,10 +7,102 @@ from .base import (
     ValidationResult,
     build_tool,
 )
-from .agent_tools import ImageAgentInput, ImageAgentOutput, ImageAgentTool
-from .file_tools import FileReadInput, FileReadOutput, FileReadTool
+from .adapters import OrchestratorToolAdapter
+from .agent_tools import ImageAgentInput, ImageAgentOutput, ImageAgentTool, ImageAgentToolClass
+from .core import (
+    BaseTool,
+    ContextProvider,
+    DefaultOrchestratorContextProvider,
+    ExecutedToolCall,
+    FileDescriptor,
+    ResolvedFileContent,
+    ToolExecutionContext,
+    ToolExecutor,
+    ToolExposure,
+    ToolNotFoundError,
+    ToolPermissionError,
+    ToolRegistry,
+    ToolRegistrationError,
+    ToolValidationError,
+)
+from .file_tools import FileReadInput, FileReadOutput, FileReadTool, FileReadToolClass
+from .report_tools import (
+    AttachmentInfoInput,
+    AttachmentInfoOutput,
+    AttachmentInfoTool,
+    AttachmentInfoToolClass,
+    CoreInfoChapterMapInput,
+    CoreInfoChapterMapOutput,
+    CoreInfoChapterMapTool,
+    CoreInfoChapterMapToolClass,
+    DependencyContextInput,
+    DependencyContextOutput,
+    DependencyContextTool,
+    DependencyContextToolClass,
+    DocumentEmbeddingFailure,
+    DocumentEmbeddingInput,
+    DocumentEmbeddingOutput,
+    DocumentEmbeddingTool,
+    DocumentEmbeddingToolClass,
+    ImageSessionReadInput,
+    ImageSessionReadOutput,
+    ImageSessionReadTool,
+    ImageSessionReadToolClass,
+    ScoreSummaryInput,
+    ScoreSummaryOutput,
+    ScoreSummaryTool,
+    ScoreSummaryToolClass,
+    StructuredInfoExtractInput,
+    StructuredInfoExtractOutput,
+    StructuredInfoExtractTool,
+    StructuredInfoExtractToolClass,
+    StructuredInfoIssue,
+    StructuredPromptSpec,
+    WriterArtifactStoreInput,
+    WriterArtifactStoreOutput,
+    WriterArtifactStoreTool,
+    WriterArtifactStoreToolClass,
+)
+from .runtime import (
+    ChatModelSpec,
+    DASHSCOPE_OPENAI_CLIENT,
+    DASHSCOPE_EMBEDDING_MODEL,
+    EmbeddingModelSpec,
+    MilvusVectorStoreSpec,
+    OpenAICompatibleSpec,
+    PREPROCESSOR_CHAT_MODEL,
+    REPORT_MILVUS_VECTOR_STORE,
+    WRITER_CHAT_MODEL,
+    ReportClientProvider,
+    ReportHttpClient,
+    ReportVectorStoreRuntime,
+    build_default_report_client_provider,
+)
+from .sessions import FileSessionStore, ToolSessionStore, build_report_image_session_store
+
+
+def build_default_tool_registry() -> ToolRegistry:
+    registry = ToolRegistry()
+    registry.register(FileReadTool)
+    registry.register(ImageAgentTool)
+    registry.register(AttachmentInfoTool)
+    registry.register(CoreInfoChapterMapTool)
+    registry.register(DocumentEmbeddingTool)
+    registry.register(StructuredInfoExtractTool)
+    registry.register(DependencyContextTool)
+    registry.register(WriterArtifactStoreTool)
+    registry.register(ImageSessionReadTool)
+    registry.register(ScoreSummaryTool)
+    return registry
+
+
+def build_default_orchestrator_adapter() -> OrchestratorToolAdapter:
+    registry = build_default_tool_registry()
+    executor = ToolExecutor(registry)
+    return OrchestratorToolAdapter(executor, session_store=build_report_image_session_store())
 
 __all__ = [
+    "BaseTool",
     "Tool",
     "ToolDef",
     "BuiltTool",
@@ -18,11 +110,78 @@ __all__ = [
     "ValidationResult",
     "PermissionResult",
     "build_tool",
+    "ContextProvider",
+    "DefaultOrchestratorContextProvider",
+    "ExecutedToolCall",
+    "FileDescriptor",
+    "ResolvedFileContent",
+    "ToolExecutionContext",
+    "ToolExecutor",
+    "ToolExposure",
+    "ToolNotFoundError",
+    "ToolPermissionError",
+    "ToolRegistry",
+    "ToolRegistrationError",
+    "ToolSessionStore",
+    "ToolValidationError",
+    "FileSessionStore",
+    "OrchestratorToolAdapter",
     "ImageAgentInput",
     "ImageAgentOutput",
     "ImageAgentTool",
+    "ImageAgentToolClass",
     "FileReadInput",
     "FileReadOutput",
     "FileReadTool",
+    "FileReadToolClass",
+    "AttachmentInfoInput",
+    "AttachmentInfoOutput",
+    "AttachmentInfoTool",
+    "AttachmentInfoToolClass",
+    "CoreInfoChapterMapInput",
+    "CoreInfoChapterMapOutput",
+    "CoreInfoChapterMapTool",
+    "CoreInfoChapterMapToolClass",
+    "DependencyContextInput",
+    "DependencyContextOutput",
+    "DependencyContextTool",
+    "DependencyContextToolClass",
+    "DocumentEmbeddingFailure",
+    "DocumentEmbeddingInput",
+    "DocumentEmbeddingOutput",
+    "DocumentEmbeddingTool",
+    "DocumentEmbeddingToolClass",
+    "ImageSessionReadInput",
+    "ImageSessionReadOutput",
+    "ImageSessionReadTool",
+    "ImageSessionReadToolClass",
+    "ScoreSummaryInput",
+    "ScoreSummaryOutput",
+    "ScoreSummaryTool",
+    "ScoreSummaryToolClass",
+    "StructuredInfoExtractInput",
+    "StructuredInfoExtractOutput",
+    "StructuredInfoExtractTool",
+    "StructuredInfoExtractToolClass",
+    "StructuredInfoIssue",
+    "StructuredPromptSpec",
+    "WriterArtifactStoreInput",
+    "WriterArtifactStoreOutput",
+    "WriterArtifactStoreTool",
+    "WriterArtifactStoreToolClass",
+    "ChatModelSpec",
+    "DASHSCOPE_OPENAI_CLIENT",
+    "DASHSCOPE_EMBEDDING_MODEL",
+    "EmbeddingModelSpec",
+    "MilvusVectorStoreSpec",
+    "OpenAICompatibleSpec",
+    "PREPROCESSOR_CHAT_MODEL",
+    "REPORT_MILVUS_VECTOR_STORE",
+    "WRITER_CHAT_MODEL",
+    "ReportClientProvider",
+    "ReportHttpClient",
+    "ReportVectorStoreRuntime",
+    "build_default_report_client_provider",
+    "build_default_tool_registry",
+    "build_default_orchestrator_adapter",
 ]
-

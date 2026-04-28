@@ -1,49 +1,39 @@
-import os
-import uuid
-from langchain_milvus import Milvus
-from langchain_community.embeddings import DashScopeEmbeddings
-from langchain_core.documents import Document
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-embeddings = DashScopeEmbeddings(
-    model="text-embedding-v3",
-    dashscope_api_key=os.getenv("DASHSCOPE_API_KEY")
+from __future__ import annotations
+
+from typing import Any
+
+from crypto_agent_domain.report.tools.runtime import (
+    ReportVectorStoreRuntime,
+    build_default_report_client_provider,
 )
-def embedding(uri: str, content: str):
-    # 初始化并创建本地 Milvus 向量库
-    text_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=100,       # 每个切片大约 500 字符
-        chunk_overlap=30,     # 切片之间重叠 50 字符
-        separators=["\n\n", "\n", "。", "！", "，", ""] # 优先按段落切，不行再按句切
-    )
-    chunks = text_splitter.split_text(content)
-    # uid = uuid.uuid4().hex[:12]
-    vector_db = Milvus.from_texts(
-        texts=chunks,
-        embedding=embeddings,
-        connection_args={"uri": f"{uri}.db"},
-        collection_name="security_knowledge",
-        drop_old=True, 
-    )
-    return f"{uri}.db"
-def query(uri: str, query: str, k = 3):
-    vector_db = Milvus(
-        embedding_function=embeddings,
-        connection_args={"uri": uri},
-        collection_name="security_knowledge",
-    )
-    results = vector_db.similarity_search_with_score(query, k)
-    # 4展示结果
-    # print("\n检索结果")
-    # for doc, score in results:
-    #     print(f"[Score: {score:.4f}] 内容: {doc.page_content}")
-    return results
+
+
+def _runtime(runtime: ReportVectorStoreRuntime | None = None) -> ReportVectorStoreRuntime:
+    """返回文档向量库 runtime，保留旧函数入口但不在 import 阶段创建外部 client。"""
+    return runtime or build_default_report_client_provider().build_document_vector_store_runtime()
+
+
+def embedding(uri: str, content: str, runtime: ReportVectorStoreRuntime | None = None) -> str:
+    """兼容旧调用：把文本向量化到本地 Milvus 文件。
+
+    新代码应优先通过 ReportClientProvider.build_document_vector_store_runtime()
+    获取 runtime；此函数只保留给旧 workflow/import 路径。
+    """
+    return _runtime(runtime).embed(uri, content)
+
+
+def query(uri: str, query: str, k: int = 3, runtime: ReportVectorStoreRuntime | None = None) -> Any:
+    """兼容旧调用：查询本地 Milvus 文件。"""
+    return _runtime(runtime).query(uri, query, k)
+
+
 if __name__ == "__main__":
     flag = input("1. embedding; 2. query")
     if flag == "1":
+        uri = input("向量库地址：")
         text = input("向量化数据：")
-        embedding(text)
+        print(embedding(uri, text))
     else:
         uri = input("向量库地址：")
         q = input("查询条件：")
         print(query(uri, q))
-        # query(q)

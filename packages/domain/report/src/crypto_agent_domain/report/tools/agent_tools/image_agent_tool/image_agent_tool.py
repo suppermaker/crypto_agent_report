@@ -2,59 +2,108 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...base import PermissionResult, ToolDef, ToolResult, ValidationResult, build_tool
+from ...base import PermissionResult, ToolResult, ValidationResult
+from ...core import BaseTool, ToolExecutionContext, ToolExposure
+from ...runtime import build_default_report_client_provider
+from ...sessions import build_report_image_session_store
 from .constants import IMAGE_AGENT_MAX_RESULT_SIZE_CHARS, IMAGE_AGENT_TOOL_NAME
 from .runtime import run_image_agent
 from .types import ImageAgentInput, ImageAgentOutput
 
 
-async def _validate_input(args: ImageAgentInput, _: dict[str, Any]) -> ValidationResult:
-    """校验会话隔离所需的 thread_id 参数。"""
-    if not args.thread_id or not str(args.thread_id).strip():
-        return ValidationResult(
-            ok=False,
-            message="`thread_id` is required and cannot be empty.",
-            error_code="VALIDATION_FAILED",
+class ImageAgentToolImpl(BaseTool[ImageAgentInput, ImageAgentOutput]):
+    """图片理解工具：负责会话隔离校验，并委托 runtime 完成图片提取与分析。"""
+
+    name = IMAGE_AGENT_TOOL_NAME
+    description = "Analyze and extract images from chat/file inputs with thread-level memory."
+    input_model = ImageAgentInput
+    output_model = ImageAgentOutput
+    exposure = ToolExposure.LLM_PUBLIC
+    max_result_size_chars = IMAGE_AGENT_MAX_RESULT_SIZE_CHARS
+    is_read_only = False
+    is_concurrency_safe = False
+    is_destructive = False
+
+    async def validate_input(
+        self,
+        args: ImageAgentInput,
+        context: ToolExecutionContext | dict[str, Any],
+    ) -> ValidationResult:
+        """校验会话隔离所需的 thread_id 参数。"""
+        _ = context
+        if not args.thread_id or not str(args.thread_id).strip():
+            return ValidationResult(
+                ok=False,
+                message="`thread_id` is required and cannot be empty.",
+                error_code="VALIDATION_FAILED",
+            )
+        if args.thread_id in {"default_user", "default_thread"}:
+            return ValidationResult(
+                ok=False,
+                message="`thread_id` cannot be a placeholder (default_user/default_thread). Please pass the real chat thread id.",
+                error_code="VALIDATION_FAILED",
+            )
+        return ValidationResult(ok=True)
+
+    async def check_permissions(
+        self,
+        args: ImageAgentInput,
+        context: ToolExecutionContext | dict[str, Any],
+    ) -> PermissionResult:
+        """当前工作流对调用方默认放行。"""
+        _ = args
+        _ = context
+        return PermissionResult(behavior="allow")
+
+    async def execute(
+        self,
+        args: ImageAgentInput,
+        context: ToolExecutionContext,
+    ) -> ToolResult[ImageAgentOutput, ToolExecutionContext]:
+        """使用上下文中的 session store 执行图片 runtime。"""
+        session_store = context.session_store or build_report_image_session_store()
+        runtime = context.runtime or build_default_report_client_provider()
+        output = await run_image_agent(args, session_store=session_store, http_client=runtime.http)
+        return ToolResult(data=output)
+
+    async def call(
+        self,
+        args: ImageAgentInput,
+        context: ToolExecutionContext | dict[str, Any],
+        on_progress=None,
+    ) -> ToolResult[ImageAgentOutput, ToolExecutionContext]:
+        typed_context = ToolExecutionContext.from_mapping(context)
+        session_store = typed_context.session_store or build_report_image_session_store()
+        runtime = typed_context.runtime or build_default_report_client_provider()
+        output = await run_image_agent(args, on_progress=on_progress, session_store=session_store, http_client=runtime.http)
+        return ToolResult(data=output)
+
+    def format_result(
+        self,
+        args: ImageAgentInput,
+        result: ToolResult[ImageAgentOutput, ToolExecutionContext],
+        context: ToolExecutionContext,
+    ) -> str:
+        """输出稳定的 orchestrator 文本，同时保留结构化 result.data。"""
+        _ = args
+        file_list_count = len(context.file_list)
+        file_content_count = len(context.file_content)
+        payload = result.data
+        return (
+            f"thread_id={payload.thread_id}\n"
+            f"extract_mode={payload.extract_mode}\n"
+            f"analyzed_count={payload.analyzed_count}\n"
+            f"visible_count={payload.visible_count}\n"
+            f"file_list_count={file_list_count}\n"
+            f"file_content_count={file_content_count}\n"
+            f"session_file={payload.session_file}\n\n"
+            f"{payload.summary}"
         )
-    if args.thread_id in {"default_user", "default_thread"}:
-        return ValidationResult(
-            ok=False,
-            message="`thread_id` cannot be a placeholder (default_user/default_thread). Please pass the real chat thread id.",
-            error_code="VALIDATION_FAILED",
-        )
-    return ValidationResult(ok=True)
+
+    async def description_for(self, _: ImageAgentInput) -> str:
+        return self.description
 
 
-async def _check_permissions(_: ImageAgentInput, __: dict[str, Any]) -> PermissionResult:
-    """当前工作流对调用方默认放行。"""
-    return PermissionResult(behavior="allow")
-
-
-async def _call(
-    args: ImageAgentInput,
-    _: dict[str, Any],
-    on_progress,
-) -> ToolResult[ImageAgentOutput, dict[str, Any]]:
-    """调用运行时主流程并封装为 ToolResult。"""
-    output = await run_image_agent(args, on_progress=on_progress)
-    return ToolResult(data=output)
-
-
-async def _description(_: ImageAgentInput) -> str:
-    return "Analyze and extract images from chat/file inputs with thread-level memory."
-
-
-# 供 orchestrator.run_image_agent_tool 调用的工具注册入口。
-ImageAgentTool = build_tool(
-    ToolDef[ImageAgentInput, ImageAgentOutput, dict[str, Any], dict[str, Any]](
-        name=IMAGE_AGENT_TOOL_NAME,
-        call=_call,
-        description=_description,
-        max_result_size_chars=IMAGE_AGENT_MAX_RESULT_SIZE_CHARS,
-        is_read_only=lambda _: False,
-        is_concurrency_safe=lambda _: False,
-        validate_input=_validate_input,
-        check_permissions=_check_permissions,
-    )
-)
-
+# 供 orchestrator 和 ToolRegistry 调用的工具注册入口。
+ImageAgentTool = ImageAgentToolImpl()
+ImageAgentToolClass = ImageAgentToolImpl
