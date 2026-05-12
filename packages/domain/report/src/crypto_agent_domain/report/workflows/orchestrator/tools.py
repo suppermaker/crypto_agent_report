@@ -10,6 +10,7 @@ from langgraph.prebuilt import InjectedState
 from ...tools import (
     FileReadTool,
     ImageAgentTool,
+    ToolExecutionError,
     ToolPermissionError,
     ToolValidationError,
     build_default_orchestrator_adapter,
@@ -38,6 +39,10 @@ async def _execute_orchestrator_tool(
         return f"[validation_error] {exc}"
     except ToolPermissionError as exc:
         return f"[permission_deny] {exc}"
+    except ToolExecutionError as exc:
+        return f"[execution_error] {exc}"
+    except (FileNotFoundError, IsADirectoryError, OSError, UnicodeDecodeError) as exc:
+        return f"[execution_error] {exc}"
 
 
 @tool

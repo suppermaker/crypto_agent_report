@@ -218,6 +218,305 @@ def parse_llm_json(content: str):
     except Exception:
         return {}
 
+SERVICE_FIELD_OPTIONS = [
+    "电信",
+    "广电",
+    "经营性公众互联网",
+    "铁路",
+    "银行",
+    "海关",
+    "税务",
+    "民航",
+    "电力",
+    "证券",
+    "保险",
+    "国防科技工业",
+    "公安",
+    "财政",
+    "人事劳动和社会保障",
+    "审计",
+    "商业贸易",
+    "国土资源",
+    "能源",
+    "交通",
+    "统计",
+    "工商行政管理",
+    "邮政",
+    "教育",
+    "文化",
+    "卫生",
+    "农业",
+    "水利",
+    "外交",
+    "发展改革",
+    "科技",
+    "宣传",
+    "质量监督检验检疫",
+    "其他",
+]
+
+
+def build_system_info_table(core_info: Dict[str, Any]) -> Dict[str, Any]:
+    """Map extracted core fields into the template contract for the system information table."""
+    existing_table = core_info.get("var_0_table_1")
+    if isinstance(existing_table, dict):
+        return {"var_0_table_1": existing_table}
+
+    key_infra = _text(core_info.get("bIsKeyInfra"), "")
+    level_status = _text(core_info.get("bLevelFilingStatus"), "")
+    is_system_same = _text(core_info.get("bIsSystemSame"), "")
+    cyber_status = _text(core_info.get("bCyberEvaluateStatus"), "")
+    service_scope = _text(core_info.get("bServiceScope"), "")
+    service_object = _text(core_info.get("bServiceObject"), "")
+    net_coverage = _text(core_info.get("bNetCoverage"), "")
+    net_type = _text(core_info.get("bNetType"), "")
+    is_running = _text(core_info.get("bIsRunning"), "")
+    system_connect = _text(core_info.get("bSystemConnect"), "")
+    is_cloud_depend = _text(core_info.get("bIsCloudDepend"), "")
+    cloud_evaluate_status = _text(core_info.get("bCloudEvaluateStatus"), "")
+    scheme_status = _text(core_info.get("bPwdSchemeStatus"), "")
+    scheme_evaluate_type = _text(core_info.get("bPwdSchemeEvaluateType"), "")
+    product_status = _text(core_info.get("bPwdProductStatus"), "")
+
+    return {
+        "var_0_table_1": {
+            "firm": {
+                "name": _text(core_info.get("aUnitName")),
+                "address": _text(core_info.get("aUnitAddress")),
+                "code": _text(core_info.get("aZipCode")),
+                "department": _text(core_info.get("aPwdManageDept")),
+                "linkman": {
+                    "name": _text(core_info.get("aContactName")),
+                    "post": _text(core_info.get("aContactTitle")),
+                    "department": _text(core_info.get("aContactDept")),
+                    "number": _text(core_info.get("aOfficeTel")),
+                    "phone": _text(core_info.get("aMobileTel")),
+                    "email": _text(core_info.get("aEmail")),
+                },
+            },
+            "system": {
+                "name": _text(core_info.get("bSystemName")),
+                "key": {
+                    "is_assertion_yes": _matches(key_infra, "已认定", "是"),
+                    "is_assertion_no": _matches(key_infra, "未认定", "否"),
+                    "department": _text(core_info.get("bKeyInfraDept")),
+                },
+                "class": {
+                    "is_assertion_yes": _matches(level_status, "已定级备案", "已定级", "是"),
+                    "is_assertion_no": _matches(level_status, "未定级", "否"),
+                    "class_num": _text(core_info.get("bLevelGrade")),
+                    "class_key": _text(core_info.get("bLevelCode")),
+                    "number": _text(core_info.get("bFilingCertNo")),
+                    "is_consistent_yes": _matches(is_system_same, "是", "一致"),
+                    "is_consistent_no": _matches(is_system_same, "否", "不一致"),
+                    "explain": _text(core_info.get("bSystemSameDesc")),
+                    "now_class_num": _text(core_info.get("bSystemLevel")),
+                },
+                "network": {
+                    "is_assertion_done": {
+                        "is_assertion": _matches(cyber_status, "已测评"),
+                        "name": _text(core_info.get("bEvaluateOrg")),
+                        "date": _text(core_info.get("bEvaluateTime")),
+                        "conclusion": _text(core_info.get("bEvaluateResult")),
+                    },
+                    "is_assertion_doing": {
+                        "is_assertion": _matches(cyber_status, "正在测评"),
+                        "name": _text(core_info.get("bEvaluateOrg")),
+                    },
+                    "is_assertion_dont": {"is_assertion": _matches(cyber_status, "未测评")},
+                },
+                "service": {
+                    "scope": {
+                        "v1": _matches(service_scope, "全国"),
+                        "v2": _matches(service_scope, "跨省"),
+                        "v2_number": _text(core_info.get("bServiceScopeCount")),
+                        "v3": _matches(service_scope, "全省"),
+                        "v4": _matches(service_scope, "跨地"),
+                        "v4_number": _text(core_info.get("bServiceScopeCount")),
+                        "v5": _matches(service_scope, "地（市、区）内", "地市区内"),
+                        "v6": _matches(service_scope, "其他"),
+                        "v6_number": _text(core_info.get("bServiceScopeOther")),
+                    },
+                    "domain": _checkbox_text(SERVICE_FIELD_OPTIONS, core_info.get("bServiceField")),
+                    "people": {
+                        "v1": _matches(service_object, "单位内部人员"),
+                        "v2": _matches(service_object, "社会公众人员"),
+                        "v3": _matches(service_object, "两者均包括"),
+                        "v4": _matches(service_object, "其他"),
+                        "other_name": _text(core_info.get("bServiceObjectOther")),
+                    },
+                    "object": {
+                        "v1": _matches(net_coverage, "局域网"),
+                        "v2": _matches(net_coverage, "城域网"),
+                        "v3": _matches(net_coverage, "广域网"),
+                        "v4": _matches(net_coverage, "其他"),
+                        "other_name": _text(core_info.get("bNetCoverageOther")),
+                    },
+                    "network": {
+                        "v1": _contains_selected(net_type, "业务专网"),
+                        "v2": _contains_selected(net_type, "互联网"),
+                        "v3": _contains_selected(net_type, "其他"),
+                        "other_name": _text(core_info.get("bNetTypeOther")),
+                    },
+                    "amount": _text(core_info.get("bServiceUserNum")),
+                },
+                "work": {
+                    "v1": _matches(is_running, "是", "已投入运行"),
+                    "v2": _matches(is_running, "否", "未投入运行"),
+                    "now_situation": _text(core_info.get("bRunningStartTime")),
+                },
+                "link": {
+                    "v1": _contains_selected(system_connect, "与其他行业系统连接"),
+                    "v2": _contains_selected(system_connect, "与本行业其他单位系统连接"),
+                    "v3": _contains_selected(system_connect, "与本单位其他系统连接"),
+                    "v4": _contains_selected(system_connect, "其他"),
+                    "other_name": _text(core_info.get("bSystemConnectOther")),
+                    "system_name": _text(core_info.get("bConnectSystemName")),
+                },
+            },
+            "cloud_platform": {
+                "v1": _matches(is_cloud_depend, "是"),
+                "name": _text(core_info.get("bCloudPlatformName")),
+                "v2": _matches(cloud_evaluate_status, "已评估"),
+                "v3": _matches(cloud_evaluate_status, "正在评估"),
+                "v4": _matches(cloud_evaluate_status, "未评估"),
+                "v5": _text(core_info.get("bCloudEvaluateOrg")),
+                "v6": _text(core_info.get("bCloudEvaluateTime")),
+                "v7": _text(core_info.get("bCloudEvaluateResult")),
+                "v8": _matches(is_cloud_depend, "否"),
+            },
+            "password_use": {
+                "v1": _matches(scheme_status, "有且通过评审"),
+                "v2": _matches(scheme_evaluate_type, "专家评审", "自行评估"),
+                "v3": _matches(scheme_evaluate_type, "委托机构评审", "委托密评机构评估", "委托"),
+                "v4": _text(core_info.get("bPwdSchemeEvaluateOrg")),
+                "v5": _matches(scheme_status, "有未通过评审"),
+                "v6": _matches(scheme_status, "无"),
+            },
+            "password_product": {
+                "v1": _equals(product_status, "使用"),
+                "v2": _text(core_info.get("bPwdProductTotal")),
+                "v3": _text(core_info.get("bPwdProductIndep")),
+                "v4": _text(core_info.get("bPwdProductShare")),
+                "v5": _text(core_info.get("bPwdProductCert")),
+                "v6": _text(core_info.get("bPwdProductNoCertCn")),
+                "v7": _text(core_info.get("bPwdProductForeign")),
+                "v8": _equals(product_status, "未使用"),
+            },
+            "password_algorithm": _password_algorithm_text(core_info),
+            "institution": {
+                "name": _text(core_info.get("cOrgName")),
+                "address": _text(core_info.get("cOrgAddress")),
+                "code": _text(core_info.get("cZipCode")),
+                "linkman": {
+                    "name": _text(core_info.get("cContactName")),
+                    "post": _text(core_info.get("cContactTitle")),
+                    "department": _text(core_info.get("cContactDept")),
+                    "fixed_phone": _text(core_info.get("cOfficeTel")),
+                    "phone": _text(core_info.get("cMobileTel")),
+                    "email": _text(core_info.get("cEmail")),
+                },
+            },
+        }
+    }
+
+
+def _text(value: Any, missing: str = "未提供") -> str:
+    if value is None:
+        return missing
+    if isinstance(value, (list, tuple, set)):
+        value = "、".join(str(item) for item in value)
+    text = str(value).strip()
+    if not text or text.lower() in {"none", "null"} or text == "/":
+        return missing
+    return text
+
+
+def _normalize(value: Any) -> str:
+    return re.sub(r"\s+", "", _text(value, "")).replace("，", ",").replace("；", ";")
+
+
+def _matches(value: Any, *expected_values: str) -> bool:
+    normalized = _normalize(value)
+    if not normalized:
+        return False
+    return any(_normalize(expected) in normalized for expected in expected_values)
+
+
+def _equals(value: Any, *expected_values: str) -> bool:
+    normalized = _normalize(value)
+    if not normalized:
+        return False
+    selected = _split_selected(value)
+    return any(normalized == _normalize(expected) or _normalize(expected) in selected for expected in expected_values)
+
+
+def _split_selected(value: Any) -> set[str]:
+    raw = _text(value, "")
+    if not raw:
+        return set()
+    return {_normalize(item) for item in re.split(r"[、,，;；\s]+", raw) if item.strip()}
+
+
+def _contains_selected(value: Any, option: str) -> bool:
+    selected = _split_selected(value)
+    normalized_option = _normalize(option)
+    return normalized_option in selected
+
+
+def _checkbox_text(options: List[str], selected_value: Any, *, other_value: Any = None) -> str:
+    selected = _split_selected(selected_value)
+    if _text(other_value, ""):
+        selected.add(_normalize("其他"))
+    parts = [f"{'☑' if _normalize(option) in selected else '□'}{option}" for option in options]
+    return "　".join(parts[:32]) + "\n" + "　　".join(parts[32:])
+
+
+def _password_algorithm_text(core_info: Dict[str, Any]) -> str:
+    group_line = _algorithm_line(
+        "分组算法",
+        ["SM1", "SM4", "SM7", "AES", "DES", "3DES", "其他"],
+        core_info.get("bAlgGroup"),
+        core_info.get("bAlgGroupOther"),
+    )
+    asym_line = _algorithm_line(
+        "非对称算法",
+        ["SM2", "SM9", "RSA1024", "RSA2048", "其他"],
+        core_info.get("bAlgAsym"),
+        core_info.get("bAlgAsymOther"),
+    )
+    hash_line = _algorithm_line(
+        "杂凑算法",
+        ["SM3", "SHA-1", "SHA-256", "SHA-384", "SHA-512"],
+        core_info.get("bAlgHash"),
+        None,
+    )
+    hash_other_line = _algorithm_line("", ["MD5", "其他"], core_info.get("bAlgHash"), core_info.get("bAlgHashOther"))
+    series_line = _algorithm_line(
+        "序列算法",
+        ["ZUC", "其他"],
+        core_info.get("bAlgSeries"),
+        core_info.get("bAlgSeriesOther"),
+    )
+    return "\n".join(
+        [
+            group_line,
+            asym_line,
+            hash_line,
+            hash_other_line,
+            series_line,
+            f"其他算法：{_text(core_info.get('bAlgOther'), '')}",
+        ]
+    )
+
+
+def _algorithm_line(label: str, options: List[str], selected_value: Any, other_value: Any) -> str:
+    selected = _split_selected(selected_value)
+    if _text(other_value, ""):
+        selected.add(_normalize("其他"))
+    prefix = f"{label}：" if label else ""
+    return prefix + " ".join(f"{'☑' if _normalize(option) in selected else '□'}{option}" for option in options)
+
 def build_pictures_context(
     thread_id: str,
     picture_vars: List[str],

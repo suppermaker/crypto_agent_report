@@ -43,7 +43,8 @@ class ReportState(TypedDict):
     
     # --- 最终产出 ---
     final_report_path: str          # 终稿路径
+    download_ref: str               # 报告下载链接
     final_message: str              # 最终回复文本
+    report_generated: bool          # 当前会话是否已经生成可编辑/可问答的报告
 
     info_end: bool
-

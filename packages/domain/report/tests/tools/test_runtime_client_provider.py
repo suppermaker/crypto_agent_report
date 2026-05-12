@@ -67,6 +67,34 @@ def test_default_openai_compatible_client_allows_base_url_env_override(monkeypat
     }
 
 
+def test_default_chat_model_uses_bounded_timeout_and_retries(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    class FakeChatOpenAI:
+        def __init__(self, **kwargs: object) -> None:
+            captured.update(kwargs)
+
+    monkeypatch.setenv("QWEN_API_KEY", "test-key")
+    monkeypatch.setenv("QWEN_BASE_URL", "https://qwen-proxy.example/v1")
+    monkeypatch.setenv("REPORT_WRITER_LLM_TIMEOUT_SECONDS", "15.5")
+    monkeypatch.setenv("REPORT_WRITER_LLM_MAX_RETRIES", "0")
+    monkeypatch.setenv("REPORT_WRITER_LLM_MAX_TOKENS", "1234")
+    monkeypatch.setattr("langchain_openai.ChatOpenAI", FakeChatOpenAI)
+
+    provider = ReportClientProvider()
+    provider.build_writer_llm()
+
+    assert captured == {
+        "model": "qwen-max",
+        "temperature": 0.1,
+        "api_key": "test-key",
+        "base_url": "https://qwen-proxy.example/v1",
+        "timeout": 15.5,
+        "max_retries": 0,
+        "max_tokens": 1234,
+    }
+
+
 def test_report_client_provider_uses_named_embedding_specs() -> None:
     captured: list[EmbeddingModelSpec] = []
 

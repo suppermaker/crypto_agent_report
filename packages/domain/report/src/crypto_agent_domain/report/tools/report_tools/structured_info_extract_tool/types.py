@@ -34,6 +34,7 @@ class StructuredInfoExtractInput(BaseModel):
     text_chunks: list[str] = Field(default_factory=list)
     prompts: list[StructuredPromptSpec] = Field(default_factory=list)
     conflict_resolution: bool = True
+    max_prompts_per_call: int = Field(default=1, ge=1)
 
 
 class StructuredInfoExtractOutput(BaseModel):

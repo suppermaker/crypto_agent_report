@@ -49,6 +49,8 @@ def calculate_writer_summary(
 
     if chapter_id == "section_5_2":
         return writer_tools.calculate_5_2_summary(all_data)
+    if chapter_id == "system_info_table":
+        return writer_tools.build_system_info_table(state_info)
     if chapter_id == "section_3_1_3":
         return writer_tools.calculate_chapter_3_data(all_data)
     if chapter_id == "section_7":

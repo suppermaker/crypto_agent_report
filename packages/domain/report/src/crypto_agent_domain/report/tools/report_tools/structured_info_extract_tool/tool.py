@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import os
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -9,7 +11,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from ...base import ToolResult
 from ...core import BaseTool, ToolExecutionContext, ToolExposure
-from ...runtime import build_default_report_client_provider
+from ...runtime import build_default_report_client_provider, retry_model_request
 from .types import (
     StructuredInfoExtractInput,
     StructuredInfoExtractOutput,
@@ -18,6 +20,8 @@ from .types import (
 )
 
 ModelInvokeFunc = Callable[[list[Any]], Awaitable[str]]
+LOGGER = logging.getLogger("crypto_agent.report.structured_extract")
+DEFAULT_MAX_MODEL_CONCURRENCY = 2
 
 
 class StructuredInfoExtractToolImpl(BaseTool[StructuredInfoExtractInput, StructuredInfoExtractOutput]):
@@ -42,19 +46,22 @@ class StructuredInfoExtractToolImpl(BaseTool[StructuredInfoExtractInput, Structu
     ) -> ToolResult[StructuredInfoExtractOutput, ToolExecutionContext]:
         """先逐 chunk 抽取，再基于全部 chunk 结果做一次确定入口的冲突消解。"""
         invoke = self._model_invoke or _model_invoke_from_context(context)
+        semaphore = asyncio.Semaphore(_max_model_concurrency())
         chunk_results: list[dict[str, Any]] = []
         issues: list[StructuredInfoIssue] = []
+        prompt_groups = _group_structured_prompts(args.prompts, args.max_prompts_per_call)
 
         for chunk_index, text in enumerate(args.text_chunks):
             prompt_tasks = [
-                _invoke_json(
+                _invoke_json_bounded(
+                    semaphore,
                     invoke,
-                    [SystemMessage(content=prompt.prompt), HumanMessage(content=text)],
+                    [SystemMessage(content=_combined_prompt(group)), HumanMessage(content=text)],
                     stage="extract",
-                    prompt=prompt,
+                    prompt_path=_prompt_group_path(group),
                     chunk_index=chunk_index,
                 )
-                for prompt in args.prompts
+                for group in prompt_groups
             ]
             prompt_results = await asyncio.gather(*prompt_tasks)
             chunk_info: dict[str, Any] = {}
@@ -66,17 +73,18 @@ class StructuredInfoExtractToolImpl(BaseTool[StructuredInfoExtractInput, Structu
             chunk_results.append(chunk_info)
 
         merged_info: dict[str, Any] = {}
-        if args.conflict_resolution and args.prompts:
+        if args.conflict_resolution and prompt_groups:
             merged_text = json.dumps(chunk_results, ensure_ascii=False)
             conflict_tasks = [
-                _invoke_json(
+                _invoke_json_bounded(
+                    semaphore,
                     invoke,
-                    [SystemMessage(content=prompt.prompt), HumanMessage(content=merged_text)],
+                    [SystemMessage(content=_combined_prompt(group)), HumanMessage(content=merged_text)],
                     stage="conflict_resolution",
-                    prompt=prompt,
+                    prompt_path=_prompt_group_path(group),
                     chunk_index=None,
                 )
-                for prompt in args.prompts
+                for group in prompt_groups
             ]
             conflict_results = await asyncio.gather(*conflict_tasks)
             for parsed, issue in conflict_results:
@@ -113,25 +121,89 @@ class StructuredInfoExtractToolImpl(BaseTool[StructuredInfoExtractInput, Structu
         )
 
 
+async def _invoke_json_bounded(
+    semaphore: asyncio.Semaphore,
+    invoke: ModelInvokeFunc,
+    messages: list[Any],
+    *,
+    stage: str,
+    prompt_path: str,
+    chunk_index: int | None,
+) -> tuple[dict[str, Any], StructuredInfoIssue | None]:
+    async with semaphore:
+        return await _invoke_json(
+            invoke,
+            messages,
+            stage=stage,
+            prompt_path=prompt_path,
+            chunk_index=chunk_index,
+        )
+
+
 async def _invoke_json(
     invoke: ModelInvokeFunc,
     messages: list[Any],
     *,
     stage: str,
-    prompt: StructuredPromptSpec,
+    prompt_path: str,
     chunk_index: int | None,
 ) -> tuple[dict[str, Any], StructuredInfoIssue | None]:
-    raw = await invoke(messages)
+    try:
+        raw = await retry_model_request(
+            lambda: invoke(messages),
+            operation_name=f"structured_extract:{stage}:{prompt_path}",
+            logger=LOGGER,
+        )
+    except Exception as exc:
+        preview = str(exc) or repr(exc)
+        LOGGER.exception(
+            "[structured_extract] model invocation failed stage=%s prompt=%s chunk=%s",
+            stage,
+            prompt_path,
+            chunk_index,
+        )
+        return {}, StructuredInfoIssue(
+            stage=stage,
+            prompt_path=prompt_path,
+            chunk_index=chunk_index,
+            message=f"model_invoke_failed:{exc.__class__.__name__}",
+            raw_preview=preview[:300],
+        )
     parsed, error = parse_json_object(raw)
     if error is None:
         return parsed, None
     return {}, StructuredInfoIssue(
         stage=stage,
-        prompt_path=prompt.path,
+        prompt_path=prompt_path,
         chunk_index=chunk_index,
         message=error,
         raw_preview=str(raw)[:300],
     )
+
+
+def _group_structured_prompts(
+    prompts: list[StructuredPromptSpec],
+    max_prompts_per_call: int,
+) -> list[list[StructuredPromptSpec]]:
+    return [prompts[index : index + max_prompts_per_call] for index in range(0, len(prompts), max_prompts_per_call)]
+
+
+def _combined_prompt(prompts: list[StructuredPromptSpec]) -> str:
+    if len(prompts) == 1:
+        return prompts[0].prompt
+    sections = [
+        "请一次性完成以下多个信息抽取任务，并把所有命中的字段合并为一个 JSON 对象输出。",
+        "若某个任务没有命中字段，不要为该任务输出占位字段。",
+    ]
+    for prompt in prompts:
+        sections.append(f"\n【抽取任务：{prompt.path}】\n{prompt.prompt}")
+    return "\n".join(sections)
+
+
+def _prompt_group_path(prompts: list[StructuredPromptSpec]) -> str:
+    if len(prompts) == 1:
+        return prompts[0].path
+    return "+".join(prompt.path for prompt in prompts)
 
 
 def parse_json_object(raw: str) -> tuple[dict[str, Any], str | None]:
@@ -156,6 +228,19 @@ def strip_markdown_json(content: str) -> str:
     if text.endswith("```"):
         text = text.removesuffix("```").strip()
     return text
+
+
+def _max_model_concurrency() -> int:
+    raw_value = os.getenv("REPORT_PREPROCESSOR_MAX_CONCURRENCY")
+    if raw_value is None or not raw_value.strip():
+        return DEFAULT_MAX_MODEL_CONCURRENCY
+    try:
+        value = int(raw_value)
+    except ValueError as exc:
+        raise ValueError("REPORT_PREPROCESSOR_MAX_CONCURRENCY must be an integer.") from exc
+    if value <= 0:
+        raise ValueError("REPORT_PREPROCESSOR_MAX_CONCURRENCY must be greater than 0.")
+    return value
 
 
 def _model_invoke_from_context(context: ToolExecutionContext) -> ModelInvokeFunc:

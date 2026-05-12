@@ -16,6 +16,12 @@ class ChatModelSpec:
     temperature: float
     api_key_env: str = "QWEN_API_KEY"
     base_url_env: str = "QWEN_BASE_URL"
+    timeout_seconds: float = 120.0
+    max_retries: int = 1
+    max_tokens: int | None = None
+    timeout_env: str | None = None
+    max_retries_env: str | None = None
+    max_tokens_env: str | None = None
 
 
 @dataclass(frozen=True)
@@ -45,8 +51,26 @@ class MilvusVectorStoreSpec:
     separators: tuple[str, ...] = ("\n\n", "\n", "。", "！", "，", "")
 
 
-PREPROCESSOR_CHAT_MODEL = ChatModelSpec(model="qwen3-max", temperature=0)
-WRITER_CHAT_MODEL = ChatModelSpec(model="qwen-max", temperature=0.1)
+PREPROCESSOR_CHAT_MODEL = ChatModelSpec(
+    model="qwen3-max",
+    temperature=0,
+    timeout_seconds=300.0,
+    max_retries=1,
+    max_tokens=4096,
+    timeout_env="REPORT_PREPROCESSOR_LLM_TIMEOUT_SECONDS",
+    max_retries_env="REPORT_PREPROCESSOR_LLM_MAX_RETRIES",
+    max_tokens_env="REPORT_PREPROCESSOR_LLM_MAX_TOKENS",
+)
+WRITER_CHAT_MODEL = ChatModelSpec(
+    model="qwen-max",
+    temperature=0.1,
+    timeout_seconds=300.0,
+    max_retries=1,
+    max_tokens=8192,
+    timeout_env="REPORT_WRITER_LLM_TIMEOUT_SECONDS",
+    max_retries_env="REPORT_WRITER_LLM_MAX_RETRIES",
+    max_tokens_env="REPORT_WRITER_LLM_MAX_TOKENS",
+)
 DASHSCOPE_OPENAI_CLIENT = OpenAICompatibleSpec(
     api_key_env="DASHSCOPE_API_KEY",
     base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
@@ -190,7 +214,55 @@ def _build_chat_model(spec: ChatModelSpec) -> Any:
         temperature=spec.temperature,
         api_key=os.getenv(spec.api_key_env),
         base_url=os.getenv(spec.base_url_env),
+        timeout=_env_float(spec.timeout_env, spec.timeout_seconds),
+        max_retries=_env_int(spec.max_retries_env, spec.max_retries),
+        max_tokens=_env_optional_int(spec.max_tokens_env, spec.max_tokens),
     )
+
+
+def _env_float(env_name: str | None, default: float) -> float:
+    if not env_name:
+        return default
+    raw_value = os.getenv(env_name)
+    if raw_value is None or not raw_value.strip():
+        return default
+    try:
+        value = float(raw_value)
+    except ValueError as exc:
+        raise ValueError(f"{env_name} must be a float.") from exc
+    if value <= 0:
+        raise ValueError(f"{env_name} must be greater than 0.")
+    return value
+
+
+def _env_int(env_name: str | None, default: int) -> int:
+    if not env_name:
+        return default
+    raw_value = os.getenv(env_name)
+    if raw_value is None or not raw_value.strip():
+        return default
+    try:
+        value = int(raw_value)
+    except ValueError as exc:
+        raise ValueError(f"{env_name} must be an integer.") from exc
+    if value < 0:
+        raise ValueError(f"{env_name} must be greater than or equal to 0.")
+    return value
+
+
+def _env_optional_int(env_name: str | None, default: int | None) -> int | None:
+    if not env_name:
+        return default
+    raw_value = os.getenv(env_name)
+    if raw_value is None or not raw_value.strip():
+        return default
+    try:
+        value = int(raw_value)
+    except ValueError as exc:
+        raise ValueError(f"{env_name} must be an integer.") from exc
+    if value <= 0:
+        raise ValueError(f"{env_name} must be greater than 0.")
+    return value
 
 
 def _build_openai_compatible_client(spec: OpenAICompatibleSpec) -> Any:

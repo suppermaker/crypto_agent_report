@@ -1,7 +1,7 @@
-from typing import Literal
+from typing import Any, Literal
 
 from langchain.tools import tool
-from langchain_core.messages import SystemMessage
+from langchain_core.messages import AIMessage, SystemMessage
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command
@@ -13,33 +13,157 @@ from .state import ReportState
 from .workflows.image.agent import agent as image_subgraph
 from .workflows.orchestrator.agent import orchestrator as orchestrator_subgraph
 from .workflows.qa_problem.agent import qa as qa_subgraph
-from .workflows.report_generation.agent import agent as report_subgraph
+
+
+def _message_role_and_content(message: object) -> tuple[str | None, Any]:
+    if isinstance(message, dict):
+        return message.get("type") or message.get("role"), message.get("content", "")
+    return getattr(message, "type", None) or getattr(message, "role", None), getattr(message, "content", "")
+
+
+def _last_user_message(messages: list[object]) -> object | None:
+    """提取最后一条用户消息，供确定性路由和文本路由共用。"""
+    for message in reversed(messages or []):
+        role, _ = _message_role_and_content(message)
+        if role in {"human", "user"}:
+            return message
+    return None
+
+
+def _message_content_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        texts: list[str] = []
+        for item in content:
+            if isinstance(item, dict):
+                if isinstance(item.get("text"), str):
+                    texts.append(item["text"])
+                elif item.get("type") == "text" and isinstance(item.get("content"), str):
+                    texts.append(item["content"])
+            elif isinstance(item, str):
+                texts.append(item)
+        return "\n".join(texts) if texts else str(content)
+    if isinstance(content, dict):
+        if isinstance(content.get("text"), str):
+            return content["text"]
+        if isinstance(content.get("content"), str):
+            return content["content"]
+    return str(content)
+
+
+def _last_user_text(messages: list[object]) -> str:
+    """提取最后一条用户文本，供路由模型只关注当前请求。"""
+    message = _last_user_message(messages)
+    if message is None:
+        return ""
+    _, content = _message_role_and_content(message)
+    return _message_content_text(content)
+
+
+def _message_content_has_image(content: Any) -> bool:
+    """只识别真实图片载荷，避免纯文本“图片/图”等词误触发图片路由。"""
+    if isinstance(content, str):
+        return content.startswith("data:image")
+    if isinstance(content, dict):
+        if content.get("image"):
+            return True
+        if content.get("type") == "image_url":
+            image_url = content.get("image_url")
+            if isinstance(image_url, dict):
+                return isinstance(image_url.get("url"), str) and bool(image_url.get("url"))
+            return isinstance(image_url, str) and bool(image_url)
+        return False
+    if isinstance(content, list):
+        return any(_message_content_has_image(item) for item in content)
+    return False
+
+
+def _has_generated_report(state: ReportState | dict) -> bool:
+    """全局报告生成状态：用于控制报告编辑/报告问答是否开放普通编排。"""
+    return bool(
+        state.get("report_generated")
+        or state.get("final_report_path")
+        or state.get("active_report_id")
+        or state.get("active_version_id")
+    )
+
+
+def _report_not_generated_message() -> str:
+    return "当前会话还没有生成报告，不能进入报告编辑或报告问答流程。请先提供报告材料完成信息提取，再回复“确认生成密测报告正文”或“报告生成”。"
+
+
+def _normalize_protocol_command(text: str) -> str:
+    return "".join(str(text or "").split()).lower()
+
+
+def _protocol_lifecycle_intent(last_user_text: str) -> str | None:
+    """仅作为模型未返回工具调用时的前端协议命令兜底。"""
+    normalized = _normalize_protocol_command(last_user_text)
+    if normalized in {"生成报告", "报告生成", "确认生成报告", "确认生成密测报告正文", "确认生成密评报告正文"}:
+        return "generate_report"
+    if normalized.startswith(("生成报告，模板为", "生成报告,模板为", "报告生成，模板为", "报告生成,模板为")):
+        return "generate_report"
+    if normalized.startswith("密测报告生成") and ("测评基本信息" in normalized or "被测单位" in normalized):
+        return "manage_materials"
+    return None
+
+
+def _build_router_prompt(*, report_generated: bool, last_user_text: str) -> str:
+    report_state = "已生成报告" if report_generated else "尚未生成报告"
+    return f"""你是密测智能体的顶层路由器。你必须只根据最后一条用户消息选择一个工具，不要回答业务内容。
+
+当前全局报告状态：{report_state}
+
+路由规则：
+1. route_to_manage_materials
+   当最后一条用户消息是在提供、补充或更新密测/密评报告材料时调用。
+   材料包括但不限于：测评基本信息、测评过程信息、被测单位、被测信息系统、系统服务情况、密码产品、密码算法、联系人、测评机构、批准人、审核人等。
+   关键优先级：只要消息中包含实际报告材料，就先调用 route_to_manage_materials；即使用户在同一条消息里写了“报告生成”“开始生成”“渲染到模板”，也必须先提取并进入数据收集。
+
+2. route_to_generate_report
+   当最后一条用户消息是在已提交或已确认材料之后，明确要求开始生成、确认生成、输出、导出或渲染正式报告时调用。
+   例如：“报告生成”“生成报告”“确认生成密测报告正文”“开始生成正式报告”“用这个 docx 模板生成报告”。
+
+3. route_to_report_interaction
+   当最后一条用户消息是在询问、解释、查看或编辑已生成报告内容时调用。
+   例如：“这份报告里系统边界是什么”“把已生成报告第三章重写”“修改报告中的结论”。
+   这个工具是否真正进入普通编排，由代码根据当前全局报告状态决定；尚未生成报告时会被拦截。
+
+4. route_to_image
+   当最后一条用户消息主要是图片理解、图片分析、生成图片、修改图片或视觉内容处理时调用。
+
+5. route_to_qa_problem
+   当最后一条用户消息主要是密码测评题库、题号解析、刷题、标准规范解释、合规知识问答时调用。
+
+6. route_to_orchestrator
+   当最后一条用户消息是通用工具编排或文件处理，且不属于报告生命周期、报告交互、图片、题库/规范问答时调用。
+
+判断要求：
+- 必须选择且只选择一个工具。
+- 不要因为消息开头写“密测报告生成”就直接生成报告；如果同一条消息还提供了具体测评材料，应选择 route_to_manage_materials。
+- 不要把报告生成入口交给 route_to_orchestrator。
+- 不要把报告材料提取入口交给 route_to_orchestrator。
+- 不要把报告编辑或报告问答入口直接交给 route_to_orchestrator；应选择 route_to_report_interaction。
+
+最后一条用户消息：
+{last_user_text}
+"""
 
 @tool
-def route_to_image_agent() -> Command[Literal["image_agent"]]:
+def route_to_image() -> Command[Literal["image"]]:
     """
     当用户需要生成图片、修改图片、绘制图表或处理视觉内容时调用此工具。
     """
-    # goto="image_agent" 告诉 LangGraph 停止当前节点，直接跳到 image_agent 节点
-    # graph=Command.PARENT 表示在这个跳转是在父图层级进行的
     return Command(
-        goto="image_agent",
-    )
-
-@tool
-def route_to_report_agent() -> Command[Literal["report_agent"]]:
-    """
-    当用户需要撰写报告、修改文本、生成大纲或进行文本分析时调用此工具。
-    """
-    return Command(
-        goto="report_agent",
+        goto="image",
     )
 
 
 @tool
 def route_to_orchestrator() -> Command[Literal["orchestrator"]]:
     """
-    当用户提取图片、绘制图表、处理视觉内容时调用此工具。
+    当用户需要通用工具编排，且不涉及报告生命周期操作时调用此工具。
     """
     return Command(
         goto="orchestrator",
@@ -47,23 +171,57 @@ def route_to_orchestrator() -> Command[Literal["orchestrator"]]:
 
 
 @tool
-def route_to_qa() -> Command[Literal["qa"]]:
+def route_to_report_interaction() -> Command[Literal["orchestrator"]]:
     """
-    当用户询问密码测评题库、流程、标准、规范、合规相关问题时调用此工具。
+    当用户需要查看、解释、问答或编辑已生成报告内容时调用此工具。
     """
     return Command(
-        goto="qa",
+        goto="orchestrator",
     )
 
 
 @tool
-def finish_task() -> Command[Literal[END]]:
+def route_to_generate_report() -> Command[Literal["orchestrator"]]:
     """
-    当任务已经全部完成，不需要进一步操作时调用。
+    当用户需要生成密评报告或基于材料撰写报告时调用此工具。
     """
     return Command(
-        goto=END,
+        goto="orchestrator",
+        update={"orchestrator_lifecycle": True, "intent_kind": "generate_report"},
     )
+
+
+@tool
+def route_to_manage_materials() -> Command[Literal["orchestrator"]]:
+    """
+    当用户只需要提取、整理、入库或更新报告材料时调用此工具。
+    """
+    return Command(
+        goto="orchestrator",
+        update={"orchestrator_lifecycle": True, "intent_kind": "manage_materials"},
+    )
+
+
+@tool
+def route_to_qa_problem() -> Command[Literal["qa_problem"]]:
+    """
+    当用户询问密码测评题库、流程、标准、规范、合规相关问题时调用此工具。
+    """
+    return Command(
+        goto="qa_problem",
+    )
+
+
+def _route_to_manage_materials_with_text(last_user_text: str) -> Command[Literal["orchestrator"]]:
+    return Command(
+        goto="orchestrator",
+        update={
+            "orchestrator_lifecycle": True,
+            "intent_kind": "manage_materials",
+            "user_text": last_user_text,
+        },
+    )
+
 
 # --- 2. REPORTAgent 类定义 ---
 
@@ -78,24 +236,36 @@ class REPORTAgent(DomainAgent):
         但为了简单，我们在本节点直接执行工具调用，捕获 Command 并返回。
         """
         messages = state["messages"]
-        system_prompt = (
-            "你是密测智能体的路由助手，请根据用户意图在工具中做唯一选择。"
-            "如果用户诉求是图片理解、图片分析或视觉内容，选择 image。"
-            "如果用户诉求是密评报告生成、文档信息提取、报告编辑，选择 report。"
-            "如果用户诉求是通用工具使用，选择 orchestrator。"
-            "如果用户诉求是密码测评题库问答、刷题、单选多选题解析、题号 Qxxxxx，或密码测评流程、标准、规范、合规相关解释，选择 qa。"
-            "如果用户已经说任务结束，选择 finish。"
+        last_user_message = _last_user_message(messages)
+        if last_user_message is not None:
+            _, last_user_content = _message_role_and_content(last_user_message)
+            if _message_content_has_image(last_user_content):
+                return route_to_image.invoke(
+                    {
+                        "name": "route_to_image",
+                        "args": {},
+                        "id": "call_deterministic_image_route",
+                        "type": "tool_call",
+                    }
+                )
+        last_user_text = _last_user_text(messages)
+        report_generated = _has_generated_report(state)
+        system_prompt = _build_router_prompt(
+            report_generated=report_generated,
+            last_user_text=last_user_text,
         )
 
         # 1. 调用 LLM
         model_tool = qwen3_max.bind_tools(
             [
-                route_to_image_agent,
-                route_to_report_agent,
+                route_to_image,
                 route_to_orchestrator,
-                route_to_qa,
-                finish_task,
-            ]
+                route_to_report_interaction,
+                route_to_generate_report,
+                route_to_manage_materials,
+                route_to_qa_problem,
+            ],
+            tool_choice="required",
         )
         response = model_tool.invoke([SystemMessage(content=system_prompt)] + messages)
 
@@ -104,41 +274,67 @@ class REPORTAgent(DomainAgent):
             tool_call = response.tool_calls[0]  # 获取第一个工具调用
             selected_tool_name = tool_call["name"]
 
+            # route_to_* 工具的 goto 值必须与下方 StateGraph 节点名一致。
             # 3. 手动执行对应的工具函数以获取 Command 对象
-            if selected_tool_name == "route_to_image_agent":
-                return route_to_image_agent.invoke(tool_call)
-            if selected_tool_name == "route_to_report_agent":
-                return route_to_report_agent.invoke(tool_call)
+            if selected_tool_name == "route_to_image":
+                return route_to_image.invoke(tool_call)
             if selected_tool_name == "route_to_orchestrator":
                 return route_to_orchestrator.invoke(tool_call)
-            if selected_tool_name == "route_to_qa":
-                return route_to_qa.invoke(tool_call)
-            if selected_tool_name == "finish_task":
-                return finish_task.invoke(tool_call)
+            if selected_tool_name == "route_to_report_interaction":
+                if not report_generated:
+                    return {
+                        "messages": [AIMessage(content=_report_not_generated_message())],
+                        "report_generated": False,
+                    }
+                return route_to_report_interaction.invoke(tool_call)
+            if selected_tool_name == "route_to_generate_report":
+                return route_to_generate_report.invoke(tool_call)
+            if selected_tool_name == "route_to_manage_materials":
+                return _route_to_manage_materials_with_text(last_user_text)
+            if selected_tool_name == "route_to_qa_problem":
+                return route_to_qa_problem.invoke(tool_call)
 
-        # 如果没有工具调用（比如只是闲聊），可以默认回复或路由到某个默认节点
-        return {"messages": [response]}
+        fallback_intent = _protocol_lifecycle_intent(last_user_text)
+        if fallback_intent == "generate_report":
+            return route_to_generate_report.invoke(
+                {
+                    "name": "route_to_generate_report",
+                    "args": {},
+                    "id": "call_required_tool_fallback_generate_report",
+                    "type": "tool_call",
+                }
+            )
+        if fallback_intent == "manage_materials":
+            return _route_to_manage_materials_with_text(last_user_text)
+
+        return route_to_orchestrator.invoke(
+            {
+                "name": "route_to_orchestrator",
+                "args": {},
+                "id": "call_required_tool_fallback_orchestrator",
+                "type": "tool_call",
+            }
+        )
 
     def build_graph(self, checkpointer: BaseCheckpointSaver = None, backend=None):
         agent = StateGraph(ReportState)
 
         # 添加节点
         agent.add_node("router", self.router_node)
-        agent.add_node("image_agent", image_subgraph)
+        agent.add_node("image", image_subgraph)
         agent.add_node(
-            "report_agent", report_subgraph.with_config({"recursion_limit": 100})
+            "orchestrator",
+            orchestrator_subgraph.with_config({"recursion_limit": 100}),
         )
-        agent.add_node("orchestrator", orchestrator_subgraph)
-        agent.add_node("qa", qa_subgraph)
+        agent.add_node("qa_problem", qa_subgraph)
 
         # 定义入口
         agent.add_edge(START, "router")
 
         # 定义闭环：子智能体结束后，回到 router 继续听候差遣
-        agent.add_edge("image_agent", END)
-        agent.add_edge("report_agent", END)
+        agent.add_edge("image", END)
         agent.add_edge("orchestrator", END)
-        agent.add_edge("qa", END)
+        agent.add_edge("qa_problem", END)
 
         return agent.compile(
             checkpointer=checkpointer,
