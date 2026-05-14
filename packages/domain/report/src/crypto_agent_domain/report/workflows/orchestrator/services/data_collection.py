@@ -5,7 +5,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from crypto_agent_domain.report.tools import ReportHttpClient
-from crypto_agent_domain.report.workflows.report_generation.preprocessor.info import info_json
+from crypto_agent_domain.report.tools.report_tools.report_preprocessor import info_json
 
 from ..lifecycle import ErrorCode, QualityGateResult, ReportSession, ServiceResult
 from ..lifecycle.errors import sanitize_error_details

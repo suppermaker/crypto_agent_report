@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Callable
+from zoneinfo import ZoneInfo
+
+
+BEIJING_TZ = ZoneInfo("Asia/Shanghai")
 
 
 @dataclass(frozen=True)
@@ -28,7 +32,7 @@ def build_snapshot(
     file_index = scan_file_index(generated_data_path, suffixes)
     metrics_summary = metrics_extractor(generated_data_path) if metrics_extractor else ""
     return {
-        "data_timestamp": datetime.now(timezone.utc).isoformat(),
+        "data_timestamp": datetime.now(BEIJING_TZ).isoformat(),
         "metrics_summary": metrics_summary,
         "inode_mtime_hash": inode_mtime_hash(generated_data_path, suffixes),
         "file_index": file_index,

@@ -2,15 +2,16 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from docxtpl import DocxTemplate
 from jinja2.exceptions import UndefinedError
 from pydantic import BaseModel, Field
 
-from crypto_agent_domain.report.workflows.report_generation.renderer.tools import (
+from crypto_agent_domain.report.tools.report_tools.report_rendering import (
     get_mock_context,
     merge_up_one_layer,
     pre_process_data,
@@ -21,15 +22,15 @@ from ..lifecycle.errors import sanitize_error_details
 
 
 DEFAULT_TEMPLATE_PATH = (
-    Path(__file__).resolve().parents[2]
-    / "report_generation"
-    / "renderer"
+    Path(__file__).resolve().parents[3]
+    / "tools"
+    / "report_tools"
+    / "report_rendering"
     / "templates"
     / "report_template_v3.docx"
 )
-DEFAULT_RENDER_OUTPUT_DIR = (
-    Path(__file__).resolve().parents[2] / "report_generation" / "renderer" / "generated_report"
-)
+DEFAULT_RENDER_OUTPUT_DIR = (Path(__file__).resolve().parents[1] / "output" / "render").resolve()
+BEIJING_TZ = ZoneInfo("Asia/Shanghai")
 
 
 class ReportRenderingInput(BaseModel):
@@ -138,7 +139,7 @@ class ReportRenderingService:
 
     @staticmethod
     def _build_output_filename() -> str:
-        timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S_%f")
+        timestamp = datetime.now(BEIJING_TZ).strftime("%Y%m%d_%H%M%S_%f")
         return f"crypto_report_{timestamp}.docx"
 
 

@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from PIL import Image  
 import copy
-from ....tools.sessions import report_image_session_path
+from ...sessions import report_image_session_path
 
 def merge_up_one_layer(data):
     """

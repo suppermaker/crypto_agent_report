@@ -44,8 +44,8 @@ def calculate_writer_summary(
     all_data: dict,
     state_info: dict,
 ) -> dict:
-    """调用 writer 现有确定性算法，集中管理纯计算章节分发。"""
-    from ....workflows.report_generation.writer import tools as writer_tools
+    """调用迁移后的 writer 确定性算法，集中管理纯计算章节分发。"""
+    from . import writer_algorithms as writer_tools
 
     if chapter_id == "section_5_2":
         return writer_tools.calculate_5_2_summary(all_data)

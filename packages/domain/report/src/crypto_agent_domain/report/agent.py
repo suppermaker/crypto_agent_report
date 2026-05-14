@@ -1,3 +1,4 @@
+import re
 from typing import Any, Literal
 
 from langchain.tools import tool
@@ -12,6 +13,7 @@ from crypto_agent_infra.llm.completion.qwen import qwen3_max
 from .state import ReportState
 from .workflows.image.agent import agent as image_subgraph
 from .workflows.orchestrator.agent import orchestrator as orchestrator_subgraph
+from .workflows.orchestrator.services import has_completed_material_snapshot, has_report_material_source
 from .workflows.qa_problem.agent import qa as qa_subgraph
 
 
@@ -79,6 +81,87 @@ def _message_content_has_image(content: Any) -> bool:
     return False
 
 
+OPENWEBUI_FILES_PATTERN = re.compile(
+    r"<openwebui_files>\s*(.*?)\s*</openwebui_files>",
+    re.DOTALL | re.IGNORECASE,
+)
+
+
+def _message_content_has_file(content: Any) -> bool:
+    if isinstance(content, str):
+        return bool(OPENWEBUI_FILES_PATTERN.search(content))
+    if isinstance(content, dict):
+        return content.get("type") == "file" or bool(content.get("file"))
+    if isinstance(content, list):
+        return any(_message_content_has_file(item) for item in content)
+    return False
+
+
+def _message_file_fields(message: object) -> list[dict[str, Any]]:
+    fields: list[Any] = []
+    if isinstance(message, dict):
+        fields.extend([message.get("files"), message.get("attachments")])
+        metadata = message.get("metadata")
+        if isinstance(metadata, dict):
+            fields.extend([metadata.get("files"), metadata.get("attachments")])
+    else:
+        fields.extend([getattr(message, "files", None), getattr(message, "attachments", None)])
+        metadata = getattr(message, "metadata", None)
+        if isinstance(metadata, dict):
+            fields.extend([metadata.get("files"), metadata.get("attachments")])
+    files: list[dict[str, Any]] = []
+    for field in fields:
+        if isinstance(field, dict) and isinstance(field.get("files"), list):
+            field = field.get("files")
+        if not isinstance(field, list):
+            continue
+        files.extend(item for item in field if isinstance(item, dict))
+    return files
+
+
+def _state_file_items(state: ReportState | dict) -> list[dict[str, Any]]:
+    files: list[dict[str, Any]] = []
+    current_files = state.get("current_files")
+    if current_files is not None:
+        if isinstance(current_files, dict) and isinstance(current_files.get("files"), list):
+            current_files = current_files.get("files")
+        if isinstance(current_files, list):
+            files.extend(item for item in current_files if isinstance(item, dict))
+        return files
+    file_list = state.get("file_list")
+    if isinstance(file_list, dict) and isinstance(file_list.get("files"), list):
+        file_list = file_list.get("files")
+    if isinstance(file_list, list):
+        files.extend(item for item in file_list if isinstance(item, dict))
+    return files
+
+
+def _has_file_items(items: list[dict[str, Any]]) -> bool:
+    return any(item.get("id") or item.get("filename") or item.get("name") or item.get("file") for item in items)
+
+
+def _state_or_message_has_files(state: ReportState | dict, message: object | None) -> bool:
+    if _has_file_items(_state_file_items(state)):
+        return True
+    if message is None:
+        return False
+    _, content = _message_role_and_content(message)
+    return _message_content_has_file(content) or _has_file_items(_message_file_fields(message))
+
+
+def _messages_have_files(messages: list[object]) -> bool:
+    """OpenWebUI 可能把附件块注入为 system 消息；需要按旧预处理逻辑扫描全量消息。"""
+    return any(_state_or_message_has_files({}, message) for message in messages or [])
+
+
+def _has_pending_report_material_source(state: ReportState | dict) -> bool:
+    return (
+        has_report_material_source(dict(state))
+        and not has_completed_material_snapshot(dict(state))
+        and not _has_generated_report(state)
+    )
+
+
 def _has_generated_report(state: ReportState | dict) -> bool:
     """全局报告生成状态：用于控制报告编辑/报告问答是否开放普通编排。"""
     return bool(
@@ -93,27 +176,14 @@ def _report_not_generated_message() -> str:
     return "当前会话还没有生成报告，不能进入报告编辑或报告问答流程。请先提供报告材料完成信息提取，再回复“确认生成密测报告正文”或“报告生成”。"
 
 
-def _normalize_protocol_command(text: str) -> str:
-    return "".join(str(text or "").split()).lower()
 
-
-def _protocol_lifecycle_intent(last_user_text: str) -> str | None:
-    """仅作为模型未返回工具调用时的前端协议命令兜底。"""
-    normalized = _normalize_protocol_command(last_user_text)
-    if normalized in {"生成报告", "报告生成", "确认生成报告", "确认生成密测报告正文", "确认生成密评报告正文"}:
-        return "generate_report"
-    if normalized.startswith(("生成报告，模板为", "生成报告,模板为", "报告生成，模板为", "报告生成,模板为")):
-        return "generate_report"
-    if normalized.startswith("密测报告生成") and ("测评基本信息" in normalized or "被测单位" in normalized):
-        return "manage_materials"
-    return None
-
-
-def _build_router_prompt(*, report_generated: bool, last_user_text: str) -> str:
+def _build_router_prompt(*, report_generated: bool, material_snapshot_ready: bool, last_user_text: str) -> str:
     report_state = "已生成报告" if report_generated else "尚未生成报告"
-    return f"""你是密测智能体的顶层路由器。你必须只根据最后一条用户消息选择一个工具，不要回答业务内容。
+    material_state = "材料已提取并等待用户确认生成正文" if material_snapshot_ready else "尚未完成材料确认"
+    return f"""你是密测智能体的顶层路由器。你必须结合当前状态和最后一条用户消息选择一个工具，不要回答业务内容。
 
 当前全局报告状态：{report_state}
+当前报告材料状态：{material_state}
 
 路由规则：
 1. route_to_manage_materials
@@ -123,6 +193,7 @@ def _build_router_prompt(*, report_generated: bool, last_user_text: str) -> str:
 
 2. route_to_generate_report
    当最后一条用户消息是在已提交或已确认材料之后，明确要求开始生成、确认生成、输出、导出或渲染正式报告时调用。
+   如果“当前报告材料状态”为“材料已提取并等待用户确认生成正文”，用户的短回复需要按上一轮确认生成提示理解；只要语义是在继续、确认或启动正文生成，就调用本工具。
    例如：“报告生成”“生成报告”“确认生成密测报告正文”“开始生成正式报告”“用这个 docx 模板生成报告”。
 
 3. route_to_report_interaction
@@ -141,7 +212,9 @@ def _build_router_prompt(*, report_generated: bool, last_user_text: str) -> str:
 
 判断要求：
 - 必须选择且只选择一个工具。
+- 不要只按孤立关键词分类；必须结合“当前报告材料状态”和最后一条用户消息的语义。
 - 不要因为消息开头写“密测报告生成”就直接生成报告；如果同一条消息还提供了具体测评材料，应选择 route_to_manage_materials。
+- 在材料已提取并等待确认时，不要把用户的确认生成意图误判为图片生成。
 - 不要把报告生成入口交给 route_to_orchestrator。
 - 不要把报告材料提取入口交给 route_to_orchestrator。
 - 不要把报告编辑或报告问答入口直接交给 route_to_orchestrator；应选择 route_to_report_interaction。
@@ -237,9 +310,11 @@ class REPORTAgent(DomainAgent):
         """
         messages = state["messages"]
         last_user_message = _last_user_message(messages)
+        last_user_text = _last_user_text(messages)
+        pending_material_source = _has_pending_report_material_source(state)
         if last_user_message is not None:
             _, last_user_content = _message_role_and_content(last_user_message)
-            if _message_content_has_image(last_user_content):
+            if _message_content_has_image(last_user_content) and not pending_material_source:
                 return route_to_image.invoke(
                     {
                         "name": "route_to_image",
@@ -248,10 +323,13 @@ class REPORTAgent(DomainAgent):
                         "type": "tool_call",
                     }
                 )
-        last_user_text = _last_user_text(messages)
         report_generated = _has_generated_report(state)
+        if pending_material_source:
+            return _route_to_manage_materials_with_text(last_user_text)
+        material_snapshot_ready = has_completed_material_snapshot(dict(state))
         system_prompt = _build_router_prompt(
             report_generated=report_generated,
+            material_snapshot_ready=material_snapshot_ready,
             last_user_text=last_user_text,
         )
 
@@ -293,19 +371,6 @@ class REPORTAgent(DomainAgent):
                 return _route_to_manage_materials_with_text(last_user_text)
             if selected_tool_name == "route_to_qa_problem":
                 return route_to_qa_problem.invoke(tool_call)
-
-        fallback_intent = _protocol_lifecycle_intent(last_user_text)
-        if fallback_intent == "generate_report":
-            return route_to_generate_report.invoke(
-                {
-                    "name": "route_to_generate_report",
-                    "args": {},
-                    "id": "call_required_tool_fallback_generate_report",
-                    "type": "tool_call",
-                }
-            )
-        if fallback_intent == "manage_materials":
-            return _route_to_manage_materials_with_text(last_user_text)
 
         return route_to_orchestrator.invoke(
             {

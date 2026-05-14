@@ -13,7 +13,7 @@ from crypto_agent_domain.report.tools.sessions import (
     image_session_key,
 )
 
-from ..planner.config.schema import get_schema
+from ..report_schema import get_schema
 from .scoring import normalize_appendix_scores
 from .chapter_3_calculator import calculate_chapter_3_data
 

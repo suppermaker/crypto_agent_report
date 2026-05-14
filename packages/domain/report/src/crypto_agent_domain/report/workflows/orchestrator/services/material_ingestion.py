@@ -16,7 +16,7 @@ from crypto_agent_domain.report.tools import (
     ToolExecutor,
     build_default_tool_registry,
 )
-from crypto_agent_domain.report.workflows.report_generation.preprocessor.info import info_json
+from crypto_agent_domain.report.tools.report_tools.report_preprocessor import info_json
 
 from ..lifecycle import (
     ErrorCode,
@@ -41,6 +41,8 @@ class MaterialIngestionInput(BaseModel):
 
     messages: list[Any] = Field(default_factory=list, exclude=True)
     existing_files: list[dict[str, Any]] = Field(default_factory=list)
+    current_files: list[dict[str, Any]] = Field(default_factory=list)
+    attachment_parse_errors: list[str] = Field(default_factory=list)
     resolved_files: list[dict[str, Any]] = Field(default_factory=list)
     existing_vector_uris: list[str] = Field(default_factory=list)
     data_dir: str | None = None
@@ -92,13 +94,21 @@ class MaterialIngestionService:
             runtime=payload.runtime,
         )
         await _notify(payload.progress_callback, "正在解析报告材料...", frontend=True)
-        attachment_result = await self.tool_executor.execute(
-            AttachmentInfoTool.name,
-            {"messages": payload.messages, "existing_files": payload.existing_files},
-            context,
-        )
-        attachment_payload = attachment_result.result.data
-        await _notify(payload.progress_callback, f"已解析附件信息，当前消息文件 {len(attachment_payload.current_files)} 个。")
+        if payload.current_files or payload.existing_files:
+            file_list = list(payload.existing_files)
+            current_files = list(payload.current_files)
+            attachment_parse_errors = list(payload.attachment_parse_errors)
+        else:
+            attachment_result = await self.tool_executor.execute(
+                AttachmentInfoTool.name,
+                {"messages": payload.messages, "existing_files": payload.existing_files},
+                context,
+            )
+            attachment_payload = attachment_result.result.data
+            file_list = list(attachment_payload.file_list)
+            current_files = list(attachment_payload.current_files)
+            attachment_parse_errors = list(attachment_payload.parse_errors)
+        await _notify(payload.progress_callback, f"已解析附件信息，当前消息文件 {len(current_files)} 个。")
 
         vector_uris = list(payload.existing_vector_uris)
         embedded_files: list[dict[str, str]] = []
@@ -125,7 +135,7 @@ class MaterialIngestionService:
         evidence_ids, duplicate_ids = await self._upsert_material_evidence(
             session,
             user_text=payload.user_text,
-            current_files=attachment_payload.current_files,
+            current_files=current_files,
             resolved_files=payload.resolved_files,
             embedded_files=embedded_files,
         )
@@ -271,8 +281,8 @@ class MaterialIngestionService:
             await self.lifecycle_store.save_session(session, expected_sequence=session.sequence_number)
 
         result = MaterialIngestionResult(
-            file_list=attachment_payload.file_list,
-            current_files=attachment_payload.current_files,
+            file_list=file_list,
+            current_files=current_files,
             file_vector_uri=vector_uris,
             evidence_ids=evidence_ids,
             duplicate_evidence_ids=duplicate_ids,
@@ -283,7 +293,7 @@ class MaterialIngestionService:
             extracted_field_count=extracted_field_count,
             mapped_field_count=mapped_field_count,
             tool_issues=[
-                *(_tool_issue("attachment", err) for err in attachment_payload.parse_errors),
+                *(_tool_issue("attachment", err) for err in attachment_parse_errors),
                 *(_tool_issue("document_embedding", item.get("error", ""), item) for item in embedding_issues),
                 *extraction_issues,
             ],
@@ -359,7 +369,7 @@ def _strip_core_info_prefix(key: str) -> str:
 
 
 def _core_info_keys() -> set[str]:
-    from crypto_agent_domain.report.workflows.report_generation.preprocessor.schemas import schema
+    from crypto_agent_domain.report.tools.report_tools.report_preprocessor import schema
 
     core_schema = schema.get("核心信息表", {})
     return {_normalize_info_key(str(key)) for key in core_schema} if isinstance(core_schema, dict) else set()

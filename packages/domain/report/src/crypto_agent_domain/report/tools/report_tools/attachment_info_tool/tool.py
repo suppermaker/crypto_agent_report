@@ -38,13 +38,14 @@ class AttachmentInfoToolImpl(BaseTool[AttachmentInfoInput, AttachmentInfoOutput]
         parse_errors: list[str] = []
 
         for message in args.messages:
-            content = getattr(message, "content", None)
-            if not isinstance(content, str) or not content:
+            content = _message_content(message)
+            if content is None or content == "":
                 continue
             parsed_files, errors = _extract_files_from_content(content)
             parse_errors.extend(errors)
             for file_item in parsed_files:
-                if file_item not in file_list:
+                file_item = _normalize_file_item(file_item)
+                if _is_new_file(file_item, file_list):
                     file_list.append(file_item)
                     current_files.append(file_item)
 
@@ -73,10 +74,26 @@ class AttachmentInfoToolImpl(BaseTool[AttachmentInfoInput, AttachmentInfoOutput]
         )
 
 
-def _extract_files_from_content(content: str) -> tuple[list[dict[str, Any]], list[str]]:
-    """从单条消息文本中解析所有 openwebui_files JSON 块。"""
+def _message_content(message: Any) -> Any:
+    if isinstance(message, dict):
+        return message.get("content")
+    return getattr(message, "content", None)
+
+
+def _extract_files_from_content(content: Any) -> tuple[list[dict[str, Any]], list[str]]:
+    """从单条消息内容中解析附件引用，支持 OpenWebUI 标记和多模态 file 项。"""
     files: list[dict[str, Any]] = []
     errors: list[str] = []
+    if isinstance(content, list):
+        for item in content:
+            if not isinstance(item, dict):
+                continue
+            if item.get("type") != "file" and not item.get("file"):
+                continue
+            files.append(_normalize_file_item(item))
+        return files, errors
+    if not isinstance(content, str):
+        return files, errors
     for idx, match in enumerate(OPENWEBUI_FILES_PATTERN.finditer(content), start=1):
         json_text = match.group(1).strip()
         try:
@@ -89,8 +106,31 @@ def _extract_files_from_content(content: str) -> tuple[list[dict[str, Any]], lis
         if not isinstance(raw_files, list):
             errors.append(f"openwebui_files block {idx} does not contain a file list.")
             continue
-        files.extend(item for item in raw_files if isinstance(item, dict))
+        files.extend(_normalize_file_item(item) for item in raw_files if isinstance(item, dict))
     return files, errors
+
+
+def _normalize_file_item(item: dict[str, Any]) -> dict[str, Any]:
+    output = dict(item)
+    nested = output.get("file")
+    if isinstance(nested, dict):
+        output = {**nested, **output}
+        output.pop("file", None)
+    filename = output.get("filename") or output.get("name")
+    if filename is not None:
+        output["filename"] = str(filename)
+        if "name" in output:
+            output["name"] = str(filename)
+    if output.get("id") is not None:
+        output["id"] = str(output["id"])
+    return output
+
+
+def _is_new_file(file_item: dict[str, Any], file_list: list[dict[str, Any]]) -> bool:
+    file_id = file_item.get("id")
+    if file_id:
+        return all(str(existing.get("id") or "") != str(file_id) for existing in file_list if isinstance(existing, dict))
+    return file_item not in file_list
 
 
 AttachmentInfoTool = AttachmentInfoToolImpl()

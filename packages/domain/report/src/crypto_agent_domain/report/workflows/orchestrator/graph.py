@@ -19,9 +19,9 @@ from langgraph.graph import END, START, StateGraph
 from crypto_agent_infra.llm.completion.qwen import qwen3_max
 from crypto_agent_domain.report.tools import build_default_report_client_provider
 from crypto_agent_domain.report.tools.sessions import FileSessionStore
-from crypto_agent_domain.report.workflows.report_generation.preprocessor.schemas import schema as structured_info_schema
-from crypto_agent_domain.report.workflows.report_generation.preprocessor.utils import generate_prompts, split_text_to_chunks
-from crypto_agent_domain.report.workflows.report_generation.prompt_loader import load_prompt
+from crypto_agent_domain.report.tools.report_tools.report_preprocessor import schema as structured_info_schema
+from crypto_agent_domain.report.tools.report_tools.report_preprocessor import generate_prompts, split_text_to_chunks
+from crypto_agent_domain.report.tools.report_tools.report_prompt_loader import load_prompt
 
 from .context import (
     DirWatchConfig,
@@ -58,13 +58,20 @@ from .services import (
     ReportPublishingService,
     ReportRenderingInput,
     ReportRenderingService,
+    UploadedFileResolutionInput,
+    UploadedFileResolutionService,
+    collect_report_material_sources,
+    has_completed_material_snapshot,
+    has_report_material_source,
+    has_values,
+    normalized_file_descriptors_from_sources,
+    resolved_files_from_sources,
 )
 from .tools import read_local_file, run_image_agent_tool
 
 WINDOW_SIZE = 6
 DEFAULT_CHAPTER_ID = "orchestrator"
-DEFAULT_RUNTIME_ROOT_ENV = "CRYPTO_AGENT_REPORT_RUNTIME_ROOT"
-DEFAULT_RUNTIME_ROOT = Path(__file__).resolve().parents[1] / "report_generation" / "writer" / "output"
+DEFAULT_RUNTIME_ROOT = Path(__file__).resolve().parent / "output"
 DEFAULT_REPORT_DOWNLOAD_BASE_URL = "/v1/report/download"
 REPORT_DOWNLOAD_BASE_URL_ENV = "REPORT_DOWNLOAD_BASE_URL"
 REPORT_DOWNLOAD_URL_BASE_URL_ENV = "REPORT_DOWNLOAD_URL_BASE_URL"
@@ -72,7 +79,7 @@ REPORT_BACKEND_BASE_API_ENV = "REPORT_BACKEND_BASE_API"
 REPORT_S3_DOWNLOAD_ENV = "REPORT_USE_S3_DOWNLOAD"
 REPORT_S3_BUCKET_ENV = "REPORT_S3_BUCKET"
 DEFAULT_REPORT_S3_BUCKET = "generated-files"
-DEFAULT_TEMPLATE_ROOT = Path(__file__).resolve().parents[1] / "report_generation" / "renderer" / "templates"
+DEFAULT_TEMPLATE_ROOT = Path(__file__).resolve().parents[2] / "tools" / "report_tools" / "report_rendering" / "templates"
 STRUCTURED_INFO_CHUNK_SIZE = 20_000
 DOCX_PATH_PATTERN = re.compile(r"(?P<path>(?:[~./]|[A-Za-z0-9_\-\u4e00-\u9fff])[^\s，,；;。\n\r]*?\.docx)")
 LOGGER = logging.getLogger("crypto_agent.report.orchestrator")
@@ -103,7 +110,6 @@ def _lifecycle_runtime_config(
     runtime_root = Path(
         cfg.get("report_runtime_root")
         or state.get("report_runtime_root")
-        or os.environ.get(DEFAULT_RUNTIME_ROOT_ENV)
         or DEFAULT_RUNTIME_ROOT
     ).expanduser().resolve()
     writer_output_dir = Path(cfg.get("writer_output_dir") or state.get("writer_output_dir") or runtime_root / "writer").expanduser().resolve()
@@ -568,15 +574,17 @@ def _normalize_route_command(text: str) -> str:
     return "".join(str(text or "").split()).lower()
 
 
+def _is_generation_protocol_command(normalized: str) -> bool:
+    return normalized in {"生成报告", "确认生成报告", "确认生成密测报告正文", "确认生成密评报告正文"}
+
+
 def _plain_orchestrator_lifecycle_intent(state: ReportState | dict[str, Any]) -> str | None:
-    """普通编排入口的协议级防线，防止明确报告命令被普通 LLM 回复掉。"""
+    """普通编排入口的协议级防线：只接受明确协议命令，不做宽泛关键词猜测。"""
     normalized = _normalize_route_command(_last_user_text(state.get("messages")))
-    if normalized in {"生成报告", "报告生成", "确认生成报告", "确认生成密测报告正文", "确认生成密评报告正文"}:
-        return "generate_report"
-    if normalized.startswith(("生成报告，模板为", "生成报告,模板为", "报告生成，模板为", "报告生成,模板为")):
-        return "generate_report"
-    if normalized.startswith("密测报告生成") and ("测评基本信息" in normalized or "被测单位" in normalized):
+    if has_report_material_source(dict(state)) and not has_completed_material_snapshot(dict(state)):
         return "manage_materials"
+    if _is_generation_protocol_command(normalized):
+        return "generate_report"
     return None
 
 
@@ -682,6 +690,14 @@ async def parse_intent_node(state: ReportState, config: RunnableConfig) -> dict[
         }
 
 
+def _has_generation_ready_context(state: ReportState | dict[str, Any]) -> bool:
+    if has_completed_material_snapshot(dict(state)):
+        return True
+    if has_values(state.get("initial_generated_data")):
+        return True
+    return False
+
+
 def _route_intent(state: ReportState | dict[str, Any]) -> str:
     if state.get("lifecycle_status") == "failed":
         return "end"
@@ -689,7 +705,11 @@ def _route_intent(state: ReportState | dict[str, Any]) -> str:
     if intent.intent == IntentKind.MANAGE_MATERIALS:
         return "ingest_materials"
     if intent.intent == IntentKind.GENERATE_REPORT:
-        return "prepare_generation_context"
+        if _has_generation_ready_context(state):
+            return "prepare_generation_context"
+        if has_report_material_source(dict(state)):
+            return "ingest_materials"
+        return "missing_generation_context"
     if intent.intent == IntentKind.ASK_REPORT:
         return "retrieve_report_context"
     if intent.intent == IntentKind.EDIT_REPORT:
@@ -760,9 +780,57 @@ async def ingest_materials_node(state: ReportState, config: RunnableConfig) -> d
     store = _build_lifecycle_store(runtime_config)
     cfg = _configurable(runtime_config)
     user_text = str(state.get("user_text") or cfg.get("user_text") or _last_user_text(state.get("messages")) or "")
-    text_chunks = _message_text_chunks(user_text, state, cfg)
+    material_sources = collect_report_material_sources(dict(state))
+    source_file_descriptors = normalized_file_descriptors_from_sources(material_sources)
+    source_resolved_files = resolved_files_from_sources(material_sources)
+    explicit_file_list = source_file_descriptors or list(state.get("file_list") or cfg.get("file_list") or [])
+    explicit_current_files = source_file_descriptors or list(state.get("current_files") or cfg.get("current_files") or [])
+    explicit_resolved_files = source_resolved_files or list(state.get("resolved_files") or cfg.get("resolved_files") or [])
+    file_resolution = await UploadedFileResolutionService().resolve(
+        UploadedFileResolutionInput(
+            messages=list(state.get("messages") or []),
+            file_list=explicit_file_list,
+            current_files=explicit_current_files,
+            existing_files=explicit_file_list or list(state.get("file_list") or cfg.get("existing_files") or cfg.get("file_list") or []),
+            existing_resolved_files=explicit_resolved_files,
+            openwebui_base_api=cfg.get("openwebui_base_api") or os.environ.get("OPENWEBUI_BASE_API"),
+            agent_secret=cfg.get("crypto_agent_secret") or os.environ.get("CRYPTO_AGENT_SECRET"),
+            http_client=cfg.get("report_http_client"),
+        )
+    )
+    runtime_state = {
+        **state,
+        "file_list": file_resolution.file_list,
+        "current_files": file_resolution.current_files,
+        "resolved_files": file_resolution.resolved_files,
+    }
+    text_chunks = _message_text_chunks(user_text, runtime_state, cfg)
     prompts = _structured_prompts(state, cfg) if text_chunks else []
     require_structured_extraction = _intent_from_state(state).intent == IntentKind.MANAGE_MATERIALS
+    if require_structured_extraction and file_resolution.current_files and not any(
+        _extract_resolved_file_text(file_info).strip() for file_info in file_resolution.resolved_files
+    ):
+        message = "附件正文读取失败，无法进行结构化信息提取。请确认上传文件已完成文本解析，且文件接口返回 data.content。"
+        await _emit_content(message, config)
+        return {
+            "service_result": ServiceResult(
+                status="failed",
+                gate_results=[
+                    QualityGateResult(
+                        gate="evidence",
+                        passed=False,
+                        message="uploaded file content is empty",
+                        error_code=ErrorCode.TOOL_EXECUTION_FAILED,
+                        error_details={"stage": "file_resolution"},
+                    )
+                ],
+                error_code=ErrorCode.TOOL_EXECUTION_FAILED,
+                message="uploaded file content is empty",
+                data={"tool_issues": file_resolution.issues},
+            ),
+            "lifecycle_status": "failed",
+            "messages": [AIMessage(content=message)],
+        }
     if require_structured_extraction and not text_chunks:
         message = "结构化信息提取未启动，未进入数据收集系统：没有收到可用于提取的材料正文。"
         await _emit_content(message, config)
@@ -813,8 +881,10 @@ async def ingest_materials_node(state: ReportState, config: RunnableConfig) -> d
 
     payload = MaterialIngestionInput(
         messages=list(state.get("messages") or []),
-        existing_files=list(state.get("file_list") or cfg.get("existing_files") or []),
-        resolved_files=list(state.get("resolved_files") or cfg.get("resolved_files") or []),
+        existing_files=file_resolution.file_list,
+        current_files=file_resolution.current_files,
+        attachment_parse_errors=[str(issue.get("message") or issue) for issue in file_resolution.issues],
+        resolved_files=file_resolution.resolved_files,
         existing_vector_uris=list(state.get("file_vector_uri") or cfg.get("existing_vector_uris") or []),
         data_dir=cfg.get("data_dir") or state.get("data_dir"),
         user_text=user_text,
@@ -823,7 +893,7 @@ async def ingest_materials_node(state: ReportState, config: RunnableConfig) -> d
         conflict_resolution=bool(cfg.get("conflict_resolution", state.get("conflict_resolution", True))),
         structured_max_prompts_per_call=int(cfg.get("structured_max_prompts_per_call") or 1),
         require_structured_extraction=require_structured_extraction,
-        context_state=dict(state),
+        context_state=dict(runtime_state),
         progress_callback=progress,
     )
     result = await MaterialIngestionService(lifecycle_store=store).ingest(session, payload)
@@ -896,6 +966,13 @@ async def sync_collected_info_node(state: ReportState, config: RunnableConfig) -
         "lifecycle_status": "passed",
         "report_generated": False,
     }
+
+
+async def missing_generation_context_node(state: ReportState, config: RunnableConfig) -> dict[str, Any]:
+    _ = state
+    message = "报告生成未开始：尚未找到已提取或已确认的报告数据。请先上传材料并完成信息提取。"
+    await _emit_content(message, config)
+    return {"lifecycle_status": "failed", "messages": [AIMessage(content=message)]}
 
 
 async def prepare_generation_context_node(state: ReportState, config: RunnableConfig) -> dict[str, Any]:
@@ -1008,7 +1085,7 @@ async def render_report_node(state: ReportState, config: RunnableConfig) -> dict
     )
     if result.status != "succeeded":
         return await _fail_lifecycle_stage(stage_label="报告模板渲染", result=result, config=config)
-    await _emit_content(f"报告模板渲染完成：{result.data['report_draft_path']}\n", config)
+    await _emit_content("报告模板渲染完成。\n", config)
     return {
         "service_result": result,
         "report_draft_path": result.data["report_draft_path"],
@@ -1074,7 +1151,7 @@ async def publish_report_node(state: ReportState, config: RunnableConfig) -> dic
     final_message = (
         "🎉 **报告生成与审核通过**\n"
         f"✅ **报告版本**: {loaded.active_version_id}\n"
-        f"📄 **报告文件路径**: {artifact.final_report_path}\n"
+        f"📄 **报告文件路径**: {final_report_path}\n"
         f"📥 **下载链接**: {final_download_ref}"
     )
     await _emit_content(final_message, config)
@@ -1125,6 +1202,7 @@ builder.add_node("parse_intent", parse_intent_node)
 builder.add_node("ingest_materials", ingest_materials_node)
 builder.add_node("sync_collected_info", sync_collected_info_node)
 builder.add_node("prepare_generation_context", prepare_generation_context_node)
+builder.add_node("missing_generation_context", missing_generation_context_node)
 builder.add_node("plan_report", plan_report_node)
 builder.add_node("write_chapters", write_chapters_node)
 builder.add_node("render_report", render_report_node)
@@ -1142,6 +1220,7 @@ builder.add_conditional_edges(
     {
         "ingest_materials": "ingest_materials",
         "prepare_generation_context": "prepare_generation_context",
+        "missing_generation_context": "missing_generation_context",
         "retrieve_report_context": "retrieve_report_context",
         "build_edit_plan": "build_edit_plan",
         "orchestrator": "orchestrator",

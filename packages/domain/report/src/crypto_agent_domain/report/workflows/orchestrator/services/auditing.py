@@ -5,7 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from crypto_agent_domain.report.workflows.report_generation.auditor import tools as auditor_tools
+from crypto_agent_domain.report.tools.report_tools import report_audit as auditor_tools
 
 from ..lifecycle import AuditIssue, AuditResult, ErrorCode, QualityGateResult, ServiceResult
 from ..lifecycle.errors import sanitize_error_details

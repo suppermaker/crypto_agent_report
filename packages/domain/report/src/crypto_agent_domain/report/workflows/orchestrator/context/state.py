@@ -75,6 +75,7 @@ class ReportState(TypedDict, total=False):
     evidence_count: Annotated[int, replace]
     file_list: Annotated[list[Any], replace]
     current_files: Annotated[list[Any], replace]
+    file_content: Annotated[list[Any], replace]
     file_vector_uri: Annotated[list[str], replace]
     key_info: Annotated[dict[str, Any], replace]
     core_info: Annotated[dict[str, Any], replace]

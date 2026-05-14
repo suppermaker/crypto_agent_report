@@ -5,11 +5,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from crypto_agent_domain.report.workflows.report_generation.planner.config.chapter import REPORT_STRUCTURE
-from crypto_agent_domain.report.workflows.report_generation.planner.config.schema import (
-    CHAPTER_SCHEMAS,
-    ChapterSchema,
-)
+from crypto_agent_domain.report.tools.report_tools.report_schema import REPORT_STRUCTURE
+from crypto_agent_domain.report.tools.report_tools.report_schema import CHAPTER_SCHEMAS, ChapterSchema
 
 from ..lifecycle import ErrorCode, QualityGateResult, ServiceResult
 

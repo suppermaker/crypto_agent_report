@@ -54,8 +54,14 @@ class WriterArtifactStoreToolImpl(BaseTool[WriterArtifactStoreInput, WriterArtif
 
 
 def default_writer_output_dir() -> Path:
-    """返回 writer 兼容输出目录。"""
-    return Path(__file__).resolve().parents[3] / "workflows" / "report_generation" / "writer" / "output"
+    """返回 orchestrator/output 下的 writer 中间产物目录。"""
+    return (
+        Path(__file__).resolve().parents[4]
+        / "workflows"
+        / "orchestrator"
+        / "output"
+        / "writer"
+    ).resolve()
 
 
 def init_writer_artifact(thread_id: str, output_dir: str | None = None, force_clear: bool = False) -> str:

@@ -5,6 +5,15 @@ from .material_ingestion import MaterialIngestionInput, MaterialIngestionResult,
 from .planning import ReportChapterPlanItem, ReportPlanningInput, ReportPlanningResult, ReportPlanningService
 from .chapter_writing import ChapterWritingInput, ChapterWritingResult, ChapterWritingService
 from .data_collection import DataCollectionInput, DataCollectionService
+from .file_resolution import UploadedFileResolutionInput, UploadedFileResolutionResult, UploadedFileResolutionService
+from .material_source_resolution import (
+    collect_report_material_sources,
+    has_completed_material_snapshot,
+    has_report_material_source,
+    has_values,
+    normalized_file_descriptors_from_sources,
+    resolved_files_from_sources,
+)
 
 __all__ = [
     "ReportAuditingInput",
@@ -26,4 +35,13 @@ __all__ = [
     "ChapterWritingService",
     "DataCollectionInput",
     "DataCollectionService",
+    "UploadedFileResolutionInput",
+    "UploadedFileResolutionResult",
+    "UploadedFileResolutionService",
+    "collect_report_material_sources",
+    "has_completed_material_snapshot",
+    "has_report_material_source",
+    "has_values",
+    "normalized_file_descriptors_from_sources",
+    "resolved_files_from_sources",
 ]

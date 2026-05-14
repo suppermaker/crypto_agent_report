@@ -20,8 +20,8 @@ from crypto_agent_domain.report.tools import (
     build_default_tool_registry,
 )
 from crypto_agent_domain.report.tools.runtime import retry_model_request
-from crypto_agent_domain.report.workflows.report_generation.prompt_loader import load_prompt
-from crypto_agent_domain.report.workflows.report_generation.writer.tools import (
+from crypto_agent_domain.report.tools.report_tools.report_prompt_loader import load_prompt
+from crypto_agent_domain.report.tools.report_tools.score_summary_tool.writer_algorithms import (
     normalize_appendix_scores,
     post_process_overall_layer,
     post_process_section_6,

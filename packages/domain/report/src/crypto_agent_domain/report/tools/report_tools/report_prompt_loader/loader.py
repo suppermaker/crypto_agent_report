@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Dict, Tuple
 
-_PACKAGE_ROOT = Path(__file__).resolve().parents[5]
+_PACKAGE_ROOT = Path(__file__).resolve().parents[6]
 PROMPTS_DIR = _PACKAGE_ROOT / "skills" / "report-generation" / "prompts"
 
 _INDEX: Dict[str, Path] | None = None
@@ -87,13 +87,7 @@ def _load_markdown_prompt(prompt_name: str) -> str | None:
 
 
 def _load_legacy_prompt(prompt_name: str) -> str | None:
-    from .preprocessor import prompts as preprocessor_prompts
-    from .writer.prompts import prompt as writer_prompt_lib
-
-    for source in (preprocessor_prompts, writer_prompt_lib):
-        prompt_text = getattr(source, prompt_name, None)
-        if isinstance(prompt_text, str):
-            return prompt_text
+    _ = prompt_name
     return None
 
 

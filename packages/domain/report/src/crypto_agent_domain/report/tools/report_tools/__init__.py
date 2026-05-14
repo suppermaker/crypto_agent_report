@@ -52,6 +52,8 @@ from .writer_artifact_store_tool import (
     WriterArtifactStoreTool,
     WriterArtifactStoreToolClass,
 )
+from .report_prompt_loader import load_prompt
+from .report_schema import CHAPTER_SCHEMAS, REPORT_STRUCTURE, ChapterSchema, get_schema
 
 __all__ = [
     "AttachmentInfoInput",
@@ -89,6 +91,11 @@ __all__ = [
     "WriterArtifactStoreOutput",
     "WriterArtifactStoreTool",
     "WriterArtifactStoreToolClass",
+    "CHAPTER_SCHEMAS",
+    "REPORT_STRUCTURE",
+    "ChapterSchema",
+    "get_schema",
+    "load_prompt",
     "map_core_info_to_chapter2",
     "parse_json_object",
     "strip_markdown_json",

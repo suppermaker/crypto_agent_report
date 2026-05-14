@@ -5,7 +5,7 @@ from typing import Any
 
 from ...base import ToolResult
 from ...core import BaseTool, ToolExecutionContext, ToolExposure
-from ....workflows.report_generation.planner.config.schema import get_schema
+from ..report_schema import get_schema
 from .types import DependencyContextInput, DependencyContextOutput
 
 

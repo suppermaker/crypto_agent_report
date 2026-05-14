@@ -31,7 +31,8 @@ from crypto_agent_domain.report.workflows.orchestrator.context import (
     build_snapshot,
     clamp_summaries,
 )
-from crypto_agent_domain.report.workflows.report_generation.planner import tools as planner_tools
+from crypto_agent_domain.report.tools.report_tools.dependency_context_tool import build_execution_batches
+from crypto_agent_domain.report.tools.report_tools.report_schema import REPORT_STRUCTURE
 
 
 @dataclass
@@ -138,7 +139,7 @@ async def _run_smoke(input_path: Path, thread_id: str, *, skip_external: bool) -
         steps.append(SmokeStep("document_embedding", "blocked", "按参数跳过外部 DashScope/Milvus 向量化"))
     else:
         try:
-            data_dir = Path("packages/domain/report/src/crypto_agent_domain/report/workflows/report_generation/preprocessor/data")
+            data_dir = Path(__file__).resolve().parents[1] / "output" / "preprocessor" / "data"
             embedding = await executor.execute(
                 DocumentEmbeddingTool.name,
                 {
@@ -239,7 +240,7 @@ async def _run_smoke(input_path: Path, thread_id: str, *, skip_external: bool) -
         )
     )
 
-    plan = planner_tools.get_report_plan()
+    plan = REPORT_STRUCTURE
     steps.append(SmokeStep("planner_plan", "passed" if plan else "failed", "默认报告计划可加载", {"chapter_count": len(plan)}))
 
     return SmokeReport(
@@ -251,7 +252,7 @@ async def _run_smoke(input_path: Path, thread_id: str, *, skip_external: bool) -
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run report_generation real-input smoke checks.")
+    parser = argparse.ArgumentParser(description="Run orchestrator real-input smoke checks.")
     parser.add_argument("--input-path", default="word/1689639379401088.pdf")
     parser.add_argument("--thread-id", default="report_smoke_real_input")
     parser.add_argument("--skip-external", action="store_true", help="Skip external DashScope/Milvus embedding.")

@@ -159,7 +159,25 @@ class DefaultOrchestratorContextProvider(ContextProvider):
             if isinstance(parsed.get("files"), list):
                 parsed = parsed["files"]
             else:
-                return []
+                parsed = [parsed]
         if not isinstance(parsed, list):
             return []
-        return [item for item in parsed if isinstance(item, dict)]
+        output: list[dict[str, Any]] = []
+        for item in parsed:
+            if not isinstance(item, dict):
+                continue
+            normalized = dict(item)
+            filename = normalized.get("filename") or normalized.get("name") or normalized.get("file_name")
+            if filename is not None:
+                normalized["filename"] = str(filename)
+                normalized["name"] = str(filename)
+            content = normalized.get("content")
+            if content is None:
+                content = normalized.get("file_content")
+            if content is not None:
+                normalized["content"] = str(content)
+            normalized.pop("file_name", None)
+            normalized.pop("file_content", None)
+            if normalized.get("id") or normalized.get("filename") or normalized.get("content"):
+                output.append(normalized)
+        return output
