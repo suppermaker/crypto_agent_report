@@ -401,7 +401,7 @@ def _chapter_generation_mode(state: ReportState | dict[str, Any], cfg: dict[str,
 def _writer_max_concurrency(state: ReportState | dict[str, Any], cfg: dict[str, Any]) -> int:
     raw_value = cfg.get("writer_max_concurrency") or state.get("writer_max_concurrency")
     if raw_value is None:
-        raw_value = os.environ.get("REPORT_WRITER_MAX_CONCURRENCY", "2")
+        raw_value = os.environ.get("REPORT_WRITER_MAX_CONCURRENCY", "3")
     try:
         value = int(raw_value)
     except (TypeError, ValueError) as exc:
@@ -1151,7 +1151,6 @@ async def publish_report_node(state: ReportState, config: RunnableConfig) -> dic
     final_message = (
         "🎉 **报告生成与审核通过**\n"
         f"✅ **报告版本**: {loaded.active_version_id}\n"
-        f"📄 **报告文件路径**: {final_report_path}\n"
         f"📥 **下载链接**: {final_download_ref}"
     )
     await _emit_content(final_message, config)

@@ -641,8 +641,35 @@ def fill_empty_values(data):
     
     # 情况 4: 其他情况（数字、布尔值、非空字符串等），保持原样
     return data
+
+
+def _is_unchecked(value):
+    return value is False or value in {"□", "☐", "", None}
+
+
+def _clear_unselected_other_fields(context: dict) -> None:
+    table = context.get("var_0_table_1")
+    if not isinstance(table, dict):
+        return
+    service = table.get("system", {}).get("service", {})
+    rules = [
+        (("scope",), "v6", "v6_number"),
+        (("people",), "v4", "other_name"),
+        (("object",), "v4", "other_name"),
+        (("network",), "v3", "other_name"),
+        (("link",), "v4", "other_name"),
+    ]
+    for container_path, checkbox_key, text_key in rules:
+        container = service if container_path[0] != "link" else table.get("system", {})
+        for key in container_path:
+            container = container.get(key, {}) if isinstance(container, dict) else {}
+        if isinstance(container, dict) and _is_unchecked(container.get(checkbox_key)):
+            container[text_key] = ""
+
+
 def pre_process_data(context: dict) -> dict:
 
+    _clear_unselected_other_fields(context)
     context = fill_empty_values(context)
     """
     通用预处理函数：

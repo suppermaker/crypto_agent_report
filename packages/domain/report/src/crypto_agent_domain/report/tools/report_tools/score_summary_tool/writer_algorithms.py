@@ -277,6 +277,11 @@ def build_system_info_table(core_info: Dict[str, Any]) -> Dict[str, Any]:
     scheme_status = _text(core_info.get("bPwdSchemeStatus"), "")
     scheme_evaluate_type = _text(core_info.get("bPwdSchemeEvaluateType"), "")
     product_status = _text(core_info.get("bPwdProductStatus"), "")
+    service_scope_other = _matches(service_scope, "其他")
+    service_object_other = _matches(service_object, "其他")
+    net_coverage_other = _matches(net_coverage, "其他")
+    net_type_other = _contains_selected(net_type, "其他")
+    system_connect_other = _contains_selected(system_connect, "其他")
 
     return {
         "var_0_table_1": {
@@ -334,29 +339,29 @@ def build_system_info_table(core_info: Dict[str, Any]) -> Dict[str, Any]:
                         "v4": _matches(service_scope, "跨地"),
                         "v4_number": _text(core_info.get("bServiceScopeCount")),
                         "v5": _matches(service_scope, "地（市、区）内", "地市区内"),
-                        "v6": _matches(service_scope, "其他"),
-                        "v6_number": _text(core_info.get("bServiceScopeOther")),
+                        "v6": service_scope_other,
+                        "v6_number": _other_text(service_scope_other, core_info.get("bServiceScopeOther")),
                     },
                     "domain": _checkbox_text(SERVICE_FIELD_OPTIONS, core_info.get("bServiceField")),
                     "people": {
                         "v1": _matches(service_object, "单位内部人员"),
                         "v2": _matches(service_object, "社会公众人员"),
                         "v3": _matches(service_object, "两者均包括"),
-                        "v4": _matches(service_object, "其他"),
-                        "other_name": _text(core_info.get("bServiceObjectOther")),
+                        "v4": service_object_other,
+                        "other_name": _other_text(service_object_other, core_info.get("bServiceObjectOther")),
                     },
                     "object": {
                         "v1": _matches(net_coverage, "局域网"),
                         "v2": _matches(net_coverage, "城域网"),
                         "v3": _matches(net_coverage, "广域网"),
-                        "v4": _matches(net_coverage, "其他"),
-                        "other_name": _text(core_info.get("bNetCoverageOther")),
+                        "v4": net_coverage_other,
+                        "other_name": _other_text(net_coverage_other, core_info.get("bNetCoverageOther")),
                     },
                     "network": {
                         "v1": _contains_selected(net_type, "业务专网"),
                         "v2": _contains_selected(net_type, "互联网"),
-                        "v3": _contains_selected(net_type, "其他"),
-                        "other_name": _text(core_info.get("bNetTypeOther")),
+                        "v3": net_type_other,
+                        "other_name": _other_text(net_type_other, core_info.get("bNetTypeOther")),
                     },
                     "amount": _text(core_info.get("bServiceUserNum")),
                 },
@@ -369,8 +374,8 @@ def build_system_info_table(core_info: Dict[str, Any]) -> Dict[str, Any]:
                     "v1": _contains_selected(system_connect, "与其他行业系统连接"),
                     "v2": _contains_selected(system_connect, "与本行业其他单位系统连接"),
                     "v3": _contains_selected(system_connect, "与本单位其他系统连接"),
-                    "v4": _contains_selected(system_connect, "其他"),
-                    "other_name": _text(core_info.get("bSystemConnectOther")),
+                    "v4": system_connect_other,
+                    "other_name": _other_text(system_connect_other, core_info.get("bSystemConnectOther")),
                     "system_name": _text(core_info.get("bConnectSystemName")),
                 },
             },
@@ -430,6 +435,10 @@ def _text(value: Any, missing: str = "未提供") -> str:
     if not text or text.lower() in {"none", "null"} or text == "/":
         return missing
     return text
+
+
+def _other_text(is_selected: bool, value: Any) -> str:
+    return _text(value) if is_selected else ""
 
 
 def _normalize(value: Any) -> str:
