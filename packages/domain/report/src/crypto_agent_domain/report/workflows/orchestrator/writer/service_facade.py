@@ -9,6 +9,7 @@ from crypto_agent_domain.report.tools.report_tools.score_summary_tool.algorithms
     post_process_overall_layer,
     post_process_section_6,
 )
+from crypto_agent_domain.report.tools.report_tools.score_summary_tool.section_6_risk import assemble_section_6_from_texts
 
 from ..lifecycle import ErrorCode, QualityGateResult, ReportSession, ServiceResult
 from ..lifecycle.errors import sanitize_error_details
@@ -180,7 +181,12 @@ def _post_process_chapter_payload(
             generated_data=all_data,
         )
     if chapter_id == "section_6":
-        return post_process_section_6(chapter_payload)
+        if "risk_texts" in chapter_payload:
+            try:
+                return assemble_section_6_from_texts(chapter_payload, all_data)
+            except ValueError as exc:
+                raise ChapterWritingError(chapter_id, str(exc)) from exc
+        return post_process_section_6(chapter_payload, all_data)
     if chapter_id.startswith("front_overall_3_"):
         return post_process_overall_layer(chapter_id, chapter_payload, all_data)
     return chapter_payload

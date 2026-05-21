@@ -79,12 +79,21 @@ def build_execution_batches(
     return batches
 
 
-def format_dependency_context(generated_data: dict[str, Any], dependency_ids: list[str]) -> str:
+def format_dependency_context(
+    generated_data: dict[str, Any],
+    dependency_ids: list[str],
+    *,
+    redacted_dependency_ids: set[str] | None = None,
+) -> str:
     """把依赖章节的结构化数据渲染为 writer LLM 可读上下文。"""
+    redacted = redacted_dependency_ids or set()
     parts: list[str] = []
     for dep_id in dependency_ids:
         chapter_data = generated_data.get(dep_id, {})
         if not chapter_data:
+            continue
+        if dep_id in redacted:
+            parts.append(f"\n【参考数据：{dep_id}】\n该章节为风险/问题明细，当前章节只需要总体统计，明细已隐藏。\n")
             continue
         json_str = json.dumps(chapter_data, ensure_ascii=False, indent=2)
         parts.append(f"\n【参考数据：{dep_id}】\n```json\n{json_str}\n```\n")

@@ -6,6 +6,11 @@ from typing import Any, Dict, List, Optional, Union, Tuple
 from ..report_schema import get_schema
 from .scoring import normalize_appendix_scores
 from .chapter_3_calculator import calculate_chapter_3_data
+from .section_6_risk import (
+    assemble_section_6_from_texts,
+    build_section_6_canonical_records,
+    format_section_6_text_context,
+)
 
 def parse_llm_json(content: str):
     """JSON 提取器"""
@@ -333,6 +338,98 @@ def _algorithm_line(label: str, options: List[str], selected_value: Any, other_v
     prefix = f"{label}：" if label else ""
     return prefix + " ".join(f"{'☑' if _normalize(option) in selected else '□'}{option}" for option in options)
 
+
+def _to_int(value: Any, default: int = 0) -> int:
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value)
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return default
+        try:
+            return int(float(text))
+        except ValueError:
+            return default
+    return default
+
+
+def summarize_section_5_2_counts(var_5_2: Dict[str, Any], *, special_count: int = 0) -> Dict[str, int]:
+    """Return authoritative 5.2 counts from row-level data, with root totals as compatibility input."""
+    counts = {"compliant": 0, "partial": 0, "non_compliant": 0, "not_applicable": 0}
+    found_rows = False
+
+    for layer_key, _ in LAYER_MAPPING.values():
+        layer_data = var_5_2.get(layer_key)
+        if not isinstance(layer_data, dict):
+            continue
+        rooms = layer_data.get("rooms")
+        if not isinstance(rooms, list):
+            continue
+        for room in rooms:
+            if not isinstance(room, dict):
+                continue
+            index = 1
+            while any(f"v{index + offset}" in room for offset in range(4)):
+                row_values = [room.get(f"v{index + offset}") for offset in range(4)]
+                if any(value is not None for value in row_values):
+                    found_rows = True
+                    counts["compliant"] += _to_int(row_values[0])
+                    counts["partial"] += _to_int(row_values[1])
+                    counts["non_compliant"] += _to_int(row_values[2])
+                    counts["not_applicable"] += _to_int(row_values[3])
+                index += 5
+
+    if not found_rows:
+        counts = {
+            "compliant": _to_int(var_5_2.get("v1")),
+            "partial": _to_int(var_5_2.get("v2")),
+            "non_compliant": _to_int(var_5_2.get("v3")),
+            "not_applicable": _to_int(var_5_2.get("v4")),
+        }
+
+    counts["special"] = _to_int(special_count)
+    counts["total"] = sum(counts[key] for key in ("compliant", "partial", "non_compliant", "not_applicable", "special"))
+    counts["defect"] = counts["partial"] + counts["non_compliant"]
+    return counts
+
+
+def summarize_section_6_risk_counts(var_6: Dict[str, Any]) -> Dict[str, int]:
+    table = var_6.get("var_6_table_1", {}) if isinstance(var_6, dict) else {}
+    rooms = table.get("rooms", []) if isinstance(table, dict) else []
+    if not isinstance(rooms, list):
+        rooms = []
+    high = sum(1 for room in rooms if isinstance(room, dict) and _to_int(room.get("v4")) == 1)
+    medium = sum(1 for room in rooms if isinstance(room, dict) and _to_int(room.get("v5")) == 1)
+    low = sum(1 for room in rooms if isinstance(room, dict) and _to_int(room.get("v6")) == 1)
+    total = len([room for room in rooms if isinstance(room, dict)])
+    if total == 0:
+        content = var_6.get("var_6_content_1", {}) if isinstance(var_6, dict) else {}
+        if isinstance(content, dict):
+            high = _to_int(content.get("v1"))
+            medium = _to_int(content.get("v2"))
+            low = _to_int(content.get("v3"))
+            total = high + medium + low
+    return {"total": total, "high": high, "medium": medium, "low": low}
+
+
+def build_risk_reconciliation_issue(section_5_2_counts: Dict[str, int], section_6_counts: Dict[str, int]) -> Dict[str, Any] | None:
+    defect_count = _to_int(section_5_2_counts.get("defect"))
+    risk_count = _to_int(section_6_counts.get("total"))
+    if defect_count == risk_count:
+        return None
+    diff = defect_count - risk_count
+    return {
+        "code": "risk_count_mismatch",
+        "message": f"section_5_2 缺陷项数为 {defect_count}，section_6 风险项数为 {risk_count}，差异为 {diff}",
+        "section_5_2_defect_count": defect_count,
+        "section_6_risk_count": risk_count,
+        "difference": diff,
+    }
+
 def calculate_5_2_summary(all_data: dict):
     # --- 1. 硬编码权重配置 ---
     W_LEVELS = [10, 20, 10, 30, 8, 8, 8, 6]
@@ -466,13 +563,13 @@ def calculate_5_2_summary(all_data: dict):
         return round(s_tech * 70 + s_mgt * 30, 2)
 
     final_s = calc_final_s(si_list, W_LEVELS)
-
-    return {
-        "var_5_2_table_1": {
-            **result_json,
-            "v1": g_v1, "v2": g_v2, "v3": g_v3, "v4": g_v4, "v5": final_s
-        }
+    table = {
+        **result_json,
+        "v1": g_v1, "v2": g_v2, "v3": g_v3, "v4": g_v4, "v5": final_s
     }
+    counts = summarize_section_5_2_counts(table)
+
+    return {"var_5_2_table_1": table, "_section_5_2_summary_counts": counts}
 
 # --- 层面映射常量 (供 3.x, 4.x, 6.x 共用) ---
 LAYER_MAPPING = {
@@ -491,7 +588,8 @@ def get_layer_idx_from_chapter(chapter_id: str) -> int:
     parts = chapter_id.split("_")
     try:
         if chapter_id.startswith("front_overall_3_"):
-            return int(parts[-1]) - 1 # 3_2 对应 layer 1
+            suffix = int(parts[-1])
+            return suffix - 1 if suffix >= 2 else -1  # 3_2 对应 layer 1
         if chapter_id.startswith("front_suggestions_4_"):
             return int(parts[-1])     # 4_1 对应 layer 1
         if chapter_id.startswith("section_4_1_"):
@@ -502,7 +600,7 @@ def get_layer_idx_from_chapter(chapter_id: str) -> int:
     return -1
 
 # ==========================================
-# 第六章：风险分析 
+# 第六章：风险分析
 # ==========================================
 def extract_weaknesses_for_section_6(all_data: Dict[str, Any]) -> str:
     """[第六章] 提取薄弱项事实（带强绑定 ID 防大模型拆分发散）"""
@@ -560,16 +658,30 @@ def extract_weaknesses_for_section_6(all_data: Dict[str, Any]) -> str:
         
     return res
 
-def post_process_section_6(data: Dict[str, Any]) -> Dict[str, Any]:
+def post_process_section_6(data: Dict[str, Any], all_data: Dict[str, Any] | None = None) -> Dict[str, Any]:
     if "var_6_table_1" not in data: return data
     rooms = data["var_6_table_1"].get("rooms", [])
+    if not isinstance(rooms, list):
+        rooms = []
     total_count = len(rooms)
-    v4_h = sum(1 for r in rooms if r.get("v4") == 1)
-    v5_m = sum(1 for r in rooms if r.get("v5") == 1)
-    v6_l = sum(1 for r in rooms if r.get("v6") == 1)
+    v4_h = sum(1 for r in rooms if isinstance(r, dict) and _to_int(r.get("v4")) == 1)
+    v5_m = sum(1 for r in rooms if isinstance(r, dict) and _to_int(r.get("v5")) == 1)
+    v6_l = sum(1 for r in rooms if isinstance(r, dict) and _to_int(r.get("v6")) == 1)
     data["var_6_table_1"].update({"v1": total_count, "v2": v4_h, "v3": v5_m, "v4": v6_l})
     data["var_6_content_1"] = {"v1": v4_h, "v2": v5_m, "v3": v6_l}
-    for i, room in enumerate(rooms): room["idx"] = i + 1
+    for i, room in enumerate(rooms):
+        if isinstance(room, dict):
+            room["idx"] = i + 1
+    if all_data:
+        section_5_2_counts = summarize_section_5_2_counts(
+            all_data.get("section_5_2", {}).get("var_5_2_table_1", {})
+        )
+        issue = build_risk_reconciliation_issue(
+            section_5_2_counts,
+            {"total": total_count, "high": v4_h, "medium": v5_m, "low": v6_l},
+        )
+        if issue:
+            data["_consistency_issues"] = [*data.get("_consistency_issues", []), issue]
     return data
 
 # ==========================================
@@ -590,16 +702,28 @@ def calculate_7_summary(all_data: Dict[str, Any], state_info: Dict[str, Any]) ->
 # 前置摘要
 # ==========================================
 def calculate_front_overall_3_1(all_data: Dict[str, Any], state_info: Dict[str, Any]) -> Dict[str, Any]:
-    level = state_info.get("system_level", "三")
+    level = state_info.get("system_level") or state_info.get("系统等级") or state_info.get("bSystemLevel") or "未提供"
     var_5_2 = all_data.get("section_5_2", {}).get("var_5_2_table_1", {})
-    var_6 = all_data.get("section_6", {}).get("var_6_content_1", {})
-    return {"var_0_context_3_1": {
+    var_6 = all_data.get("section_6", {})
+    counts_5_2 = summarize_section_5_2_counts(var_5_2)
+    counts_6 = summarize_section_6_risk_counts(var_6)
+    issue = build_risk_reconciliation_issue(counts_5_2, counts_6)
+    payload = {
         "v1": str(level),
-        "v2": int(var_5_2.get("v1", 0)) + int(var_5_2.get("v2", 0)) + int(var_5_2.get("v3", 0)) + int(var_5_2.get("v4", 0)),
-        "v3": int(var_5_2.get("v4", 0)), "v4": 0, "v5": int(var_5_2.get("v1", 0)),
-        "v6": int(var_5_2.get("v2", 0)), "v7": int(var_5_2.get("v3", 0)),
-        "v8": int(var_6.get("v1", 0)), "v9": int(var_6.get("v2", 0)), "v10": int(var_6.get("v3", 0))
-    }}
+        "v2": counts_5_2["total"],
+        "v3": counts_5_2["not_applicable"],
+        "v4": counts_5_2["special"],
+        "v5": counts_5_2["compliant"],
+        "v6": counts_5_2["partial"],
+        "v7": counts_5_2["non_compliant"],
+        "v8": counts_6["high"],
+        "v9": counts_6["medium"],
+        "v10": counts_6["low"],
+    }
+    result: Dict[str, Any] = {"var_0_context_3_1": payload, "_section_5_2_summary_counts": counts_5_2}
+    if issue:
+        result["_consistency_issues"] = [issue]
+    return result
 
 def calculate_front_overall_3_10(all_data: Dict[str, Any], state_info: Dict[str, Any]) -> Dict[str, Any]:
     return {"var_0_context_3_10": {
@@ -607,6 +731,26 @@ def calculate_front_overall_3_10(all_data: Dict[str, Any], state_info: Dict[str,
         "v2": all_data.get("section_7", {}).get("var_7_content_1", {}).get("v5", "符合"),
         "v3": str(state_info.get("system_level", "三"))
     }}
+
+
+OVERALL_PROBLEM_MARKERS = ("存在问题：", "存在问题:", "建议：", "建议:", "风险：", "风险:", "风险分析：", "风险分析:", "整改建议：", "整改建议:", "不符合原因")
+
+
+def detect_overall_problem_markers(text: Any) -> list[str]:
+    content = "" if text is None else str(text)
+    return [marker for marker in OVERALL_PROBLEM_MARKERS if marker in content]
+
+
+def build_overall_problem_issue(chapter_id: str, text: Any) -> Dict[str, Any] | None:
+    markers = detect_overall_problem_markers(text)
+    if not markers:
+        return None
+    return {
+        "code": "overall_evaluation_contains_problem_detail",
+        "message": f"{chapter_id} 总体评价包含问题/建议/风险表述：{', '.join(markers)}",
+        "chapter_id": chapter_id,
+        "markers": markers,
+    }
 
 def build_context_for_layer(chapter_id: str, all_data: Dict[str, Any]) -> str:
     layer_idx = get_layer_idx_from_chapter(chapter_id)
@@ -649,4 +793,7 @@ def post_process_overall_layer(chapter_id: str, data: Dict[str, Any], all_data: 
         data[out_key] = {"v1": "经测评，该层面具备基础的安全防护能力，部分指标有待完善。"}
         
     data[out_key].update({"v2": v1_sum, "v3": v2_sum, "v4": v3_sum, "v5": v4_sum})
+    issue = build_overall_problem_issue(chapter_id, data[out_key].get("v1"))
+    if issue:
+        data["_consistency_issues"] = [*data.get("_consistency_issues", []), issue]
     return data

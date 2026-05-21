@@ -4,6 +4,8 @@ import json
 from typing import Any
 
 from crypto_agent_domain.report.tools import DependencyContextTool, ImageSessionReadTool, ToolExecutionContext, ToolExecutor
+from crypto_agent_domain.report.tools.report_tools.dependency_context_tool.tool import format_dependency_context
+from crypto_agent_domain.report.tools.report_tools.score_summary_tool.section_6_risk import format_section_6_text_context
 
 from ..lifecycle import ReportSession
 from ..services.planning import require_chapter_schema, slice_chapter_key_info
@@ -27,20 +29,31 @@ class WriterContextBuilder:
         sliced_info = slice_chapter_key_info(state, chapter_id)
         context_parts = [f"【基本信息】\n{json.dumps(sliced_info, ensure_ascii=False)}\n"]
 
+        if chapter_id == "section_6":
+            context_parts.append(format_section_6_text_context(all_data))
+            return "".join(context_parts)
+
         if schema.dep_chapters:
             cache_key = tuple(schema.dep_chapters)
             dependency_text = dependency_context_cache.get(cache_key)
             if dependency_text is None:
-                dependency_result = await self.tool_executor.execute(
-                    DependencyContextTool.name,
-                    {
-                        "action": "format_context",
-                        "generated_data": all_data,
-                        "dependency_ids": list(schema.dep_chapters),
-                    },
-                    tool_context,
-                )
-                dependency_text = dependency_result.result.data.context_text
+                if _is_overall_layer_chapter(chapter_id):
+                    dependency_text = format_dependency_context(
+                        all_data,
+                        list(schema.dep_chapters),
+                        redacted_dependency_ids={"section_6"},
+                    )
+                else:
+                    dependency_result = await self.tool_executor.execute(
+                        DependencyContextTool.name,
+                        {
+                            "action": "format_context",
+                            "generated_data": all_data,
+                            "dependency_ids": list(schema.dep_chapters),
+                        },
+                        tool_context,
+                    )
+                    dependency_text = dependency_result.result.data.context_text
                 dependency_context_cache[cache_key] = dependency_text
             if dependency_text:
                 context_parts.append(dependency_text)
@@ -55,3 +68,13 @@ class WriterContextBuilder:
             if picture_context:
                 context_parts.append("\n【图片证据说明】\n" + picture_context + "\n")
         return "".join(context_parts)
+
+
+def _is_overall_layer_chapter(chapter_id: str) -> bool:
+    if not chapter_id.startswith("front_overall_3_"):
+        return False
+    try:
+        suffix = int(chapter_id.rsplit("_", 1)[-1])
+    except ValueError:
+        return False
+    return 2 <= suffix <= 9

@@ -189,7 +189,10 @@ async def audit_report_node(state: ReportState, config: RunnableConfig) -> dict[
         ReportAuditingInput(
             report_draft_path=str(state.get("report_draft_path")),
             report_draft_roots=list(cfg.get("report_draft_roots") or cfg.get("render_output_roots") or []),
-            key_info=dict(state.get("key_info") or cfg.get("key_info") or {}),
+            key_info={
+                **dict(state.get("key_info") or cfg.get("key_info") or {}),
+                **dict(state.get("generated_content") or {}),
+            },
         )
     )
     if result.status != "succeeded":
