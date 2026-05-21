@@ -13,7 +13,11 @@ from crypto_agent_infra.llm.completion.qwen import qwen3_max
 from .state import ReportState
 from .workflows.image.agent import agent as image_subgraph
 from .workflows.orchestrator.agent import orchestrator as orchestrator_subgraph
-from .workflows.orchestrator.services import has_completed_material_snapshot, has_report_material_source
+from .routing.report_status import (
+    has_generated_report as _report_status_has_generated_report,
+    has_pending_report_material_source as _report_status_has_pending_report_material_source,
+    material_snapshot_ready as _report_status_material_snapshot_ready,
+)
 from .workflows.qa_problem.agent import qa as qa_subgraph
 
 
@@ -100,15 +104,21 @@ def _message_content_has_file(content: Any) -> bool:
 def _message_file_fields(message: object) -> list[dict[str, Any]]:
     fields: list[Any] = []
     if isinstance(message, dict):
-        fields.extend([message.get("files"), message.get("attachments")])
+        fields.extend([message.get("files"), message.get("attachments"), message.get("uploaded_files")])
         metadata = message.get("metadata")
+        additional_kwargs = message.get("additional_kwargs")
         if isinstance(metadata, dict):
-            fields.extend([metadata.get("files"), metadata.get("attachments")])
+            fields.extend([metadata.get("files"), metadata.get("attachments"), metadata.get("uploaded_files")])
+        if isinstance(additional_kwargs, dict):
+            fields.extend([additional_kwargs.get("files"), additional_kwargs.get("attachments")])
     else:
         fields.extend([getattr(message, "files", None), getattr(message, "attachments", None)])
         metadata = getattr(message, "metadata", None)
+        additional_kwargs = getattr(message, "additional_kwargs", None)
         if isinstance(metadata, dict):
-            fields.extend([metadata.get("files"), metadata.get("attachments")])
+            fields.extend([metadata.get("files"), metadata.get("attachments"), metadata.get("uploaded_files")])
+        if isinstance(additional_kwargs, dict):
+            fields.extend([additional_kwargs.get("files"), additional_kwargs.get("attachments")])
     files: list[dict[str, Any]] = []
     for field in fields:
         if isinstance(field, dict) and isinstance(field.get("files"), list):
@@ -121,7 +131,7 @@ def _message_file_fields(message: object) -> list[dict[str, Any]]:
 
 def _state_file_items(state: ReportState | dict) -> list[dict[str, Any]]:
     files: list[dict[str, Any]] = []
-    current_files = state.get("current_files")
+    current_files = state.get("current_files") or state.get("uploaded_files")
     if current_files is not None:
         if isinstance(current_files, dict) and isinstance(current_files.get("files"), list):
             current_files = current_files.get("files")
@@ -155,21 +165,12 @@ def _messages_have_files(messages: list[object]) -> bool:
 
 
 def _has_pending_report_material_source(state: ReportState | dict) -> bool:
-    return (
-        has_report_material_source(dict(state))
-        and not has_completed_material_snapshot(dict(state))
-        and not _has_generated_report(state)
-    )
+    return _report_status_has_pending_report_material_source(dict(state))
 
 
 def _has_generated_report(state: ReportState | dict) -> bool:
     """全局报告生成状态：用于控制报告编辑/报告问答是否开放普通编排。"""
-    return bool(
-        state.get("report_generated")
-        or state.get("final_report_path")
-        or state.get("active_report_id")
-        or state.get("active_version_id")
-    )
+    return _report_status_has_generated_report(dict(state))
 
 
 def _report_not_generated_message() -> str:
@@ -188,6 +189,7 @@ def _build_router_prompt(*, report_generated: bool, material_snapshot_ready: boo
 路由规则：
 1. route_to_manage_materials
    当最后一条用户消息是在提供、补充或更新密测/密评报告材料时调用。
+   只要当前消息包含真实报告材料或用户要求提取/整理上传材料，就优先调用本工具。
    材料包括但不限于：测评基本信息、测评过程信息、被测单位、被测信息系统、系统服务情况、密码产品、密码算法、联系人、测评机构、批准人、审核人等。
    关键优先级：只要消息中包含实际报告材料，就先调用 route_to_manage_materials；即使用户在同一条消息里写了“报告生成”“开始生成”“渲染到模板”，也必须先提取并进入数据收集。
 
@@ -197,17 +199,22 @@ def _build_router_prompt(*, report_generated: bool, material_snapshot_ready: boo
    例如：“报告生成”“生成报告”“确认生成密测报告正文”“开始生成正式报告”“用这个 docx 模板生成报告”。
 
 3. route_to_report_interaction
-   当最后一条用户消息是在询问、解释、查看或编辑已生成报告内容时调用。
-   例如：“这份报告里系统边界是什么”“把已生成报告第三章重写”“修改报告中的结论”。
+   当最后一条用户消息是在询问、解释或查看已生成报告内容时调用。
+   例如：“这份报告里系统边界是什么”“第四章主要写了什么”。
+   严禁用于修改、重写、替换或编辑报告内容。
    这个工具是否真正进入普通编排，由代码根据当前全局报告状态决定；尚未生成报告时会被拦截。
 
-4. route_to_image
+4. route_to_edit_report
+   当最后一条用户消息是在修改、重写、替换、编辑已生成报告内容时调用。
+   例如：“把已生成报告第三章重写”“修改报告中的结论”。
+
+5. route_to_image
    当最后一条用户消息主要是图片理解、图片分析、生成图片、修改图片或视觉内容处理时调用。
 
-5. route_to_qa_problem
+6. route_to_qa_problem
    当最后一条用户消息主要是密码测评题库、题号解析、刷题、标准规范解释、合规知识问答时调用。
 
-6. route_to_orchestrator
+7. route_to_orchestrator
    当最后一条用户消息是通用工具编排或文件处理，且不属于报告生命周期、报告交互、图片、题库/规范问答时调用。
 
 判断要求：
@@ -240,16 +247,29 @@ def route_to_orchestrator() -> Command[Literal["orchestrator"]]:
     """
     return Command(
         goto="orchestrator",
+        update={"route_decision": {"route": "orchestrator", "source": "router_llm"}},
     )
 
 
 @tool
 def route_to_report_interaction() -> Command[Literal["orchestrator"]]:
     """
-    当用户需要查看、解释、问答或编辑已生成报告内容时调用此工具。
+    当用户需要查看、解释或问答已生成报告内容时调用此工具；严禁用于修改、重写或编辑报告。
     """
     return Command(
         goto="orchestrator",
+        update={"route_decision": {"route": "report_interaction", "source": "router_llm"}},
+    )
+
+
+@tool
+def route_to_edit_report() -> Command[Literal["orchestrator"]]:
+    """
+    当用户需要修改、重写、替换或编辑已生成报告内容时调用此工具。
+    """
+    return Command(
+        goto="orchestrator",
+        update={"orchestrator_lifecycle": True, "intent_kind": "edit_report"},
     )
 
 
@@ -296,6 +316,43 @@ def _route_to_manage_materials_with_text(last_user_text: str) -> Command[Literal
     )
 
 
+def _route_to_generate_report_with_text(last_user_text: str) -> Command[Literal["orchestrator"]]:
+    return Command(
+        goto="orchestrator",
+        update={
+            "orchestrator_lifecycle": True,
+            "intent_kind": "generate_report",
+            "user_text": last_user_text,
+        },
+    )
+
+
+def _route_to_edit_report_with_text(last_user_text: str) -> Command[Literal["orchestrator"]]:
+    return Command(
+        goto="orchestrator",
+        update={
+            "orchestrator_lifecycle": True,
+            "intent_kind": "edit_report",
+            "user_text": last_user_text,
+            "route_decision": {"route": "edit_report", "source": "router_llm"},
+        },
+    )
+
+
+def _route_to_report_interaction_command() -> Command[Literal["orchestrator"]]:
+    return Command(
+        goto="orchestrator",
+        update={"route_decision": {"route": "report_interaction", "source": "router_llm"}},
+    )
+
+
+def _unclear_route_result() -> dict[str, Any]:
+    return {
+        "messages": [AIMessage(content="没有获得明确的路由结果，请明确说明是生成报告、提取材料、修改报告、询问报告、图片处理还是题库问答。")],
+        "route_decision": {"route": "orchestrator", "source": "router_no_tool_call"},
+    }
+
+
 # --- 2. REPORTAgent 类定义 ---
 
 class REPORTAgent(DomainAgent):
@@ -312,6 +369,12 @@ class REPORTAgent(DomainAgent):
         last_user_message = _last_user_message(messages)
         last_user_text = _last_user_text(messages)
         pending_material_source = _has_pending_report_material_source(state)
+        current_message_has_file = _state_or_message_has_files(state, last_user_message)
+        if not current_message_has_file and last_user_message is not None:
+            messages_for_files = list(messages or [])
+            if messages_for_files and messages_for_files[-1] is not last_user_message:
+                current_message_has_file = _state_or_message_has_files({}, messages_for_files[-1])
+        explicit_current_file = current_message_has_file
         if last_user_message is not None:
             _, last_user_content = _message_role_and_content(last_user_message)
             if _message_content_has_image(last_user_content) and not pending_material_source:
@@ -324,9 +387,14 @@ class REPORTAgent(DomainAgent):
                     }
                 )
         report_generated = _has_generated_report(state)
-        if pending_material_source:
+        if explicit_current_file and not report_generated and last_user_text.strip() != "生成报告":
             return _route_to_manage_materials_with_text(last_user_text)
-        material_snapshot_ready = has_completed_material_snapshot(dict(state))
+        if explicit_current_file and not report_generated and (state.get("current_files") or _state_or_message_has_files({}, last_user_message)):
+            return _route_to_manage_materials_with_text(last_user_text)
+        if pending_material_source and last_user_text.strip() and "引用来源" not in last_user_text:
+            # Let the router LLM classify short follow-up commands against material state.
+            pass
+        material_snapshot_ready = _report_status_material_snapshot_ready(dict(state))
         system_prompt = _build_router_prompt(
             report_generated=report_generated,
             material_snapshot_ready=material_snapshot_ready,
@@ -339,6 +407,7 @@ class REPORTAgent(DomainAgent):
                 route_to_image,
                 route_to_orchestrator,
                 route_to_report_interaction,
+                route_to_edit_report,
                 route_to_generate_report,
                 route_to_manage_materials,
                 route_to_qa_problem,
@@ -363,8 +432,17 @@ class REPORTAgent(DomainAgent):
                     return {
                         "messages": [AIMessage(content=_report_not_generated_message())],
                         "report_generated": False,
+                        "route_decision": {"route": "report_interaction", "source": "gate_blocked"},
                     }
-                return route_to_report_interaction.invoke(tool_call)
+                return _route_to_report_interaction_command()
+            if selected_tool_name == "route_to_edit_report":
+                if not report_generated:
+                    return {
+                        "messages": [AIMessage(content="当前会话还没有生成报告，不能修改报告。请先生成报告后再发起编辑。")],
+                        "report_generated": False,
+                        "route_decision": {"route": "edit_report", "source": "gate_blocked"},
+                    }
+                return _route_to_edit_report_with_text(last_user_text)
             if selected_tool_name == "route_to_generate_report":
                 return route_to_generate_report.invoke(tool_call)
             if selected_tool_name == "route_to_manage_materials":
@@ -372,14 +450,7 @@ class REPORTAgent(DomainAgent):
             if selected_tool_name == "route_to_qa_problem":
                 return route_to_qa_problem.invoke(tool_call)
 
-        return route_to_orchestrator.invoke(
-            {
-                "name": "route_to_orchestrator",
-                "args": {},
-                "id": "call_required_tool_fallback_orchestrator",
-                "type": "tool_call",
-            }
-        )
+        return _unclear_route_result()
 
     def build_graph(self, checkpointer: BaseCheckpointSaver = None, backend=None):
         agent = StateGraph(ReportState)

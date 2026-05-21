@@ -54,9 +54,9 @@ class WriterArtifactStoreToolImpl(BaseTool[WriterArtifactStoreInput, WriterArtif
 
 
 def default_writer_output_dir() -> Path:
-    """返回 orchestrator/output 下的 writer 中间产物目录。"""
+    """返回 orchestrator writer 中间产物默认目录。"""
     return (
-        Path(__file__).resolve().parents[4]
+        Path(__file__).resolve().parents[3]
         / "workflows"
         / "orchestrator"
         / "output"

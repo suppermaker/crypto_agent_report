@@ -80,21 +80,12 @@ from .runtime import (
     build_default_report_client_provider,
 )
 from .sessions import FileSessionStore, ToolSessionStore, build_report_image_session_store
-
-
-def build_default_tool_registry() -> ToolRegistry:
-    registry = ToolRegistry()
-    registry.register(FileReadTool)
-    registry.register(ImageAgentTool)
-    registry.register(AttachmentInfoTool)
-    registry.register(CoreInfoChapterMapTool)
-    registry.register(DocumentEmbeddingTool)
-    registry.register(StructuredInfoExtractTool)
-    registry.register(DependencyContextTool)
-    registry.register(WriterArtifactStoreTool)
-    registry.register(ImageSessionReadTool)
-    registry.register(ScoreSummaryTool)
-    return registry
+from .registries import (
+    build_default_tool_registry,
+    build_material_tool_registry,
+    build_orchestrator_public_tool_registry,
+    build_writer_tool_registry,
+)
 
 
 def build_default_orchestrator_adapter() -> OrchestratorToolAdapter:
@@ -185,5 +176,8 @@ __all__ = [
     "ReportVectorStoreRuntime",
     "build_default_report_client_provider",
     "build_default_tool_registry",
+    "build_material_tool_registry",
+    "build_orchestrator_public_tool_registry",
+    "build_writer_tool_registry",
     "build_default_orchestrator_adapter",
 ]

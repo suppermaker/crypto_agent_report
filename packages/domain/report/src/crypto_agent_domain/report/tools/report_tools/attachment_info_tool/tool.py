@@ -37,12 +37,17 @@ class AttachmentInfoToolImpl(BaseTool[AttachmentInfoInput, AttachmentInfoOutput]
         current_files: list[dict[str, Any]] = []
         parse_errors: list[str] = []
 
-        for message in args.messages:
+        messages = list(args.messages)
+        if messages:
+            messages = [messages[-1]]
+        for message in messages:
+            parsed_files: list[dict[str, Any]] = []
             content = _message_content(message)
-            if content is None or content == "":
-                continue
-            parsed_files, errors = _extract_files_from_content(content)
-            parse_errors.extend(errors)
+            if content is not None and content != "":
+                content_files, errors = _extract_files_from_content(content)
+                parse_errors.extend(errors)
+                parsed_files.extend(content_files)
+            parsed_files.extend(_message_file_fields(message))
             for file_item in parsed_files:
                 file_item = _normalize_file_item(file_item)
                 if _is_new_file(file_item, file_list):
@@ -78,6 +83,35 @@ def _message_content(message: Any) -> Any:
     if isinstance(message, dict):
         return message.get("content")
     return getattr(message, "content", None)
+
+
+def _message_file_fields(message: Any) -> list[dict[str, Any]]:
+    fields: list[Any] = []
+    if isinstance(message, dict):
+        fields.extend([message.get("files"), message.get("attachments")])
+        metadata = message.get("metadata")
+        additional_kwargs = message.get("additional_kwargs")
+        if isinstance(metadata, dict):
+            fields.extend([metadata.get("files"), metadata.get("attachments")])
+        if isinstance(additional_kwargs, dict):
+            fields.extend([additional_kwargs.get("files"), additional_kwargs.get("attachments")])
+    else:
+        fields.extend([getattr(message, "files", None), getattr(message, "attachments", None)])
+        metadata = getattr(message, "metadata", None)
+        additional_kwargs = getattr(message, "additional_kwargs", None)
+        if isinstance(metadata, dict):
+            fields.extend([metadata.get("files"), metadata.get("attachments")])
+        if isinstance(additional_kwargs, dict):
+            fields.extend([additional_kwargs.get("files"), additional_kwargs.get("attachments")])
+    files: list[dict[str, Any]] = []
+    for field in fields:
+        if isinstance(field, dict) and isinstance(field.get("files"), list):
+            field = field.get("files")
+        if isinstance(field, list):
+            for item in field:
+                if isinstance(item, dict):
+                    files.append({**item, "_source": "message_field"})
+    return files
 
 
 def _extract_files_from_content(content: Any) -> tuple[list[dict[str, Any]], list[str]]:
@@ -116,6 +150,7 @@ def _normalize_file_item(item: dict[str, Any]) -> dict[str, Any]:
     if isinstance(nested, dict):
         output = {**nested, **output}
         output.pop("file", None)
+    source = output.pop("_source", None)
     filename = output.get("filename") or output.get("name")
     if filename is not None:
         output["filename"] = str(filename)
@@ -123,6 +158,8 @@ def _normalize_file_item(item: dict[str, Any]) -> dict[str, Any]:
             output["name"] = str(filename)
     if output.get("id") is not None:
         output["id"] = str(output["id"])
+    if source == "message_field":
+        output.setdefault("data", {})
     return output
 
 
