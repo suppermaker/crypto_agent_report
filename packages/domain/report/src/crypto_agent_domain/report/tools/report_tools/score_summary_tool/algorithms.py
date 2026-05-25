@@ -726,11 +726,25 @@ def calculate_front_overall_3_1(all_data: Dict[str, Any], state_info: Dict[str, 
     return result
 
 def calculate_front_overall_3_10(all_data: Dict[str, Any], state_info: Dict[str, Any]) -> Dict[str, Any]:
+    system_name = (
+        all_data.get("section_7", {}).get("var_7_content_1", {}).get("v2")
+        or state_info.get("系统名称")
+        or "【系统名称】"
+    )
     return {"var_0_context_3_10": {
-        "v1": state_info.get("系统名称", "【系统名称】"),
+        "v1": system_name,
         "v2": all_data.get("section_7", {}).get("var_7_content_1", {}).get("v5", "符合"),
-        "v3": str(state_info.get("system_level", "三"))
+        "v3": "三",
     }}
+
+
+def _normalize_level_text(value: Any) -> str:
+    text = _text(value, "").strip()
+    if not text:
+        return "三"
+    text = text.replace("第", "").replace("级别", "").replace("等级", "").replace("级", "").strip()
+    mapping = {"1": "一", "2": "二", "3": "三", "4": "四", "5": "五"}
+    return mapping.get(text, text)
 
 
 OVERALL_PROBLEM_MARKERS = ("存在问题：", "存在问题:", "建议：", "建议:", "风险：", "风险:", "风险分析：", "风险分析:", "整改建议：", "整改建议:", "不符合原因")

@@ -6,8 +6,15 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
 
 from ..context import ReportState
-from ..runtime_config import _build_download_ref, _build_lifecycle_store, _configurable, _lifecycle_runtime_config
+from ..runtime_config import (
+    DEFAULT_RUNTIME_ROOT,
+    _build_download_ref,
+    _build_lifecycle_store,
+    _configurable,
+    _lifecycle_runtime_config,
+)
 from ..services import ReportPublishingInput, ReportPublishingService
+from ..services.output_retention import cleanup_output_retention
 from .base import _emit_content, _fail_lifecycle_stage, _intent_from_state, _session_from_state
 
 async def publish_report_node(state: ReportState, config: RunnableConfig) -> dict[str, Any]:
@@ -46,6 +53,7 @@ async def publish_report_node(state: ReportState, config: RunnableConfig) -> dic
         loaded.active_version_id or "",
     )
     final_download_ref = artifact.download_ref or download_ref
+    cleanup_output_retention(cfg.get("report_runtime_root") or state.get("report_runtime_root") or DEFAULT_RUNTIME_ROOT)
     final_message = (
         "🎉 **报告生成与审核通过**\n"
         f"✅ **报告版本**: {loaded.active_version_id}\n"

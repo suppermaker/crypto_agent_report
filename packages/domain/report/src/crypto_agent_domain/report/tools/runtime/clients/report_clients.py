@@ -52,7 +52,7 @@ class MilvusVectorStoreSpec:
 
 
 PREPROCESSOR_CHAT_MODEL = ChatModelSpec(
-    model="qwen3-max",
+    model="qwen3.7-max",
     temperature=0,
     timeout_seconds=300.0,
     max_retries=1,
@@ -62,7 +62,7 @@ PREPROCESSOR_CHAT_MODEL = ChatModelSpec(
     max_tokens_env="REPORT_PREPROCESSOR_LLM_MAX_TOKENS",
 )
 WRITER_CHAT_MODEL = ChatModelSpec(
-    model="qwen-max",
+    model="qwen3.7-max",
     temperature=0.1,
     timeout_seconds=300.0,
     max_retries=1,
