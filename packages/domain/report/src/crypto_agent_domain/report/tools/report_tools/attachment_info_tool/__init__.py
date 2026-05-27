@@ -1,9 +1,3 @@
-from .tool import AttachmentInfoTool, AttachmentInfoToolClass
-from .types import AttachmentInfoInput, AttachmentInfoOutput
+from crypto_agent_domain.report.capabilities.attachment_info_tool import *
 
-__all__ = [
-    "AttachmentInfoInput",
-    "AttachmentInfoOutput",
-    "AttachmentInfoTool",
-    "AttachmentInfoToolClass",
-]
+__all__ = [name for name in globals() if not name.startswith("_")]

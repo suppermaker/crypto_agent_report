@@ -1,21 +1,3 @@
-from __future__ import annotations
+from crypto_agent_domain.report.capabilities.core_info_chapter_map_tool.types import *
 
-from typing import Any
-
-from pydantic import BaseModel, ConfigDict, Field
-
-
-class CoreInfoChapterMapInput(BaseModel):
-    """字段到第二章章节映射工具输入。"""
-
-    model_config = ConfigDict(extra="ignore")
-
-    merged_info: dict[str, Any] = Field(default_factory=dict)
-
-
-class CoreInfoChapterMapOutput(BaseModel):
-    """字段到第二章章节映射工具输出。"""
-
-    model_config = ConfigDict(extra="ignore")
-
-    chapter_patch: dict[str, dict[str, Any]] = Field(default_factory=dict)
+__all__ = [name for name in globals() if not name.startswith("_")]

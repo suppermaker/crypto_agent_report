@@ -1,4 +1,3 @@
-from .chapter import REPORT_STRUCTURE
-from .schema import CHAPTER_SCHEMAS, ChapterSchema, get_schema
+from crypto_agent_domain.report.domain.report_schema import *
 
-__all__ = ["REPORT_STRUCTURE", "CHAPTER_SCHEMAS", "ChapterSchema", "get_schema"]
+__all__ = [name for name in globals() if not name.startswith("_")]

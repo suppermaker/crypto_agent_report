@@ -1,3 +1,3 @@
-from .loader import PROMPTS_DIR, load_prompt
+from crypto_agent_domain.report.domain.report_prompt_loader import *
 
-__all__ = ["PROMPTS_DIR", "load_prompt"]
+__all__ = [name for name in globals() if not name.startswith("_")]

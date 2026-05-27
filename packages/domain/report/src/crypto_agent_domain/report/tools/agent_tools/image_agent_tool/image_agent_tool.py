@@ -4,7 +4,7 @@ from typing import Any
 
 from ...base import PermissionResult, ToolResult, ValidationResult
 from ...core import BaseTool, ToolExecutionContext, ToolExposure
-from ...runtime import build_default_report_client_provider
+from crypto_agent_domain.report.integrations import build_default_report_client_provider
 from ...sessions import build_report_image_session_store
 from .constants import IMAGE_AGENT_MAX_RESULT_SIZE_CHARS, IMAGE_AGENT_TOOL_NAME
 from .runtime import run_image_agent

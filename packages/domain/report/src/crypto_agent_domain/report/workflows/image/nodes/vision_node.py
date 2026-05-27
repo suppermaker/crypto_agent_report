@@ -25,7 +25,7 @@ from ....tools.sessions import (
     cleanup_report_image_sessions,
     image_session_key,
 )
-from ....tools.runtime import ReportHttpClient, build_default_report_client_provider
+from ....integrations import ReportHttpClient, build_default_report_client_provider
 
 # ================= 配置区域 =================
 _last_cleanup_time = 0

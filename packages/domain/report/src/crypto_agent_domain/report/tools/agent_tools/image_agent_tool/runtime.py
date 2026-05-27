@@ -4,7 +4,7 @@ import asyncio
 import re
 from typing import Any
 
-from ...runtime import ReportHttpClient, build_default_report_client_provider
+from crypto_agent_domain.report.integrations import ReportHttpClient, build_default_report_client_provider
 from ...sessions import ToolSessionStore, image_session_key
 from .clients import call_qwen_vl, extract_all_images_from_message, extract_images_from_stream
 from .constants import (

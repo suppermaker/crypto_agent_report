@@ -11,7 +11,7 @@ from typing import Any
 
 from PIL import Image
 
-from ...runtime import ReportHttpClient, build_default_report_client_provider
+from crypto_agent_domain.report.integrations import ReportHttpClient, build_default_report_client_provider
 from .clients import call_qwen_text
 from .constants import CANDIDATE_UPLOAD_DIRS, OPENWEBUI_API_KEY, OPENWEBUI_BASE_URL
 

@@ -11,7 +11,7 @@ import docx
 import fitz
 import openpyxl
 
-from ...runtime import build_default_report_client_provider
+from crypto_agent_domain.report.integrations import build_default_report_client_provider
 from .constants import SECTION_MAPPING
 
 

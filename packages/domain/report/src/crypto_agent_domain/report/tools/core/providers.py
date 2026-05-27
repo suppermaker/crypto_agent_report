@@ -72,7 +72,7 @@ class DefaultOrchestratorContextProvider(ContextProvider):
                 "prompt": runtime_params.get("prompt", ""),
             }
         if not ctx_buffer and section_task:
-            from crypto_agent_domain.report.workflows.orchestrator.context import build_ctx_buffer
+            from crypto_agent_domain.report.workflows.report_lifecycle.context import build_ctx_buffer
 
             ctx_buffer = build_ctx_buffer(
                 runtime_state,

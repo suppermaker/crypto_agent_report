@@ -3,7 +3,7 @@ from __future__ import annotations
 from .agent_tools import ImageAgentTool
 from .core import ToolRegistry
 from .file_tools import FileReadTool
-from .report_tools import (
+from crypto_agent_domain.report.capabilities import (
     AttachmentInfoTool,
     CoreInfoChapterMapTool,
     DependencyContextTool,
