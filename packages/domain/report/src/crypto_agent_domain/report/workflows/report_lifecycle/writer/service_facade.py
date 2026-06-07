@@ -10,6 +10,10 @@ from crypto_agent_domain.report.domain.score_summary.algorithms import (
     post_process_section_6,
 )
 from crypto_agent_domain.report.domain.score_summary.section_6_risk import assemble_section_6_from_texts
+from crypto_agent_domain.report.domain.assessment_objects.validation import (
+    AssessmentObjectConsistencyError,
+    validate_assessment_object_consistency,
+)
 
 from ..lifecycle import ErrorCode, QualityGateResult, ReportSession, ServiceResult
 from ..lifecycle.errors import sanitize_error_details
@@ -174,22 +178,29 @@ def _post_process_chapter_payload(
     chapter_payload: dict[str, Any],
     all_data: dict[str, Any],
 ) -> dict[str, Any]:
+    processed = chapter_payload
     if chapter_id.startswith("appendix_a_"):
-        return normalize_appendix_scores(
+        processed = normalize_appendix_scores(
             chapter_id=chapter_id,
             chapter_payload=chapter_payload,
             generated_data=all_data,
         )
-    if chapter_id == "section_6":
+    elif chapter_id == "section_6":
         if "risk_texts" in chapter_payload:
             try:
-                return assemble_section_6_from_texts(chapter_payload, all_data)
+                processed = assemble_section_6_from_texts(chapter_payload, all_data)
             except ValueError as exc:
                 raise ChapterWritingError(chapter_id, str(exc)) from exc
-        return post_process_section_6(chapter_payload, all_data)
-    if chapter_id.startswith("front_overall_3_"):
-        return post_process_overall_layer(chapter_id, chapter_payload, all_data)
-    return chapter_payload
+        else:
+            processed = post_process_section_6(chapter_payload, all_data)
+    elif chapter_id.startswith("front_overall_3_"):
+        processed = post_process_overall_layer(chapter_id, chapter_payload, all_data)
+
+    try:
+        validate_assessment_object_consistency(chapter_id, processed, all_data)
+    except AssessmentObjectConsistencyError as exc:
+        raise ChapterWritingError(chapter_id, str(exc)) from exc
+    return processed
 
 
 def _resolve_state_info(state: dict[str, Any], chapter_id: str) -> dict[str, Any]:

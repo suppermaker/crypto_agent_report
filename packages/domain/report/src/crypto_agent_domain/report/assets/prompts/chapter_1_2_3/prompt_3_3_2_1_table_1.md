@@ -33,6 +33,15 @@ description: Migrated prompt asset for prompt_3_3_2_1_table_1
   * **config (配置检查)**: 参考样本报告，物理层面通常为 `false`。
   * **tool (工具测试)**: 参考样本报告，物理层面通常为 `false`。
 
+  
+
+### 测评对象标准清单约束
+你将接收到【参考数据：assessment_objects】。本表只能使用 `assessment_objects.physical` 生成 `rooms`。
+- `rooms` 数量必须等于 `assessment_objects.physical` 数量。
+- `name` 必须逐字复用标准清单中的 `name`。
+- 禁止新增、删除、合并、拆分或改写测评对象。
+- `v1` 测评方式优先复用标准清单中对应对象的 `methods`。
+
   ### 变量映射规则 (var_3_3_2_1_table_1)
   请生成包含以下字段的 JSON 对象：
   * `rooms`: 测评对象列表（通常只有1个）。每个对象包含：

@@ -3,6 +3,7 @@ from __future__ import annotations
 from .types import WriterExecutionManifest
 
 DETERMINISTIC_CHAPTER_IDS: set[str] = {
+    "assessment_objects",
     "system_info_table",
     "section_5_2",
     "section_3_1_3",

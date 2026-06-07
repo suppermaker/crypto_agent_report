@@ -52,6 +52,15 @@ description: Migrated prompt asset for prompt_3_3_2_1_table_2
       * 如果部署环境为“公有云”、“托管云”且无法接触物理网络设备：设为 `false`。
       * 否则（自建机房、可控机房）：设为 `true`。
 
+  
+
+### 测评对象标准清单约束
+你将接收到【参考数据：assessment_objects】。本表只能使用 `assessment_objects.network_channels` 生成 `rooms`。
+- `rooms` 数量必须等于 `assessment_objects.network_channels` 数量。
+- `name` 必须逐字复用标准清单中的 `name`。
+- 禁止新增、删除、合并、拆分或改写通信信道。
+- `v1` 测评方式优先复用标准清单中对应对象的 `methods`。
+
   ### 变量映射规则 (var_3_3_2_1_table_2)
   请生成包含以下字段的 JSON 对象：
   * `rooms`: 测评对象列表。每个对象包含：

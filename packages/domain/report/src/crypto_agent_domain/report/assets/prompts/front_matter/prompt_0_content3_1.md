@@ -38,7 +38,7 @@ description: Migrated prompt asset for prompt_0_content3_1
     ### 第三部分：变量映射规则 (var_0_context_3_1)
     请生成包含以下字段的 JSON 对象：
 
-    * `v1`: 级别 (字符串，如 "三"；无证据则为 "未提供")
+    * `v1`: 级别 (字符串，如 "三"；无证据则为 "未提供"),固定为三
     * `v2`: 总指标数 (整数)
     * `v3`: 不适用数 (整数)
     * `v4`: 特殊指标数 (整数)
@@ -53,7 +53,7 @@ description: Migrated prompt asset for prompt_0_content3_1
     ```json
     {
       "var_0_context_3_1": {
-        "v1": "未提供",
+        "v1": "三",
         "v2": 41,
         "v3": 5,
         "v4": 0,

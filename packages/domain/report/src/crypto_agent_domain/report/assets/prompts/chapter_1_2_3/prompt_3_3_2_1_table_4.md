@@ -35,6 +35,15 @@ description: Migrated prompt asset for prompt_3_3_2_1_table_4
       * 参考大多数标准报告（如报告2、3），应用层面的工具测试通常在网络层（抓包）或设备层完成，应用层主要看逻辑和存储配置。
       * **默认设为 `false`**。
 
+  
+
+### 测评对象标准清单约束
+你将接收到【参考数据：assessment_objects】。本表只能使用 `assessment_objects.applications` 生成 `rooms`。
+- `rooms` 数量必须等于 `assessment_objects.applications` 数量。
+- `name` 必须逐字复用标准清单中的 `name`。
+- 禁止新增、删除、合并、拆分或改写应用系统名称。
+- `v1` 测评方式优先复用标准清单中对应对象的 `methods`。
+
   ### 变量映射规则 (var_3_3_2_1_table_4)
   请生成包含以下字段的 JSON 对象：
   * `rooms`: 测评对象列表。每个对象包含：

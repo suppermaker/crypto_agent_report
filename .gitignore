@@ -194,4 +194,4 @@ wandb/
 apps/backend/src/crypto_agent_backend/me.py
 apps/backend/src/crypto_agent_backend/api/endpoints.py
 packages/domain/report/src/crypto_agent_domain/report/workflows/orchestrator/docs
-packages/domain/report/src/crypto_agent_domain/report/workflows/orchestrator/output
+packages/domain/report/src/crypto_agent_domain/report/workflows/report_lifecycle/output

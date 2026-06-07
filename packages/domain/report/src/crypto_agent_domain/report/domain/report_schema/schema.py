@@ -10,6 +10,11 @@ class ChapterSchema(BaseModel):
     dep_pictures: Optional[List[str]] = None  # 依赖的图片变量ID（从 sessions_data 中读取）
 
 CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
+    "assessment_objects": ChapterSchema(
+        prompts=[],
+        key_info_filter=None,
+        dep_chapters=[],
+    ),
     # === A.1 物理和环境安全 ===
     "appendix_a_1": ChapterSchema(
         prompts=["prompt_A_1_table1"],
@@ -22,7 +27,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
             "是否有视频监控记录，视频记录完整性",
             "电子门禁和视频监控系统的后台存储日志，是否通过密码技术（如摘要、签名）防止被篡改"
         ],
-        dep_chapters=[],
+        dep_chapters=["assessment_objects"],
         dep_pictures=["var_A_1_images"]
     ),
     # === A.2 网络和通信安全 ===
@@ -37,7 +42,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
             "对外部设备接入内部网络，是否有证书认证或其他密码身份鉴别手段", 
             "防火墙或网关的访问控制策略列表是否做了完整性保护"  
         ],
-        dep_chapters=[],
+        dep_chapters=["assessment_objects"],
         dep_pictures=["var_A_2_images"]
     ),
 
@@ -53,7 +58,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
             "系统日志、安全标记、重要可执行程序（如内核文件、关键服务）是否定期生成哈希值或签名以检测完整性",
             "应用层权限表（ACL）和安全标记是否进行了防篡改保护"    
         ],
-        dep_chapters=[],
+        dep_chapters=["assessment_objects"],
         dep_pictures=["var_A_3_images"]
     ),
 
@@ -70,7 +75,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
             "重要数据存储和传输时，是否附带了MAC（消息鉴别码）或电子签名",
             "业务流程中是否涉及电子签名、电子印章或时间戳"
         ],
-        dep_chapters=["appendix_a_2"],
+        dep_chapters=["assessment_objects", "appendix_a_2"],
         dep_pictures=["var_A_4_images"]
     ),
     # === A.5 管理制度 ===
@@ -370,7 +375,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
             "数据库中敏感字段（或文件系统）是否加密，存储在什么介质上",
             "是否有物理环境、外部接入、数据存储"
         ], 
-        dep_chapters=[]
+        dep_chapters=["assessment_objects"]
     ),
 
 
@@ -485,7 +490,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
             "是否有专门的密钥管理规程文档",
             "密钥管理制度"
             ], 
-        dep_chapters=["section_4_2_1_1"]
+        dep_chapters=["section_4_2_1_1", "appendix_a_5"]
     ),
 
     "section_4_2_2_1": ChapterSchema( # 人员管理
@@ -499,7 +504,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
             "系统名称",
             "全套密码安全管理制度"
             ], 
-        dep_chapters=["section_4_2_2_1"]
+        dep_chapters=["section_4_2_2_1", "appendix_a_6"]
     ),
     "section_4_2_3_1": ChapterSchema( # 建设运行
         prompts=["prompt_4_2_3_1_table1"],
@@ -513,7 +518,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
             "全套密码安全管理制度",
             "系统使用了哪些密码产品，是否具备《商用密码产品认证证书》"
             ], 
-        dep_chapters=["section_4_2_3_1"]
+        dep_chapters=["section_4_2_3_1", "appendix_a_7"]
     ),
     "section_4_2_4_1": ChapterSchema( # 应急处置
         prompts=["prompt_4_2_4_1_table1"],
@@ -526,7 +531,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
             "系统名称",
             "全套密码安全管理制度"
             ], 
-        dep_chapters=["section_4_2_4_1"]
+        dep_chapters=["section_4_2_4_1", "appendix_a_8"]
     ),
     # --- 第五、六、七章 ---
     "section_5_1": ChapterSchema(

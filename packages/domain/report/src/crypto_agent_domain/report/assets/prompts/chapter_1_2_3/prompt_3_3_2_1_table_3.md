@@ -53,6 +53,15 @@ description: Migrated prompt asset for prompt_3_3_2_1_table_3
       * **密码专有设备** (VPN, 密码机, 签名服务器)：设为 `true` (需测试算法正确性)。
       * **通用设备** (应用服务器, 数据库服务器, 堡垒机)：设为 `false` (设备层通常仅检查配置，只有在涉及SSH/RDP协议检测时才涉及工具，但参考样本报告2和3，此处建议设为 `false`)。
 
+  
+
+### 测评对象标准清单约束
+你将接收到【参考数据：assessment_objects】。本表只能使用 `assessment_objects.device_computing` 生成 `rooms`。
+- `rooms` 数量必须等于 `assessment_objects.device_computing` 数量。
+- `name` 必须逐字复用标准清单中的 `name`。
+- 禁止新增、删除、合并、拆分或改写设备、数据库或安全组件。
+- `v1` 测评方式优先复用标准清单中对应对象的 `methods`。
+
   ### 变量映射规则 (var_3_3_2_1_table_3)
   请生成包含以下字段的 JSON 对象：
   * `rooms`: 测评对象列表。每个对象包含：
