@@ -63,7 +63,6 @@ async def publish_report_node(state: ReportState, config: RunnableConfig) -> dic
     cleanup_output_retention(cfg.get("report_runtime_root") or state.get("report_runtime_root") or DEFAULT_RUNTIME_ROOT)
     final_message = (
         "🎉 **报告生成与审核通过**\n"
-        f"✅ **报告版本**: {loaded.active_version_id}\n"
         f"📥 **下载链接**: {final_download_ref}"
     )
     await _emit_content(final_message, config)
