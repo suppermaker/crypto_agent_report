@@ -15,36 +15,43 @@ from ..runtime_config import (
 )
 from ..services import ReportPublishingInput, ReportPublishingService
 from ..services.output_retention import cleanup_output_retention
-from .base import _emit_content, _fail_lifecycle_stage, _intent_from_state, _session_from_state
+from .base import (
+    _emit_content,
+    _fail_lifecycle_stage,
+    _intent_from_state,
+    _session_from_state,
+)
 
 async def publish_report_node(state: ReportState, config: RunnableConfig) -> dict[str, Any]:
     session = _session_from_state(state)
     runtime_config = _lifecycle_runtime_config(state, config)
     store = _build_lifecycle_store(runtime_config)
     cfg = _configurable(runtime_config)
-    await _emit_content("正在发布报告版本...\n", config)
     final_report_path = str(state.get("final_report_path") or state.get("report_draft_path"))
     download_ref = str(cfg.get("download_ref") or state.get("download_ref") or _build_download_ref(final_report_path, cfg))
-    result = await ReportPublishingService(lifecycle_store=store).publish(
-        session,
-        ReportPublishingInput(
-            report_id=cfg.get("report_id") or state.get("report_id"),
-            parent_version_id=cfg.get("parent_version_id") or state.get("parent_version_id"),
-            writer_artifact_ref=state.get("generated_data_path"),
-            generated_data_path=state.get("generated_data_path"),
-            generated_data_roots=list(cfg.get("generated_data_roots") or []),
-            report_draft_path=state.get("report_draft_path"),
-            report_draft_roots=list(cfg.get("report_draft_roots") or cfg.get("render_output_roots") or []),
-            final_report_path=final_report_path,
-            final_report_roots=list(cfg.get("final_report_roots") or cfg.get("report_draft_roots") or []),
-            download_ref=download_ref,
-            audit_result=state.get("audit_result"),
-            user_intent=_intent_from_state(state),
-            section_titles=dict(cfg.get("section_titles") or {}),
-        ),
+    publishing_input = ReportPublishingInput(
+        report_id=cfg.get("report_id") or state.get("report_id"),
+        parent_version_id=cfg.get("parent_version_id") or state.get("parent_version_id"),
+        writer_artifact_ref=state.get("generated_data_path"),
+        generated_data_path=state.get("generated_data_path"),
+        generated_data_roots=list(cfg.get("generated_data_roots") or []),
+        report_draft_path=state.get("report_draft_path"),
+        report_draft_roots=list(cfg.get("report_draft_roots") or cfg.get("render_output_roots") or []),
+        final_report_path=final_report_path,
+        final_report_roots=list(cfg.get("final_report_roots") or cfg.get("report_draft_roots") or []),
+        download_ref=download_ref,
+        audit_result=state.get("audit_result"),
+        user_intent=_intent_from_state(state),
+        section_titles=dict(cfg.get("section_titles") or {}),
     )
+    await _emit_content("正在发布报告版本...\n", config)
+    result = await ReportPublishingService(lifecycle_store=store).publish(session, publishing_input)
     if result.status != "succeeded":
-        return await _fail_lifecycle_stage(stage_label="报告发布", result=result, config=config)
+        return await _fail_lifecycle_stage(
+            stage_label="报告发布",
+            result=result,
+            config=config,
+        )
 
     loaded = await store.load_session(session.thread_id, session.owner_user_id)
     artifact = await store.load_artifact_index(
@@ -73,5 +80,6 @@ async def publish_report_node(state: ReportState, config: RunnableConfig) -> dic
         "final_message": final_message,
         "messages": [AIMessage(content=final_message)],
         "lifecycle_status": "passed",
+        "process_logs_fold_open": False,
         "report_generated": True,
     }

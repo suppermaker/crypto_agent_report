@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -48,11 +49,35 @@ async def _emit_content(message: str, config: RunnableConfig | dict[str, Any] | 
     )
 
 
+async def _emit_thinking_start(config: RunnableConfig | dict[str, Any] | None) -> None:
+    callback_manager = get_async_callback_manager_for_config(ensure_config(config))
+    if callback_manager.parent_run_id is None:
+        return
+    await adispatch_custom_event("thinking::beginning", {}, config=config)
+
+
+async def _emit_thinking_end(config: RunnableConfig | dict[str, Any] | None) -> None:
+    callback_manager = get_async_callback_manager_for_config(ensure_config(config))
+    if callback_manager.parent_run_id is None:
+        return
+    await adispatch_custom_event("thinking::ending", {}, config=config)
+
+
+@asynccontextmanager
+async def _fold_process_logs(config: RunnableConfig | dict[str, Any] | None):
+    await _emit_thinking_start(config)
+    try:
+        yield
+    finally:
+        await _emit_thinking_end(config)
+
+
 async def _fail_lifecycle_stage(
     *,
     stage_label: str,
     result: ServiceResult,
     config: RunnableConfig | dict[str, Any] | None,
+    close_process_logs: bool = False,
 ) -> dict[str, Any]:
     message = _format_lifecycle_failure_message(stage_label, result)
     LOGGER.error(
@@ -61,8 +86,15 @@ async def _fail_lifecycle_stage(
         result.error_code,
         result.error_details,
     )
+    if close_process_logs:
+        await _emit_thinking_end(config)
     await _emit_content(f"{message}\n", config)
-    return {"service_result": result, "lifecycle_status": "failed", "messages": [AIMessage(content=message)]}
+    return {
+        "service_result": result,
+        "lifecycle_status": "failed",
+        "process_logs_fold_open": False,
+        "messages": [AIMessage(content=message)],
+    }
 
 
 def _format_lifecycle_failure_message(stage_label: str, result: ServiceResult) -> str:

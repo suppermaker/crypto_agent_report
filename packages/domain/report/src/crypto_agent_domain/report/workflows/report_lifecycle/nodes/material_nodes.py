@@ -24,7 +24,7 @@ from ..services import (
     normalized_file_descriptors_from_sources,
     resolved_files_from_sources,
 )
-from .base import _emit_content, _intent_from_state, _last_user_text, _session_from_state
+from .base import _emit_content, _fold_process_logs, _intent_from_state, _last_user_text, _session_from_state
 
 STRUCTURED_INFO_CHUNK_SIZE = 20_000
 
@@ -215,9 +215,6 @@ async def ingest_materials_node(state: ReportState, config: RunnableConfig) -> d
             "lifecycle_status": "failed",
             "messages": [AIMessage(content=message)],
         }
-    if text_chunks and prompts:
-        await _emit_content("正在提取并合并结构化信息...\n", config)
-
     async def progress(message: str) -> None:
         await _emit_content(f"{message}\n", config)
 
@@ -238,7 +235,10 @@ async def ingest_materials_node(state: ReportState, config: RunnableConfig) -> d
         context_state=dict(runtime_state),
         progress_callback=progress,
     )
-    result = await MaterialIngestionService(lifecycle_store=store).ingest(session, payload)
+    async with _fold_process_logs(config):
+        if text_chunks and prompts:
+            await _emit_content("正在提取并合并结构化信息...\n", config)
+        result = await MaterialIngestionService(lifecycle_store=store).ingest(session, payload)
     if result.status != "succeeded":
         reason = str(result.message or "").strip()
         if reason:

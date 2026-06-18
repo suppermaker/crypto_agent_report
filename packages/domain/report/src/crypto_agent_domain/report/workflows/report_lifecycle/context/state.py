@@ -67,6 +67,7 @@ class ReportState(TypedDict, total=False):
     collection_url: Annotated[str, replace]
     lifecycle_status: Annotated[str, replace]
     lifecycle_error: Annotated[dict[str, Any], replace]
+    process_logs_fold_open: Annotated[bool, replace]
     active_report_id: Annotated[str, replace]
     active_version_id: Annotated[str, replace]
     report_generated: Annotated[bool, replace]

@@ -21,7 +21,14 @@ from ..services import (
     ReportRenderingInput,
     ReportRenderingService,
 )
-from .base import _emit_content, _fail_lifecycle_stage, _last_user_text, _session_from_state
+from .base import (
+    _emit_content,
+    _emit_thinking_end,
+    _emit_thinking_start,
+    _fail_lifecycle_stage,
+    _last_user_text,
+    _session_from_state,
+)
 from .material_nodes import _data_collection_input
 
 DOCX_PATH_PATTERN = re.compile(r"(?P<path>(?:[~./]|[A-Za-z0-9_\-\u4e00-\u9fff])[^\s，,；;。\n\r]*?\.docx)")
@@ -68,11 +75,13 @@ async def missing_generation_context_node(state: ReportState, config: RunnableCo
 async def prepare_generation_context_node(state: ReportState, config: RunnableConfig) -> dict[str, Any]:
     session = _session_from_state(state)
     cfg = _configurable(_lifecycle_runtime_config(state, config))
+    await _emit_thinking_start(config)
     await _emit_content("正在读取已确认的报告数据...\n", config)
     result = await DataCollectionService().load_for_generation(session, _data_collection_input(state, cfg))
     if result.status != "succeeded":
         initial_generated_data = dict(state.get("initial_generated_data") or cfg.get("initial_generated_data") or {})
         if initial_generated_data:
+            await _emit_content("使用请求中提供的初始报告数据继续生成。\n", config)
             return {
                 "service_result": result,
                 "key_info_chapter": dict(state.get("key_info_chapter") or cfg.get("key_info_chapter") or {}),
@@ -82,10 +91,17 @@ async def prepare_generation_context_node(state: ReportState, config: RunnableCo
                     state.get("system_key_info_chapter2") or cfg.get("system_key_info_chapter2") or {}
                 ),
                 "collection_source": "initial_generated_data",
+                "process_logs_fold_open": True,
             }
+        await _emit_thinking_end(config)
         message = "报告生成未开始：尚未找到已提取或已确认的报告数据。请先提供材料完成信息提取。"
         await _emit_content(message, config)
-        return {"service_result": result, "lifecycle_status": "failed", "messages": [AIMessage(content=message)]}
+        return {
+            "service_result": result,
+            "lifecycle_status": "failed",
+            "process_logs_fold_open": False,
+            "messages": [AIMessage(content=message)],
+        }
     data = dict(result.data)
     source = data.get("collection_source") or "unknown"
     await _emit_content(f"已读取报告数据，来源：{source}。\n", config)
@@ -97,6 +113,7 @@ async def prepare_generation_context_node(state: ReportState, config: RunnableCo
         "system_key_info_chapter2": data.get("system_key_info_chapter2", {}),
         "collection_source": data.get("collection_source"),
         "collection_url": data.get("collection_url"),
+        "process_logs_fold_open": True,
     }
 
 
@@ -108,13 +125,19 @@ async def plan_report_node(state: ReportState, config: RunnableConfig) -> dict[s
         ReportPlanningInput(chapter_ids=list(chapter_ids) if chapter_ids else None)
     )
     if result.status != "succeeded":
-        return await _fail_lifecycle_stage(stage_label="报告章节计划生成", result=result, config=config)
+        return await _fail_lifecycle_stage(
+            stage_label="报告章节计划生成",
+            result=result,
+            config=config,
+            close_process_logs=bool(state.get("process_logs_fold_open")),
+        )
     await _emit_content(f"已生成报告章节计划，共 {len(result.data['report_plan'])} 个章节。\n", config)
     return {
         "service_result": result,
         "report_plan": result.data["report_plan"],
         "chapter_specs": result.data["chapter_specs"],
         "dependency_map": result.data["dependency_map"],
+        "process_logs_fold_open": True,
     }
 
 
@@ -122,7 +145,6 @@ async def write_chapters_node(state: ReportState, config: RunnableConfig) -> dic
     session = _session_from_state(state)
     cfg = _configurable(_lifecycle_runtime_config(state, config))
     generation_mode = _chapter_generation_mode(state, cfg)
-    await _emit_content("开始生成报告正文...\n", config)
 
     async def progress(message: str) -> None:
         await _emit_content(f"{message}\n", config)
@@ -130,6 +152,7 @@ async def write_chapters_node(state: ReportState, config: RunnableConfig) -> dic
     writer_llm = cfg.get("writer_llm")
     if generation_mode == "with_llm" and writer_llm is None:
         writer_llm = build_default_report_client_provider().build_writer_llm()
+    await _emit_content("开始生成报告正文...\n", config)
     result = await ChapterWritingService().write(
         session,
         ChapterWritingInput(
@@ -146,7 +169,12 @@ async def write_chapters_node(state: ReportState, config: RunnableConfig) -> dic
         ),
     )
     if result.status != "succeeded":
-        return await _fail_lifecycle_stage(stage_label="报告正文生成", result=result, config=config)
+        return await _fail_lifecycle_stage(
+            stage_label="报告正文生成",
+            result=result,
+            config=config,
+            close_process_logs=bool(state.get("process_logs_fold_open")),
+        )
     await _emit_content(
         f"报告正文生成完成，已写入 {len(result.data['written_chapter_ids'])} 个章节。\n",
         config,
@@ -156,6 +184,7 @@ async def write_chapters_node(state: ReportState, config: RunnableConfig) -> dic
         "generated_data_path": result.data["generated_data_path"],
         "generated_content": result.data["generated_data"],
         "writer_batches": result.data["writer_batches"],
+        "process_logs_fold_open": True,
     }
 
 
@@ -174,11 +203,17 @@ async def render_report_node(state: ReportState, config: RunnableConfig) -> dict
         )
     )
     if result.status != "succeeded":
-        return await _fail_lifecycle_stage(stage_label="报告模板渲染", result=result, config=config)
+        return await _fail_lifecycle_stage(
+            stage_label="报告模板渲染",
+            result=result,
+            config=config,
+            close_process_logs=bool(state.get("process_logs_fold_open")),
+        )
     await _emit_content("报告模板渲染完成。\n", config)
     return {
         "service_result": result,
         "report_draft_path": result.data["report_draft_path"],
+        "process_logs_fold_open": True,
     }
 
 
@@ -196,10 +231,18 @@ async def audit_report_node(state: ReportState, config: RunnableConfig) -> dict[
         )
     )
     if result.status != "succeeded":
-        return await _fail_lifecycle_stage(stage_label="报告审核", result=result, config=config)
+        return await _fail_lifecycle_stage(
+            stage_label="报告审核",
+            result=result,
+            config=config,
+            close_process_logs=bool(state.get("process_logs_fold_open")),
+        )
     await _emit_content("报告审核完成。\n", config)
+    if state.get("process_logs_fold_open"):
+        await _emit_thinking_end(config)
     return {
         "service_result": result,
         "audit_result": result.data["audit_result"],
         "final_report_path": state.get("report_draft_path"),
+        "process_logs_fold_open": False,
     }
