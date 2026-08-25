@@ -1,11 +1,7 @@
 from .base import (
-    BuiltTool,
     PermissionResult,
-    Tool,
-    ToolDef,
     ToolResult,
     ValidationResult,
-    build_tool,
 )
 from .core import (
     BaseTool,
@@ -130,13 +126,9 @@ def build_default_orchestrator_adapter():
 
 __all__ = [
     "BaseTool",
-    "Tool",
-    "ToolDef",
-    "BuiltTool",
     "ToolResult",
     "ValidationResult",
     "PermissionResult",
-    "build_tool",
     "ContextProvider",
     "DefaultOrchestratorContextProvider",
     "ExecutedToolCall",

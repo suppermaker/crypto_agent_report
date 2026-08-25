@@ -18,9 +18,9 @@ REPORTAgent -> orchestration -> workflows/report_lifecycle | workflows/image | w
 - `integrations/` 放外部 client、runtime provider 和 LLM retry。
 - `assets/prompts/` 与 `assets/templates/` 是运行时 prompt 和 docx 模板的唯一包内资产来源。
 
-## Compatibility
+## Runtime Layout
 
-`workflows/orchestrator` 旧 Python 路径已删除；报告生命周期唯一入口是 `workflows/report_lifecycle`。`tools/report_tools`、`tools/runtime` 和 `routing` 仍仅作为 re-export 兼容入口保留，内部实现不依赖这些旧路径，也不做旧路径资源 fallback。
+报告生命周期唯一入口是 `workflows/report_lifecycle`。领域实现、工具能力和外部集成分别从 `domain`、`capabilities` 和 `integrations` 导入，不再保留旧路径 re-export 包。
 
 ## Development
 

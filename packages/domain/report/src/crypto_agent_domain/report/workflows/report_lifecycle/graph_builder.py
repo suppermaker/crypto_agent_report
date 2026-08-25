@@ -75,4 +75,3 @@ def build_orchestrator_graph():
 
 
 orchestrator = build_orchestrator_graph()
-agent = orchestrator

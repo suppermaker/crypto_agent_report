@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from crypto_agent_domain.report.workflows.orchestrator.prompts import (
+from crypto_agent_domain.report.workflows.report_lifecycle.prompts import (
     ORCHESTRATOR_SYSTEM_PROMPT,
     STABLE_BLOCK,
     build_system_prompt,

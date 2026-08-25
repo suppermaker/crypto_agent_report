@@ -1,5 +1,7 @@
 """Report lifecycle subgraph entrypoint."""
 
-from .graph import agent, orchestrator
+from .graph_builder import orchestrator
+
+agent = orchestrator
 
 __all__ = ["agent", "orchestrator"]

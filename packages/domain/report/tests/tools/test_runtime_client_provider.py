@@ -27,7 +27,7 @@ def test_report_client_provider_uses_named_chat_specs() -> None:
     provider = ReportClientProvider(chat_model_factory=fake_chat_factory)
 
     assert provider.build_preprocessor_llm() == {"model": "qwen3-max", "temperature": 0}
-    assert provider.build_writer_llm() == {"model": "qwen-max", "temperature": 0.1}
+    assert provider.build_writer_llm() == {"model": "qwen3.7-max", "temperature": 0.1}
     assert captured == [PREPROCESSOR_CHAT_MODEL, WRITER_CHAT_MODEL]
 
 
@@ -85,7 +85,7 @@ def test_default_chat_model_uses_bounded_timeout_and_retries(monkeypatch) -> Non
     provider.build_writer_llm()
 
     assert captured == {
-        "model": "qwen-max",
+        "model": "qwen3.7-max",
         "temperature": 0.1,
         "api_key": "test-key",
         "base_url": "https://qwen-proxy.example/v1",

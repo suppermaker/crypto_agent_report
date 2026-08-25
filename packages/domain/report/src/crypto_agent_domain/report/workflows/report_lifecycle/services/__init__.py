@@ -6,7 +6,7 @@ from .planning import ReportChapterPlanItem, ReportPlanningInput, ReportPlanning
 from .chapter_writing import ChapterWritingInput, ChapterWritingResult, ChapterWritingService
 from .data_collection import DataCollectionInput, DataCollectionService
 from .file_resolution import UploadedFileResolutionInput, UploadedFileResolutionResult, UploadedFileResolutionService
-from .material_source_resolution import (
+from crypto_agent_domain.report.domain.material_source import (
     collect_report_material_sources,
     has_completed_material_snapshot,
     has_report_material_source,

@@ -13,11 +13,11 @@ from crypto_agent_domain.report.tools import (
     ToolRegistry,
     WriterArtifactStoreTool,
 )
+from crypto_agent_domain.report.capabilities.image_session_read_tool import default_image_session_dir
+from crypto_agent_domain.report.capabilities.writer_artifact_store_tool import default_writer_output_dir
 from crypto_agent_domain.report.tools.core import ToolExecutionContext
-from crypto_agent_domain.report.tools.report_tools.image_session_read_tool import default_image_session_dir
-from crypto_agent_domain.report.tools.report_tools.writer_artifact_store_tool import default_writer_output_dir
 from crypto_agent_domain.report.tools.sessions import FileSessionStore, image_session_key
-from crypto_agent_domain.report.workflows.report_generation.writer import tools as writer_tools
+from crypto_agent_domain.report.workflows.report_lifecycle.writer.runtime_helpers import build_pictures_context
 
 
 def test_writer_artifact_store_init_load_save(tmp_path: Path) -> None:
@@ -75,7 +75,7 @@ def test_writer_artifact_store_rejects_placeholder_thread_id(tmp_path: Path) -> 
 
 
 def test_writer_artifact_store_default_dir_points_to_writer_output() -> None:
-    assert default_writer_output_dir().as_posix().endswith("/report/workflows/report_generation/writer/output")
+    assert default_writer_output_dir().as_posix().endswith("/report/workflows/report_lifecycle/output/writer")
 
 
 def test_dependency_context_tool_builds_batches_from_explicit_map() -> None:
@@ -171,7 +171,7 @@ def test_image_session_read_tool_reads_context_from_session_store(tmp_path: Path
     asyncio.run(run())
 
 
-def test_legacy_writer_picture_context_uses_session_store(tmp_path: Path) -> None:
+def test_writer_picture_context_uses_session_store(tmp_path: Path) -> None:
     async def prepare() -> FileSessionStore:
         store = FileSessionStore(tmp_path)
         await store.save(
@@ -187,7 +187,7 @@ def test_legacy_writer_picture_context_uses_session_store(tmp_path: Path) -> Non
         return store
 
     store = asyncio.run(prepare())
-    context = writer_tools.build_pictures_context(
+    context = build_pictures_context(
         "thread:legacy",
         ["var_A_1_images", "var_A_2_images"],
         session_store=store,

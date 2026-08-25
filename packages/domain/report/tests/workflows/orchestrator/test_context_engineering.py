@@ -9,7 +9,7 @@ from langgraph.graph import END, START, StateGraph
 
 from crypto_agent_domain.report.tools.core import DefaultOrchestratorContextProvider
 from crypto_agent_domain.report.tools.sessions import FileSessionStore
-from crypto_agent_domain.report.workflows.orchestrator.context import (
+from crypto_agent_domain.report.workflows.report_lifecycle.context import (
     DirWatchConfig,
     build_ctx_buffer,
     build_snapshot,
@@ -18,12 +18,12 @@ from crypto_agent_domain.report.workflows.orchestrator.context import (
     replace,
     store_tool_result,
 )
-from crypto_agent_domain.report.workflows.orchestrator.context.ctx_builder import (
+from crypto_agent_domain.report.workflows.report_lifecycle.context.ctx_builder import (
     MAX_CTX_BUFFER_CHARS,
     MAX_PREV_SUMMARY_CHARS,
     TRUNCATION_NOTE,
 )
-from crypto_agent_domain.report.workflows.orchestrator.graph import (
+from crypto_agent_domain.report.workflows.report_lifecycle.nodes.base import (
     WINDOW_SIZE,
     prepare_context_state,
     run_context_aware_agent,

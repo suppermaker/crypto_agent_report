@@ -7,7 +7,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from crypto_agent_domain.report.tools import StructuredInfoExtractToolClass, ToolExecutor
 from crypto_agent_domain.report.tools.core import ToolExecutionContext, ToolRegistry
-from crypto_agent_domain.report.tools.report_tools.structured_info_extract_tool import parse_json_object
+from crypto_agent_domain.report.capabilities.structured_info_extract_tool import parse_json_object
 
 
 def test_parse_json_object_accepts_markdown_fenced_json() -> None:

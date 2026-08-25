@@ -10,7 +10,7 @@ from typing import Any
 from docx import Document
 from langchain_core.messages import HumanMessage
 
-from crypto_agent_domain.report.workflows.report_lifecycle.graph import orchestrator
+from crypto_agent_domain.report.workflows.report_lifecycle.agent import orchestrator
 
 
 def _write_template(path: Path) -> None:
