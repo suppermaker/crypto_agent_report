@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import os
+import threading
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -46,9 +49,11 @@ class MilvusVectorStoreSpec:
     """Local Milvus vector store settings for report document embedding."""
 
     collection_name: str = "security_knowledge"
-    chunk_size: int = 100
-    chunk_overlap: int = 30
+    chunk_size: int = 800
+    chunk_overlap: int = 120
     separators: tuple[str, ...] = ("\n\n", "\n", "。", "！", "，", "")
+    metric_type: str = "COSINE"
+    schema_version: str = "report-material-v1"
 
 
 PREPROCESSOR_CHAT_MODEL = ChatModelSpec(
@@ -78,6 +83,25 @@ DASHSCOPE_OPENAI_CLIENT = OpenAICompatibleSpec(
 )
 DASHSCOPE_EMBEDDING_MODEL = EmbeddingModelSpec(model="text-embedding-v3")
 REPORT_MILVUS_VECTOR_STORE = MilvusVectorStoreSpec()
+
+
+def report_vector_index_version(
+    spec: MilvusVectorStoreSpec = REPORT_MILVUS_VECTOR_STORE,
+    embedding_model: EmbeddingModelSpec = DASHSCOPE_EMBEDDING_MODEL,
+) -> str:
+    payload = json.dumps(
+        {
+            "embedding_model": embedding_model.model,
+            "chunk_size": spec.chunk_size,
+            "chunk_overlap": spec.chunk_overlap,
+            "separators": spec.separators,
+            "metric_type": spec.metric_type,
+            "schema_version": spec.schema_version,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("ascii")).hexdigest()[:12]
 
 ChatModelFactory = Callable[[ChatModelSpec], Any]
 OpenAICompatibleClientFactory = Callable[[OpenAICompatibleSpec], Any]
@@ -125,6 +149,14 @@ class ReportVectorStoreRuntime:
         self.embedding_model = embedding_model
         self._milvus_cls = milvus_cls
         self._text_splitter_factory = text_splitter_factory
+        self._vector_stores: dict[str, Any] = {}
+        self._vector_store_lock = threading.Lock()
+
+    def _index_params(self) -> dict[str, Any]:
+        return {"index_type": "AUTOINDEX", "metric_type": self.spec.metric_type, "params": {}}
+
+    def _search_params(self) -> dict[str, Any]:
+        return {"metric_type": self.spec.metric_type, "params": {}}
 
     def embed(self, uri: str, content: str) -> str:
         splitter = self._text_splitter_factory(
@@ -135,20 +167,39 @@ class ReportVectorStoreRuntime:
         chunks = splitter.split_text(content)
         self._milvus_cls.from_texts(
             texts=chunks,
+            metadatas=[{"chunk_index": index} for index in range(len(chunks))],
             embedding=self.embedding_model,
             connection_args={"uri": f"{uri}.db"},
             collection_name=self.spec.collection_name,
+            index_params=self._index_params(),
+            search_params=self._search_params(),
             drop_old=True,
         )
         return f"{uri}.db"
 
     def query(self, uri: str, query: str, k: int = 3) -> Any:
-        vector_db = self._milvus_cls(
-            embedding_function=self.embedding_model,
-            connection_args={"uri": uri},
-            collection_name=self.spec.collection_name,
-        )
-        return vector_db.similarity_search_with_score(query, k)
+        return self.query_by_vector(uri, self.embed_query(query), k)
+
+    def embed_query(self, query: str) -> list[float]:
+        return list(self.embedding_model.embed_query(query))
+
+    def query_by_vector(self, uri: str, query_vector: list[float], k: int = 3) -> Any:
+        vector_db = self._vector_store(uri)
+        return vector_db.similarity_search_with_score_by_vector(query_vector, k=k)
+
+    def _vector_store(self, uri: str) -> Any:
+        with self._vector_store_lock:
+            vector_db = self._vector_stores.get(uri)
+            if vector_db is None:
+                vector_db = self._milvus_cls(
+                    embedding_function=self.embedding_model,
+                    connection_args={"uri": uri},
+                    collection_name=self.spec.collection_name,
+                    index_params=self._index_params(),
+                    search_params=self._search_params(),
+                )
+                self._vector_stores[uri] = vector_db
+            return vector_db
 
 
 class ReportClientProvider:

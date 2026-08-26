@@ -126,10 +126,12 @@ class EvidenceItem(BaseModel):
     evidence_id: str
     source_type: EvidenceSourceType
     source_ref: str
+    source_name: str | None = None
     content_hash: str
     extracted_text_ref: str | None = None
     structured_ref: str | None = None
     vector_ref: str | None = None
+    corpus_id: str | None = None
     summary: str
     created_at: str = Field(default_factory=utc_now_iso)
 
@@ -183,6 +185,8 @@ class ReportArtifact(BaseModel):
     download_ref: str | None = None
     section_index: dict[str, SectionState] = Field(default_factory=dict)
     audit_result: AuditResult | None = None
+    material_corpus_id: str | None = None
+    retrieval_manifest_ref: str | None = None
     created_at: str = Field(default_factory=utc_now_iso)
 
 

@@ -42,7 +42,12 @@ class AgentChatService:
         return agent.create_default_agent()
 
     async def stream_chat(
-        self, messages: List[Dict], model: str, chat_id: str, user_id: str
+        self,
+        messages: List[Dict],
+        model: str,
+        chat_id: str,
+        user_id: str,
+        configurable: Dict[str, Any] | None = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         """
         处理流式聊天，产生通用事件流
@@ -51,7 +56,12 @@ class AgentChatService:
         agent_instance = self._get_or_create_agent(model, chat_id)
 
         # 处理中断恢复逻辑
-        prev_state = agent_instance.get_state({"configurable": {"thread_id": chat_id, "user_id": user_id}})
+        runtime_configurable = {
+            **dict(configurable or {}),
+            "thread_id": chat_id,
+            "user_id": user_id,
+        }
+        prev_state = agent_instance.get_state({"configurable": runtime_configurable})
 
         if prev_state.interrupts:
             agent_input = Command(resume=messages[-1]["content"])
@@ -62,7 +72,7 @@ class AgentChatService:
 
         async for event in agent_instance.astream_events(
             input=agent_input,
-            config={"recursion_limit": 80, "configurable": {"thread_id": chat_id, "user_id": user_id}},
+            config={"recursion_limit": 80, "configurable": runtime_configurable},
         ):
             run_id = event.get("run_id", "")
 

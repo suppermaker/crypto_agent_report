@@ -29,7 +29,6 @@ _PIPELINE_LOCAL_URI = (
 _VECTOR_STORE: Optional[MilvusVectorStore] = None
 _VECTOR_STORE_ERROR: Exception | None = None
 _EMBEDDING_ERROR: Exception | None = None
-_RERANK_ERROR: Exception | None = None
 _LOCAL_DOC_CACHE: List[Dict[str, str]] | None = None
 _QID_ROW_PATTERN = re.compile(r"\|\s*\d+\s*\|\s*(Q\d{5})\s*\|")
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_/\-\.]+|[\u4e00-\u9fff]+")
@@ -161,7 +160,7 @@ def _make_snippet(content: str, keywords: List[str], limit: int = 240) -> str:
     return content[:limit]
 
 
-def _fallback_search_files(query: str, top_k: int) -> List[Dict[str, Any]]:
+def _search_files(query: str, top_k: int) -> List[Dict[str, Any]]:
     docs = _load_local_docs()
     if not docs:
         return []
@@ -176,7 +175,7 @@ def _fallback_search_files(query: str, top_k: int) -> List[Dict[str, Any]]:
         snippet = _make_snippet(content, keywords)
         qid_match = _QID_ROW_PATTERN.search(snippet)
         metadata = {
-            "doc_type": "fallback_file",
+            "doc_type": "source_file",
             "qid": qid_match.group(1) if qid_match else "",
             "qtype": "",
             "title": doc.get("title", ""),
@@ -272,12 +271,12 @@ def _init_local_vector_store() -> MilvusVectorStore:
     return MilvusVectorStore(uri=uri, db_name=db_name, user=user, pwd=pwd)
 
 
-def get_vector_store() -> Optional[MilvusVectorStore]:
+def get_vector_store() -> MilvusVectorStore:
     global _VECTOR_STORE, _VECTOR_STORE_ERROR
     if _VECTOR_STORE is not None:
         return _VECTOR_STORE
     if _VECTOR_STORE_ERROR is not None:
-        return None
+        raise RuntimeError("report QA vector store initialization previously failed") from _VECTOR_STORE_ERROR
 
     try:
         mode = _get_store_mode()
@@ -289,23 +288,30 @@ def get_vector_store() -> Optional[MilvusVectorStore]:
         return _VECTOR_STORE
     except Exception as exc:
         _VECTOR_STORE_ERROR = exc
-        logger.exception("report_qa vector store init failed: %s", exc)
-        return None
+        raise RuntimeError("report QA vector store initialization failed") from exc
 
 
 def _embed_query(text: str) -> List[float]:
     global _EMBEDDING_ERROR
     if _EMBEDDING_ERROR is not None:
-        return []
+        raise RuntimeError("report QA embedding initialization previously failed") from _EMBEDDING_ERROR
     try:
         from crypto_agent_infra.llm.embedding.qwen import qwen_text_embedding_v4
 
-        vectors = qwen_text_embedding_v4([text]) or []
-        return vectors[0] if vectors else []
+        vectors = qwen_text_embedding_v4([text])
+        if not vectors or not vectors[0]:
+            raise RuntimeError("report QA embedding returned no vector")
+        return vectors[0]
     except Exception as exc:
         _EMBEDDING_ERROR = exc
-        logger.exception("report_qa embedding unavailable: %s", exc)
-        return []
+        raise RuntimeError("report QA embedding failed") from exc
+
+
+def _retrieval_backend() -> str:
+    backend = os.getenv("REPORT_QA_RETRIEVAL_BACKEND", "vector").strip().lower()
+    if backend not in {"vector", "files"}:
+        raise ValueError("REPORT_QA_RETRIEVAL_BACKEND must be `vector` or `files`")
+    return backend
 
 
 def get_question_by_id(qid: str) -> Optional[Dict[str, Any]]:
@@ -315,11 +321,11 @@ def get_question_by_id(qid: str) -> Optional[Dict[str, Any]]:
     if not re.fullmatch(r"Q\d{5}", qid):
         return None
 
+    if _retrieval_backend() == "files":
+        return _lookup_question_in_files(qid)
     vector_store = get_vector_store()
-    if vector_store is None:
-        return _lookup_question_in_files(qid)
     if not vector_store.collection_exists(COLLECTION_NAME):
-        return _lookup_question_in_files(qid)
+        raise RuntimeError(f"report QA collection does not exist: {COLLECTION_NAME}")
 
     rows = vector_store.query(
         col_name=COLLECTION_NAME,
@@ -327,9 +333,7 @@ def get_question_by_id(qid: str) -> Optional[Dict[str, Any]]:
         output_fields=["*"],
         limit=1,
     )
-    if rows:
-        return rows[0]
-    return _lookup_question_in_files(qid)
+    return rows[0] if rows else None
 
 
 def search_questions(
@@ -340,25 +344,19 @@ def search_questions(
     if not query or not query.strip():
         return []
 
+    if _retrieval_backend() == "files":
+        return _search_files(query, top_k)
     vector_store = get_vector_store()
-    if vector_store is None:
-        return _fallback_search_files(query, top_k)
     if not vector_store.collection_exists(COLLECTION_NAME):
-        return _fallback_search_files(query, top_k)
+        raise RuntimeError(f"report QA collection does not exist: {COLLECTION_NAME}")
 
     vector = _embed_query(query)
-    if not vector:
-        return _fallback_search_files(query, top_k)
-
-    try:
-        raw_results = vector_store.search(
-            col_name=COLLECTION_NAME,
-            vectors=[vector],
-            limit=max(1, int(top_k)),
-            output_fields=["*"],
-        )
-    except Exception:
-        return _fallback_search_files(query, top_k)
+    raw_results = vector_store.search(
+        col_name=COLLECTION_NAME,
+        vectors=[vector],
+        limit=max(1, int(top_k)),
+        output_fields=["*"],
+    )
 
     candidates: List[Dict[str, Any]] = []
     for hit_list in raw_results:
@@ -375,26 +373,17 @@ def search_questions(
             )
 
     if not candidates:
-        return _fallback_search_files(query, top_k)
+        return []
 
     top_n = min(max(1, int(rerank_top_n)), len(candidates))
     use_rerank = os.getenv("REPORT_QA_USE_RERANK", "0") == "1"
     rerank_results = []
 
-    global _RERANK_ERROR
-    if use_rerank and _RERANK_ERROR is None:
-        try:
-            from crypto_agent_infra.llm.rerank.qwen import qwen3_reranker
+    if use_rerank:
+        from crypto_agent_infra.llm.rerank.qwen import qwen3_reranker
 
-            rerank_docs = [c["text"] for c in candidates]
-            rerank_results = qwen3_reranker(
-                query=query, documents=rerank_docs, top_n=top_n
-            )
-        except Exception as exc:
-            _RERANK_ERROR = exc
-            logger.exception(
-                "report_qa reranker unavailable, fallback to vector score: %s", exc
-            )
+        rerank_docs = [c["text"] for c in candidates]
+        rerank_results = qwen3_reranker(query=query, documents=rerank_docs, top_n=top_n)
 
     if rerank_results:
         final_docs: List[Dict[str, Any]] = []
@@ -418,9 +407,9 @@ def search_questions(
         key=lambda x: (x.get("keyword_score", 0.0), x.get("vector_score", 0.0)),
         reverse=True,
     )
-    fallback_docs: List[Dict[str, Any]] = []
+    vector_ranked_docs: List[Dict[str, Any]] = []
     for item in candidates[:top_n]:
         doc = dict(item)
         doc["rerank_score"] = doc.get("vector_score", 0.0)
-        fallback_docs.append(doc)
-    return fallback_docs
+        vector_ranked_docs.append(doc)
+    return vector_ranked_docs

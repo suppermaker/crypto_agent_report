@@ -18,7 +18,6 @@ from crypto_agent_domain.report.capabilities.writer_artifact_store_tool import (
 from crypto_agent_domain.report.domain.report_manifest import WRITER_DEFAULT_MAX_CONCURRENCY
 from crypto_agent_domain.report.tools.sessions import ToolSessionStore, build_report_image_session_store, image_session_key
 
-from crypto_agent_domain.report.domain.score_summary.algorithms import *  # noqa: F401,F403
 
 
 def generate_unique_data_path(thread_id: str, force_clear: bool = False) -> str:
@@ -89,13 +88,11 @@ def build_pictures_context(
         return ""
     active_store = session_store or build_report_image_session_store()
     session_data: dict[str, Any] = {}
-    try:
-        path = active_store.path_for(image_session_key(thread_id))
-        if Path(path).exists():
-            loaded = json.loads(Path(path).read_text(encoding="utf-8"))
-            session_data = loaded if isinstance(loaded, dict) else {}
-    except Exception as exc:
-        print(f"    [Warn] 读取会话图片数据失败: {exc}")
-        return ""
+    path = active_store.path_for(image_session_key(thread_id))
+    if Path(path).exists():
+        loaded = json.loads(Path(path).read_text(encoding="utf-8"))
+        if not isinstance(loaded, dict):
+            raise ValueError(f"image session must contain an object: {path}")
+        session_data = loaded
     context_text, _ = build_pictures_context_from_session(session_data, picture_vars)
     return context_text

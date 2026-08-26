@@ -31,6 +31,11 @@ _CAPABILITY_EXPORTS = {
     "CoreInfoChapterMapOutput",
     "CoreInfoChapterMapTool",
     "CoreInfoChapterMapToolClass",
+    "ChapterEvidenceRequest",
+    "ChapterEvidenceRetrievalInput",
+    "ChapterEvidenceRetrievalOutput",
+    "ChapterEvidenceRetrievalTool",
+    "ChapterEvidenceRetrievalToolClass",
     "DependencyContextInput",
     "DependencyContextOutput",
     "DependencyContextTool",
@@ -73,6 +78,7 @@ _INTEGRATION_EXPORTS = {
     "ReportHttpClient",
     "ReportVectorStoreRuntime",
     "build_default_report_client_provider",
+    "report_vector_index_version",
 }
 _REGISTRY_EXPORTS = {
     "build_default_tool_registry",

@@ -32,14 +32,11 @@ def _to_float(value: Any) -> Optional[float]:
     try:
         return float(text)
     except ValueError:
-        # 兼容 "调整后分值：0.125"、"部分符合/0.25" 等混合字符串
-        matches = re.findall(r"-?\d+(?:\.\d+)?", text)
-        if not matches:
-            return None
-        try:
-            return float(matches[-1])
-        except ValueError:
-            return None
+        match = re.fullmatch(
+            r"(?:调整前分值：-?\d+(?:\.\d+)?\s*)?调整后分值：(-?\d+(?:\.\d+)?)",
+            text,
+        )
+        return float(match.group(1)) if match else None
 
 
 def _normalize_existing_score(value: Any) -> Optional[Union[str, int, float]]:
@@ -76,7 +73,7 @@ def _parse_yn_na(value: Any) -> Optional[str]:
     lowered = text.lower().replace("（", "(").replace("）", ")").replace("／", "/")
     compact = re.sub(r"\s+", "", lowered)
 
-    # 数字字符串兜底（如 "1"、"0"）
+    # Numeric strings are an explicit part of the extracted score contract.
     if re.fullmatch(r"-?\d+(?:\.\d+)?", compact):
         numeric = float(compact)
         if abs(numeric) <= 1e-12:
@@ -93,19 +90,6 @@ def _parse_yn_na(value: Any) -> Optional[str]:
 
     if compact in {"×", "✗", "✕", "✖", "✘", "❌", "否", "不符合", "false", "no", "n", "x"}:
         return "no"
-
-    # 仅做符号/标准字面值的轻量兜底，不做语义关键词推断
-    if "不适用" in compact:
-        return "na"
-
-    if any(token in compact for token in ("×", "✗", "✕", "✖", "✘", "❌", "不符合")):
-        return "no"
-
-    if any(token in compact for token in ("√", "✓", "✔", "✅")):
-        return "yes"
-
-    if compact == "符合":
-        return "yes"
 
     return None
 
@@ -275,11 +259,11 @@ def _normalize_technical_table(table_data: Dict[str, Any]) -> None:
             if computed_score is None:
                 normalized_existing = _normalize_existing_score(room.get("score"))
                 if normalized_existing is None:
-                    print(
-                        f"[评分计算][警告] 技术项评分无法解析，按0分处理: "
-                        f"name={room.get('name')}, v2={room.get('v2')}, v3={room.get('v3')}, v4={room.get('v4')}, score={room.get('score')}"
+                    raise ValueError(
+                        "technical assessment score cannot be derived: "
+                        f"name={room.get('name')!r}, v2={room.get('v2')!r}, "
+                        f"v3={room.get('v3')!r}, v4={room.get('v4')!r}, score={room.get('score')!r}"
                     )
-                    computed_score = 0
                 else:
                     computed_score = normalized_existing
 
@@ -326,9 +310,7 @@ def _apply_a4_compensation(a4_table: Dict[str, Any], a2_table: Optional[Dict[str
         if not pa_candidates:
             continue
 
-        pa_scores = [candidate["score"] for candidate in pa_candidates]
-
-        def _pick_pa_for_room(room_obj: Dict[str, Any], list_idx: int) -> Optional[float]:
+        def _pick_pa_for_room(room_obj: Dict[str, Any]) -> Optional[float]:
             room_name = str(room_obj.get("name") or "").strip()
             room_v1 = str(room_obj.get("v1") or "")
 
@@ -344,15 +326,9 @@ def _apply_a4_compensation(a4_table: Dict[str, Any], a2_table: Optional[Dict[str
                 if candidate_name and candidate_name in room_v1:
                     return candidate["score"]
 
-            # 3) 兜底按 idx / 列表顺序
-            room_idx = room_obj.get("idx")
-            if isinstance(room_idx, int) and 1 <= room_idx <= len(pa_scores):
-                return pa_scores[room_idx - 1]
-            if list_idx < len(pa_scores):
-                return pa_scores[list_idx]
-            return max(pa_scores)
+            return None
 
-        for idx, room in enumerate(a4_rooms):
+        for room in a4_rooms:
             if not isinstance(room, dict):
                 continue
 
@@ -361,7 +337,7 @@ def _apply_a4_compensation(a4_table: Dict[str, Any], a2_table: Optional[Dict[str
             if base_score is None or abs(base_score) > 1e-12:
                 continue
 
-            pa = _pick_pa_for_room(room, idx)
+            pa = _pick_pa_for_room(room)
             compensated = calculate_compensated_score(base_score, pa)
             if compensated is not None:
                 room["score"] = compensated

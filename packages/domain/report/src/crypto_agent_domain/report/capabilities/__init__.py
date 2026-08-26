@@ -11,6 +11,13 @@ from .core_info_chapter_map_tool import (
     CoreInfoChapterMapToolClass,
     map_core_info_to_chapter2,
 )
+from .chapter_evidence_retrieval_tool import (
+    ChapterEvidenceRequest,
+    ChapterEvidenceRetrievalInput,
+    ChapterEvidenceRetrievalOutput,
+    ChapterEvidenceRetrievalTool,
+    ChapterEvidenceRetrievalToolClass,
+)
 from .dependency_context_tool import (
     DependencyContextInput,
     DependencyContextOutput,
@@ -62,6 +69,11 @@ __all__ = [
     "CoreInfoChapterMapOutput",
     "CoreInfoChapterMapTool",
     "CoreInfoChapterMapToolClass",
+    "ChapterEvidenceRequest",
+    "ChapterEvidenceRetrievalInput",
+    "ChapterEvidenceRetrievalOutput",
+    "ChapterEvidenceRetrievalTool",
+    "ChapterEvidenceRetrievalToolClass",
     "DependencyContextInput",
     "DependencyContextOutput",
     "DependencyContextTool",

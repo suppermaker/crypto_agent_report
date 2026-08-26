@@ -1,5 +1,6 @@
-from typing import List, Optional, Dict
-from pydantic import BaseModel
+from typing import Any, List, Optional, Dict
+from pydantic import BaseModel, Field
+from crypto_agent_domain.report.domain.report_retrieval import EvidenceRequirement, chapter_evidence_requirements
 
 
 class ChapterSchema(BaseModel):
@@ -8,15 +9,23 @@ class ChapterSchema(BaseModel):
     key_info_filter: Optional[List[str]] = None
     dep_chapters: List[str]       # 依赖的前序章节ID
     dep_pictures: Optional[List[str]] = None  # 依赖的图片变量ID（从 sessions_data 中读取）
+    evidence_requirements: List[EvidenceRequirement] = Field(default_factory=list)
+
+
+def chapter_schema(chapter_id: str, **kwargs: Any) -> ChapterSchema:
+    return ChapterSchema(
+        **kwargs,
+        evidence_requirements=chapter_evidence_requirements(chapter_id),
+    )
 
 CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
-    "assessment_objects": ChapterSchema(
+    "assessment_objects": chapter_schema("assessment_objects",
         prompts=[],
         key_info_filter=None,
         dep_chapters=[],
     ),
     # === A.1 物理和环境安全 ===
-    "appendix_a_1": ChapterSchema(
+    "appendix_a_1": chapter_schema("appendix_a_1",
         prompts=["prompt_A_1_table1"],
         key_info_filter=[
             "系统名称",
@@ -31,7 +40,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         dep_pictures=["var_A_1_images"]
     ),
     # === A.2 网络和通信安全 ===
-    "appendix_a_2": ChapterSchema(
+    "appendix_a_2": chapter_schema("appendix_a_2",
         prompts=["prompt_A_2_table1"],
         key_info_filter=[
             "系统名称",
@@ -47,7 +56,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
     ),
 
     # === A.3 设备和计算安全 ===
-    "appendix_a_3": ChapterSchema(
+    "appendix_a_3": chapter_schema("appendix_a_3",
         prompts=["prompt_A_3_table1"],
         key_info_filter=[
             "系统名称",
@@ -63,7 +72,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
     ),
 
     # === A.4 应用和数据安全 ===
-    "appendix_a_4": ChapterSchema(
+    "appendix_a_4": chapter_schema("appendix_a_4",
         prompts=["prompt_A_4_table1"],
         key_info_filter=[
             "系统名称",
@@ -79,7 +88,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         dep_pictures=["var_A_4_images"]
     ),
     # === A.5 管理制度 ===
-    "appendix_a_5": ChapterSchema(
+    "appendix_a_5": chapter_schema("appendix_a_5",
         prompts=["prompt_A_5_table1"],
         key_info_filter=[
             "系统名称",
@@ -92,7 +101,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
     ),
 
     # === A.6 人员管理 ===
-    "appendix_a_6": ChapterSchema(
+    "appendix_a_6": chapter_schema("appendix_a_6",
         prompts=["prompt_A_6_table1"],
         key_info_filter=[
             "系统名称",
@@ -103,7 +112,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
     ),
 
     # === A.7 建设运行 ===
-    "appendix_a_7": ChapterSchema(
+    "appendix_a_7": chapter_schema("appendix_a_7",
         prompts=["prompt_A_7_table1"],
         key_info_filter=[
             "系统名称",
@@ -115,7 +124,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
     ),
 
     # === A.8 应急处置 ===
-    "appendix_a_8": ChapterSchema(
+    "appendix_a_8": chapter_schema("appendix_a_8",
         prompts=["prompt_A_8_table1"],
         key_info_filter=[
             "系统名称",
@@ -125,38 +134,38 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         dep_pictures=["var_A_8_images"]
     ),
     # --- 第一章 ---
-    "section_1_1": ChapterSchema(
+    "section_1_1": chapter_schema("section_1_1",
         prompts=["prompt_1_1_context_1"], 
         key_info_filter=["系统名称"], 
         dep_chapters=["system_info_table"]
     ),
-    "section_1_3_1": ChapterSchema(
+    "section_1_3_1": chapter_schema("section_1_3_1",
         prompts=["prompt_1_3_1_table_1"], 
         key_info_filter=[], 
         dep_chapters=["system_info_table"]
     ),
-    "section_1_3_2": ChapterSchema(
+    "section_1_3_2": chapter_schema("section_1_3_2",
         prompts=["prompt_1_3_2_context_1"], 
         key_info_filter=[], 
         dep_chapters=[]
     ),
-    "section_1_3_3": ChapterSchema(
+    "section_1_3_3": chapter_schema("section_1_3_3",
         prompts=["prompt_1_3_3_context_1"], 
         key_info_filter=[], 
         dep_chapters=[]
     ),
-    "section_1_3_4": ChapterSchema(
+    "section_1_3_4": chapter_schema("section_1_3_4",
         prompts=["prompt_1_3_4_context_1"], 
         key_info_filter=[], 
         dep_chapters=[]
     ),
-    "section_1_4": ChapterSchema(
+    "section_1_4": chapter_schema("section_1_4",
         prompts=["prompt_1_4_context_1"], 
         key_info_filter=["系统名称"], 
         dep_chapters=["system_info_table"]
     ),
     # === 第二章 ===
-    "section_2_1": ChapterSchema(
+    "section_2_1": chapter_schema("section_2_1",
         prompts = ["prompt_2_1_content_1"],
         key_info_filter = [
             "系统名称",
@@ -165,7 +174,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         ],
         dep_chapters = []
     ),
-    "section_2_2": ChapterSchema(
+    "section_2_2": chapter_schema("section_2_2",
         prompts = ["prompt_2_2_content_1"],
         key_info_filter = [
             "网络结构",
@@ -176,7 +185,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         ],
         dep_chapters = []
     ),
-    "section_2_3_1": ChapterSchema(
+    "section_2_3_1": chapter_schema("section_2_3_1",
         prompts = ["prompt_2_3_1_content_1"],
         key_info_filter = [
             "是否有物理环境、外部接入、数据存储",
@@ -188,7 +197,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         ],
         dep_chapters = []
     ),
-    "section_2_3_2": ChapterSchema(
+    "section_2_3_2": chapter_schema("section_2_3_2",
         prompts = ["prompt_2_3_2_content_1"],
         key_info_filter = [
             "网络拓扑图中，哪些边界部署了VPN或加密网关",
@@ -199,7 +208,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         ],
         dep_chapters = []
     ),
-    "section_2_3_3": ChapterSchema(
+    "section_2_3_3": chapter_schema("section_2_3_3",
         prompts = ["prompt_2_3_3_content_1"],
         key_info_filter = [
             "服务器、数据库、网络设备登录时，是否采用了双因子认证",
@@ -209,7 +218,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         ],
         dep_chapters = []
     ),
-    "section_2_3_4": ChapterSchema(
+    "section_2_3_4": chapter_schema("section_2_3_4",
         prompts = ["prompt_2_3_4_content_1"],
         key_info_filter = [
             "业务系统登录页面的身份鉴别机制（是否使用UKey、数字证书、国密SSL协议等）",
@@ -223,7 +232,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         ],
         dep_chapters = []
     ),
-    "section_2_4_1": ChapterSchema(
+    "section_2_4_1": chapter_schema("section_2_4_1",
         prompts = ["prompt_2_4_1_table_1"],
         key_info_filter = [
             "是否有物理环境、外部接入、数据存储",
@@ -231,7 +240,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         ],
         dep_chapters = []
     ),
-    "section_2_4_2": ChapterSchema(
+    "section_2_4_2": chapter_schema("section_2_4_2",
         prompts = ["prompt_2_4_2_table_1"],
         key_info_filter = [
             "是否有电子门禁，电子门禁的类型和关键技术",
@@ -241,7 +250,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         ],
         dep_chapters = ["section_2_4_1"]
     ),
-    "section_2_4_3": ChapterSchema(
+    "section_2_4_3": chapter_schema("section_2_4_3",
         prompts = ["prompt_2_4_3_table_1"],
         key_info_filter = [
 		    "系统使用了哪些密码产品，是否具备《商用密码产品认证证书》",
@@ -250,7 +259,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         ],
         dep_chapters = []
     ),
-    "section_2_4_4": ChapterSchema(
+    "section_2_4_4": chapter_schema("section_2_4_4",
         prompts = ["prompt_2_4_4_table_1"],
         key_info_filter = [
             "服务器部署",
@@ -259,7 +268,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         ],
         dep_chapters = []
     ),
-    "section_2_4_5": ChapterSchema(
+    "section_2_4_5": chapter_schema("section_2_4_5",
         prompts = ["prompt_2_4_5_table_1"],
         key_info_filter = [
             "网络拓扑图中，哪些边界部署了VPN或加密网关",
@@ -271,7 +280,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         ],
         dep_chapters = []
     ),
-    "section_2_4_6": ChapterSchema(
+    "section_2_4_6": chapter_schema("section_2_4_6",
         prompts = ["prompt_2_4_6_table_1"],
         key_info_filter = [
             "服务器部署",
@@ -281,7 +290,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         ],
         dep_chapters = []
     ),
-    "section_2_4_7": ChapterSchema(
+    "section_2_4_7": chapter_schema("section_2_4_7",
         prompts = ["prompt_2_4_7_table_1"],
         key_info_filter = [
             "主要功能",
@@ -289,7 +298,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         ],
         dep_chapters = []
     ),
-    "section_2_4_8": ChapterSchema(
+    "section_2_4_8": chapter_schema("section_2_4_8",
         prompts = ["prompt_2_4_8_table_1"],
         key_info_filter = [
             "数据库中敏感字段（或文件系统）是否加密，存储在什么介质上",
@@ -299,7 +308,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         ],
         dep_chapters = []
     ),
-    "section_2_4_9": ChapterSchema(
+    "section_2_4_9": chapter_schema("section_2_4_9",
         prompts = ["prompt_2_4_9_table_1"],
         key_info_filter = [
             "全套密码安全管理制度",
@@ -309,41 +318,41 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         ],
         dep_chapters = []
     ),
-    "section_2_4_10": ChapterSchema(
+    "section_2_4_10": chapter_schema("section_2_4_10",
         prompts = ["prompt_2_4_10_table_1"],
         key_info_filter = [],
         dep_chapters = ["system_info_table"]
     ),
-    "section_2_5": ChapterSchema(
+    "section_2_5": chapter_schema("section_2_5",
         prompts = ["prompt_2_5_table_1"],
         key_info_filter = [
 		    "系统使用了哪些密码产品，是否具备《商用密码产品认证证书》"
         ],
         dep_chapters = []
     ),
-    "section_2_7": ChapterSchema(
+    "section_2_7": chapter_schema("section_2_7",
         prompts = ["prompt_2_7_content_1"],
         key_info_filter = [],
         dep_chapters = []
     ),
 
     # --- 第三章 ---
-    "section_3_1_2": ChapterSchema(
+    "section_3_1_2": chapter_schema("section_3_1_2",
         prompts=["prompt_3_1_2_context_1"], 
         key_info_filter=[], 
         dep_chapters=[]
     ),
-    "section_3_1_3": ChapterSchema(
+    "section_3_1_3": chapter_schema("section_3_1_3",
         prompts=[], 
         key_info_filter=[], 
         dep_chapters=["section_5_2"]
     ),
-    "section_3_2_2": ChapterSchema(
+    "section_3_2_2": chapter_schema("section_3_2_2",
         prompts=["prompt_3_2_2_table_1"], 
         key_info_filter=[], 
         dep_chapters=[]
     ),
-    "section_3_2_3": ChapterSchema(
+    "section_3_2_3": chapter_schema("section_3_2_3",
         prompts=["prompt_3_2_3_content_1"], 
         key_info_filter=[
             "系统名称",
@@ -356,7 +365,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         ], 
         dep_chapters=[]
     ),
-    "section_3_3_2_1": ChapterSchema(
+    "section_3_3_2_1": chapter_schema("section_3_3_2_1",
         prompts=[
             "prompt_3_3_2_1_table_1",
             "prompt_3_3_2_1_table_2",
@@ -380,7 +389,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
 
 
     # === 4.1.1.1 物理汇总 ===
-    "section_4_1_1_1": ChapterSchema(
+    "section_4_1_1_1": chapter_schema("section_4_1_1_1",
         prompts=["prompt_4_1_1_1_table1"],
         # 只需要知道系统名和是否有物理环境即可，具体得分依赖 appendix_a_1
         key_info_filter=[
@@ -390,7 +399,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         dep_chapters=["appendix_a_1"]
     ),
     # === 4.1.1.2 汇总分析 ===
-    "section_4_1_1_2": ChapterSchema(
+    "section_4_1_1_2": chapter_schema("section_4_1_1_2",
         prompts=["prompt_4_1_1_2_content1"],
         key_info_filter=[
             "系统名称",
@@ -404,7 +413,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         dep_chapters=["section_4_1_1_1"]
     ),
     # === 4.1.2.1 网络汇总 ===
-    "section_4_1_2_1": ChapterSchema(
+    "section_4_1_2_1": chapter_schema("section_4_1_2_1",
         prompts=["prompt_4_1_2_1_table1"],
         # 只需要知道系统名和是否有物理环境即可，具体得分依赖 appendix_a_2
         key_info_filter=[
@@ -413,7 +422,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         ],
         dep_chapters=["appendix_a_2"]
     ),
-    "section_4_1_2_2": ChapterSchema(
+    "section_4_1_2_2": chapter_schema("section_4_1_2_2",
         prompts=["prompt_4_1_2_2_content1"],
         key_info_filter=[
             "系统名称",
@@ -429,12 +438,12 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
 
 
     # --- 4.1.3.1 设备安全汇总 ---
-    "section_4_1_3_1": ChapterSchema(
+    "section_4_1_3_1": chapter_schema("section_4_1_3_1",
         prompts=["prompt_4_1_3_1_table1"],
         key_info_filter=["系统名称", "服务器部署"],
         dep_chapters=["appendix_a_3"]
     ),
-    "section_4_1_3_2": ChapterSchema(
+    "section_4_1_3_2": chapter_schema("section_4_1_3_2",
         prompts=["prompt_4_1_3_2_content1"],
         key_info_filter=[
             "系统名称",
@@ -450,7 +459,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
 
 
     # --- 4.1.4.1 应用安全汇总 (涉及4个表/Prompts) ---
-    "section_4_1_4_1": ChapterSchema(
+    "section_4_1_4_1": chapter_schema("section_4_1_4_1",
         prompts=[
             "prompt_4_1_4_1_table1",
             "prompt_4_1_4_1_table2",
@@ -460,7 +469,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         key_info_filter=["系统名称", "主要功能"],
         dep_chapters=["appendix_a_4"]
     ),
-    "section_4_1_4_2": ChapterSchema(
+    "section_4_1_4_2": chapter_schema("section_4_1_4_2",
         prompts=["prompt_4_1_4_2_content1"],
         key_info_filter=[
             "系统名称",
@@ -477,12 +486,12 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
 
 
     # --- 4.2.x.1 管理类汇总 ---
-    "section_4_2_1_1": ChapterSchema( # 管理制度
+    "section_4_2_1_1": chapter_schema("section_4_2_1_1", # 管理制度
         prompts=["prompt_4_2_1_1_table1"],
         key_info_filter=["系统名称"],
         dep_chapters=["appendix_a_5"]
     ),
-    "section_4_2_1_2": ChapterSchema(
+    "section_4_2_1_2": chapter_schema("section_4_2_1_2",
         prompts=["prompt_4_2_1_2_content1"], 
         key_info_filter=[
             "系统名称",
@@ -493,12 +502,12 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         dep_chapters=["section_4_2_1_1", "appendix_a_5"]
     ),
 
-    "section_4_2_2_1": ChapterSchema( # 人员管理
+    "section_4_2_2_1": chapter_schema("section_4_2_2_1", # 人员管理
         prompts=["prompt_4_2_2_1_table1"],
         key_info_filter=["系统名称"],
         dep_chapters=["appendix_a_6"]
     ),
-    "section_4_2_2_2": ChapterSchema(
+    "section_4_2_2_2": chapter_schema("section_4_2_2_2",
         prompts=["prompt_4_2_2_2_content1"], 
         key_info_filter=[
             "系统名称",
@@ -506,12 +515,12 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
             ], 
         dep_chapters=["section_4_2_2_1", "appendix_a_6"]
     ),
-    "section_4_2_3_1": ChapterSchema( # 建设运行
+    "section_4_2_3_1": chapter_schema("section_4_2_3_1", # 建设运行
         prompts=["prompt_4_2_3_1_table1"],
         key_info_filter=["系统名称"],
         dep_chapters=["appendix_a_7"]
     ),
-    "section_4_2_3_2": ChapterSchema(
+    "section_4_2_3_2": chapter_schema("section_4_2_3_2",
         prompts=["prompt_4_2_3_2_content1"], 
         key_info_filter=[
             "系统名称",
@@ -520,12 +529,12 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
             ], 
         dep_chapters=["section_4_2_3_1", "appendix_a_7"]
     ),
-    "section_4_2_4_1": ChapterSchema( # 应急处置
+    "section_4_2_4_1": chapter_schema("section_4_2_4_1", # 应急处置
         prompts=["prompt_4_2_4_1_table1"],
         key_info_filter=["系统名称"],
         dep_chapters=["appendix_a_8"]
     ),
-    "section_4_2_4_2": ChapterSchema(
+    "section_4_2_4_2": chapter_schema("section_4_2_4_2",
         prompts=["prompt_4_2_4_2_content1"], 
         key_info_filter=[
             "系统名称",
@@ -534,42 +543,42 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         dep_chapters=["section_4_2_4_1", "appendix_a_8"]
     ),
     # --- 第五、六、七章 ---
-    "section_5_1": ChapterSchema(
+    "section_5_1": chapter_schema("section_5_1",
         prompts=["prompt_5_1_table1"], 
         key_info_filter=[], 
         dep_chapters=["appendix_a_4"]
     ),
-    "section_5_2": ChapterSchema(
+    "section_5_2": chapter_schema("section_5_2",
         prompts=[], 
         key_info_filter=[], 
         dep_chapters=["appendix_a_1","appendix_a_2","appendix_a_3","appendix_a_4","appendix_a_5","appendix_a_6","appendix_a_7","appendix_a_8"]
     ),
-    "section_6": ChapterSchema(
+    "section_6": chapter_schema("section_6",
         prompts=["prompt_6"], 
         key_info_filter=[], 
         dep_chapters=["section_5_2","appendix_a_1","appendix_a_2","appendix_a_3","appendix_a_4","appendix_a_5","appendix_a_6","appendix_a_7","appendix_a_8"]
     ),
-    "section_7": ChapterSchema(
+    "section_7": chapter_schema("section_7",
         # prompts=["prompt_7_content1"], 
         prompts=[],
         key_info_filter=["系统名称"], 
         dep_chapters=["section_5_2","section_6","system_info_table"]
     ),
     ## 系统信息表
-    "system_info_table": ChapterSchema(
+    "system_info_table": chapter_schema("system_info_table",
         prompts=["prompt_system_info_table"], 
         key_info_filter=["系统信息表"],
         dep_chapters=[]
     ),
 
     # --- 前置摘要 ---
-    "front_statement": ChapterSchema(
+    "front_statement": chapter_schema("front_statement",
         prompts=["prompt_0_content1"], 
         key_info_filter=["系统名称"], 
         dep_chapters=["system_info_table"]
     ),
     
-    "front_conclusion": ChapterSchema(
+    "front_conclusion": chapter_schema("front_conclusion",
         prompts=["prompt_0_table2"], 
         key_info_filter=[
             "系统名称",
@@ -581,92 +590,92 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
         ], 
         dep_chapters=["section_5_2","section_6","section_7"]
     ),
-    "front_overall_3_1": ChapterSchema(
+    "front_overall_3_1": chapter_schema("front_overall_3_1",
         prompts=["prompt_0_content3_1"],
         key_info_filter=[], 
         dep_chapters=["section_5_2","section_6"]
     ),
-    "front_overall_3_2": ChapterSchema(
+    "front_overall_3_2": chapter_schema("front_overall_3_2",
         prompts=["prompt_0_content3_2"], 
         key_info_filter=[], 
         dep_chapters=["section_5_2","section_6","section_4_1_1_2"]
     ),
-    "front_overall_3_3": ChapterSchema(
+    "front_overall_3_3": chapter_schema("front_overall_3_3",
         prompts=["prompt_0_content3_3"], 
         key_info_filter=[], 
         dep_chapters=["section_5_2","section_6","section_4_1_2_2"]
     ),
-    "front_overall_3_4": ChapterSchema(
+    "front_overall_3_4": chapter_schema("front_overall_3_4",
         prompts=["prompt_0_content3_4"], 
         key_info_filter=[], 
         dep_chapters=["section_5_2","section_6","section_4_1_3_2"]
     ),
-    "front_overall_3_5": ChapterSchema(
+    "front_overall_3_5": chapter_schema("front_overall_3_5",
         prompts=["prompt_0_content3_5"], 
         key_info_filter=[], 
         dep_chapters=["section_5_2","section_6","section_4_1_4_2"]
     ),
-    "front_overall_3_6": ChapterSchema(
+    "front_overall_3_6": chapter_schema("front_overall_3_6",
         prompts=["prompt_0_content3_6"], 
         key_info_filter=[], 
         dep_chapters=["section_5_2","section_6","section_4_2_1_2"]
     ),
-    "front_overall_3_7": ChapterSchema(
+    "front_overall_3_7": chapter_schema("front_overall_3_7",
         prompts=["prompt_0_content3_7"], 
         key_info_filter=[], 
         dep_chapters=["section_5_2","section_6","section_4_2_2_2"]
     ),
-    "front_overall_3_8": ChapterSchema(
+    "front_overall_3_8": chapter_schema("front_overall_3_8",
         prompts=["prompt_0_content3_8"], 
         key_info_filter=[], 
         dep_chapters=["section_5_2","section_6","section_4_2_3_2"]
     ),
-    "front_overall_3_9": ChapterSchema(
+    "front_overall_3_9": chapter_schema("front_overall_3_9",
         prompts=["prompt_0_content3_9"], 
         key_info_filter=[], 
         dep_chapters=["section_5_2","section_6","section_4_2_4_2"]
     ),
-    "front_overall_3_10": ChapterSchema(
+    "front_overall_3_10": chapter_schema("front_overall_3_10",
         prompts=["prompt_0_content3_10"], 
         key_info_filter=["系统名称"], 
         dep_chapters=["section_7"]
     ),
-    "front_suggestions_4_1": ChapterSchema(
+    "front_suggestions_4_1": chapter_schema("front_suggestions_4_1",
         prompts=["prompt_0_content4_1"], 
         key_info_filter=[], 
         dep_chapters=["section_6"]
     ),
-    "front_suggestions_4_2": ChapterSchema(
+    "front_suggestions_4_2": chapter_schema("front_suggestions_4_2",
         prompts=["prompt_0_content4_2"], 
         key_info_filter=[], 
         dep_chapters=["section_6"]
     ),
-    "front_suggestions_4_3": ChapterSchema(
+    "front_suggestions_4_3": chapter_schema("front_suggestions_4_3",
         prompts=["prompt_0_content4_3"], 
         key_info_filter=[], 
         dep_chapters=["section_6"]
     ),
-    "front_suggestions_4_4": ChapterSchema(
+    "front_suggestions_4_4": chapter_schema("front_suggestions_4_4",
         prompts=["prompt_0_content4_4"], 
         key_info_filter=[], 
         dep_chapters=["section_6"]
     ),
-    "front_suggestions_4_5": ChapterSchema(
+    "front_suggestions_4_5": chapter_schema("front_suggestions_4_5",
         prompts=["prompt_0_content4_5"], 
         key_info_filter=[], 
         dep_chapters=["section_6"]
     ),
-    "front_suggestions_4_6": ChapterSchema(
+    "front_suggestions_4_6": chapter_schema("front_suggestions_4_6",
         prompts=["prompt_0_content4_6"], 
         key_info_filter=[], 
         dep_chapters=["section_6"]
     ),
-    "front_suggestions_4_7": ChapterSchema(
+    "front_suggestions_4_7": chapter_schema("front_suggestions_4_7",
         prompts=["prompt_0_content4_7"], 
         key_info_filter=[], 
         dep_chapters=["section_6"]
     ),
-    "front_suggestions_4_8": ChapterSchema(
+    "front_suggestions_4_8": chapter_schema("front_suggestions_4_8",
         prompts=["prompt_0_content4_8"], 
         key_info_filter=[], 
         dep_chapters=["section_6"]

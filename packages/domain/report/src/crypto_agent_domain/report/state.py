@@ -1,50 +1,114 @@
-from typing import List, Dict, Any, TypedDict, Annotated
-from langchain_core.messages import AnyMessage, AIMessage
-from pydantic import BaseModel, Field
+from __future__ import annotations
+
+from typing import Annotated, Any, TypedDict
+
 from langgraph.graph.message import add_messages
 
 
-class SystemKeyInfo(BaseModel):
-    """系统密测关键信息表"""
-    system_name: str = Field(default="", description="被测系统名称")
-    version: str = Field(default="", description="系统版本")
-    deployment_mode: str = Field(default="", description="部署模式")
-    crypto_protocols: List[str] = Field(default_factory=list, description="密码协议")
-    is_complete: bool = Field(False, description="信息是否完整")
-    missing_fields: List[str] = Field(default_factory=list, description="缺失字段")
+def replace(_old: Any, new: Any) -> Any:
+    """Replace large cross-turn values instead of letting LangGraph accumulate them."""
+    return new
 
-class ReportState(TypedDict):
-    """全局共享状态"""
-    # 消息历史 
-    messages: Annotated[List[AnyMessage], add_messages]
-    
-    # 原始输入
+
+class ReportState(TypedDict, total=False):
+    """Canonical state contract shared by the report root graph and all subgraphs."""
+
+    messages: Annotated[list[Any], add_messages]
+    thread_id: str
+    owner_user_id: str
     user_input: str
-    uploaded_files: List[str]
+    user_text: str
+    question: str
+    target_sections: list[str]
+
+    orchestrator_lifecycle: bool
+    intent_kind: str
+    lifecycle_status: Annotated[str, replace]
+    lifecycle_error: Annotated[dict[str, Any], replace]
+    report_session: Annotated[Any, replace]
+    user_intent: Annotated[Any, replace]
+    service_result: Annotated[Any, replace]
+    route_decision: Annotated[dict[str, Any], replace]
+
+    uploaded_files: Annotated[list[Any], replace]
+    file_list: Annotated[list[Any], replace]
+    current_files: Annotated[list[Any], replace]
+    file_content: Annotated[list[Any], replace]
+    resolved_files: Annotated[list[Any], replace]
+    file_vector_uri: Annotated[list[str], replace]
+    text_chunks: Annotated[list[str], replace]
+    attachment_parse_errors: Annotated[list[str], replace]
+
+    material_corpus_id: Annotated[str, replace]
+    material_evidence_ids: Annotated[list[str], replace]
+    material_ingestion_result: Annotated[dict[str, Any], replace]
+    structured_prompts: Annotated[list[Any], replace]
+    structured_extract_enabled: Annotated[bool, replace]
+    structured_prompt_depth: Annotated[int, replace]
+    structured_max_prompts_per_call: Annotated[int, replace]
+    conflict_resolution: Annotated[bool, replace]
+
+    key_info: Annotated[dict[str, Any], replace]
+    core_info: Annotated[dict[str, Any], replace]
+    key_info_chapter: Annotated[dict[str, Any], replace]
+    system_key_info_chapter2: Annotated[dict[str, Any], replace]
+    assessment_object_registry: Annotated[dict[str, Any], replace]
+    collection_source: Annotated[str, replace]
+    collection_url: Annotated[str, replace]
+
+    snapshot: Annotated[dict[str, Any], replace]
+    summaries: Annotated[dict[str, str], replace]
+    ctx_artifacts: Annotated[dict[str, dict[str, Any]], replace]
+    ctx_buffer: Annotated[str, replace]
+    current_turn: Annotated[int, replace]
+    current_chapter_id: Annotated[str, replace]
+    prev_chapter_id: Annotated[str, replace]
+    current_task_prompt: Annotated[str, replace]
+    section_task: Annotated[dict[str, Any], replace]
+    ctx_artifacts_root: str
+    process_logs_fold_open: Annotated[bool, replace]
+
+    report_plan: Annotated[list[dict[str, Any]], replace]
+    chapter_specs: Annotated[dict[str, Any], replace]
+    dependency_map: Annotated[dict[str, list[str]], replace]
+    writer_batches: Annotated[list[list[str]], replace]
+    generated_content: Annotated[dict[str, Any], replace]
+    initial_generated_data: Annotated[dict[str, Any], replace]
+    chapter_ids: Annotated[list[str], replace]
+    section_evidence_map: Annotated[dict[str, list[str]], replace]
+    retrieval_manifest_path: Annotated[str, replace]
+    chapter_evidence_bundles: Annotated[dict[str, Any], replace]
+    audit_result: Annotated[Any, replace]
+    report_context: Annotated[dict[str, Any], replace]
+    edit_plan: Annotated[dict[str, Any], replace]
+    section_patch_result: Annotated[dict[str, Any], replace]
+
+    report_runtime_root: str
+    lifecycle_root: str
+    data_dir: str
     template_file: str
-    
-    # --- 中间产物 ---
-    key_info: Dict                  # 关键信息 (SystemKeyInfo dump)
-    file_list: List                 # 用户上传文档{'files': [{'type': 'file', 'id': 'caef9c5d-c0af-4f2c-bda8-123f1c3b8df3', 'name': '被测系统情况.pdf'}, {'type': 'file', 'id': '85c809f0-d4c3-4c70-9d86-17171a369c39', 'name': '被测系统情况.docx'}], 'api': {'base_url': 'http://172.18.12.6:3081', 'get_file_meta': '/api/v1/files/{id}', 'get_file_raw_content': '/api/v1/files/{id}/content?attachment=true', 'get_file_extracted_text': '/api/v1/files/{id}/data/content'}}
-    file_content: List              # 文档正文[{"file_name": "file_content"},...]
-    file_vector_uri: List
-    report_plan: List[Dict]         # 章节规划
-    generated_content: Dict         # JSON内容 {section_id: text}
-    generated_data_path:str
-    report_draft_path: str          # 初稿路径
-    current_files: List             #当前消息文件列表
-    key_info_chapter: Dict
-    core_info: Dict
+    generated_data_path: str
+    render_output_dir: str
+    render_output_root: str
+    writer_output_dir: str
+    writer_max_concurrency: int
+    writer_llm: Any
+    generation_mode: str
+    render_context: Annotated[dict[str, Any], replace]
+    report_draft_path: str
+    final_report_path: str
+    download_ref: str
+    final_message: str
 
-    system_key_info_chapter2: Dict     # 被测系统核心信息（第二章）
-    writer_chapter_index: int       # Writer 循环控制的索引，默认为 0
-    writer_batch_index: int         # Writer 当前处理的批次索引
-    writer_batches: List[List[str]] # Writer 按依赖预计算的批次计划
-    
-    # --- 最终产出 ---
-    final_report_path: str          # 终稿路径
-    download_ref: str               # 报告下载链接
-    final_message: str              # 最终回复文本
-    report_generated: bool          # 当前会话是否已经生成可编辑/可问答的报告
+    report_id: str
+    parent_version_id: str
+    active_report_id: Annotated[str, replace]
+    active_version_id: Annotated[str, replace]
+    report_generated: Annotated[bool, replace]
+    artifact_status: Annotated[str, replace]
+    section_count: Annotated[int, replace]
+    evidence_count: Annotated[int, replace]
 
-    info_end: bool
+    image_extract_mode: Annotated[bool, replace]
+    image_operation: Annotated[str, replace]
+    report_images: Annotated[dict[str, Any], replace]

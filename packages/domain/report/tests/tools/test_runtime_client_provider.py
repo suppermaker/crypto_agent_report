@@ -131,27 +131,37 @@ def test_report_vector_store_runtime_embeds_and_queries_with_configured_clients(
             calls.append(("from_texts", kwargs))
             return cls()
 
-        def similarity_search_with_score(self, query: str, k: int) -> list[tuple[str, float]]:
-            calls.append(("query", {"query": query, "k": k}))
+        def similarity_search_with_score_by_vector(self, vector: list[float], k: int) -> list[tuple[str, float]]:
+            calls.append(("query", {"vector": vector, "k": k}))
             return [("doc", 0.1)]
+
+    class FakeEmbedding:
+        def embed_query(self, query: str) -> list[float]:
+            calls.append(("embed_query", {"query": query}))
+            return [0.1, 0.2]
 
     runtime = ReportVectorStoreRuntime(
         spec=REPORT_MILVUS_VECTOR_STORE,
-        embedding_model={"embedding": True},
+        embedding_model=FakeEmbedding(),
         milvus_cls=FakeMilvus,
         text_splitter_factory=FakeSplitter,
     )
 
     assert runtime.embed("/tmp/vector-a", "甲。乙") == "/tmp/vector-a.db"
     assert runtime.query("/tmp/vector-a.db", "甲", 1) == [("doc", 0.1)]
+    assert runtime.query("/tmp/vector-a.db", "乙", 1) == [("doc", 0.1)]
+    assert len([call for call in calls if call[0] == "milvus_init"]) == 2
     assert calls[0][0] == "splitter"
     assert calls[1] == (
         "from_texts",
         {
             "texts": ["甲", "乙"],
-            "embedding": {"embedding": True},
+            "metadatas": [{"chunk_index": 0}, {"chunk_index": 1}],
+            "embedding": runtime.embedding_model,
             "connection_args": {"uri": "/tmp/vector-a.db"},
             "collection_name": "security_knowledge",
+            "index_params": {"index_type": "AUTOINDEX", "metric_type": "COSINE", "params": {}},
+            "search_params": {"metric_type": "COSINE", "params": {}},
             "drop_old": True,
         },
     )

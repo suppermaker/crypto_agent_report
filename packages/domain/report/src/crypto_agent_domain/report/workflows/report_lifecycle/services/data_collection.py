@@ -17,7 +17,10 @@ class DataCollectionInput(BaseModel):
     key_info: dict[str, Any] = Field(default_factory=dict)
     core_info: dict[str, Any] = Field(default_factory=dict)
     system_key_info_chapter2: dict[str, Any] = Field(default_factory=dict)
+    assessment_object_registry: dict[str, Any] = Field(default_factory=dict)
     key_info_chapter: dict[str, Any] = Field(default_factory=dict)
+    material_corpus_id: str | None = None
+    material_evidence_ids: list[str] = Field(default_factory=list)
     online_edit_base_api: str | None = None
     user_jump_url: str | None = None
     project_id: str = "3"
@@ -48,6 +51,9 @@ class DataCollectionService:
                         "key_info": payload.key_info,
                         "core_info": payload.core_info,
                         "system_key_info_chapter2": payload.system_key_info_chapter2,
+                        "assessment_object_registry": payload.assessment_object_registry,
+                        "material_corpus_id": payload.material_corpus_id,
+                        "material_evidence_ids": payload.material_evidence_ids,
                         "collection_url": None,
                     },
                 )
@@ -85,6 +91,9 @@ class DataCollectionService:
                     "key_info": payload.key_info,
                     "core_info": payload.core_info,
                     "system_key_info_chapter2": payload.system_key_info_chapter2,
+                    "assessment_object_registry": payload.assessment_object_registry,
+                    "material_corpus_id": payload.material_corpus_id,
+                    "material_evidence_ids": payload.material_evidence_ids,
                     "collection_url": _build_collection_url(payload.user_jump_url, payload.file_id, session),
                 },
             )
@@ -127,6 +136,9 @@ class DataCollectionService:
                 "key_info": payload.key_info,
                 "core_info": payload.core_info,
                 "system_key_info_chapter2": payload.system_key_info_chapter2,
+                "assessment_object_registry": payload.assessment_object_registry,
+                "material_corpus_id": payload.material_corpus_id,
+                "material_evidence_ids": payload.material_evidence_ids,
                 "collection_url": None,
             }
             if _has_collection_values(session_state):
@@ -171,12 +183,18 @@ class DataCollectionService:
             key_info_chapter["system_info_table"] = system_info_table
         key_info = _flatten_key_info_chapter(key_info_chapter)
         core_info = system_info_table if isinstance(system_info_table, dict) else payload.core_info
+        snapshot = session.collection_snapshot if isinstance(session.collection_snapshot, dict) else {}
         return {
             "collection_source": "online",
             "key_info_chapter": _with_front_sections(key_info_chapter, key_info),
             "key_info": key_info,
             "core_info": core_info,
             "system_key_info_chapter2": payload.system_key_info_chapter2,
+            "assessment_object_registry": payload.assessment_object_registry
+            or dict(snapshot.get("assessment_object_registry") or {}),
+            "material_corpus_id": payload.material_corpus_id or snapshot.get("material_corpus_id"),
+            "material_evidence_ids": payload.material_evidence_ids
+            or list(snapshot.get("material_evidence_ids") or []),
             "collection_url": _build_collection_url(payload.user_jump_url, payload.file_id, session),
         }
 
@@ -192,6 +210,9 @@ def _coerce_session_collection_snapshot(snapshot: Any) -> dict[str, Any]:
         "key_info": key_info,
         "core_info": dict(snapshot.get("core_info") or {}),
         "system_key_info_chapter2": dict(snapshot.get("system_key_info_chapter2") or {}),
+        "assessment_object_registry": dict(snapshot.get("assessment_object_registry") or {}),
+        "material_corpus_id": snapshot.get("material_corpus_id"),
+        "material_evidence_ids": list(snapshot.get("material_evidence_ids") or []),
         "collection_url": snapshot.get("collection_url"),
     }
 

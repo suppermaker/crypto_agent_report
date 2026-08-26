@@ -90,6 +90,13 @@ async def prepare_generation_context_node(state: ReportState, config: RunnableCo
                 "system_key_info_chapter2": dict(
                     state.get("system_key_info_chapter2") or cfg.get("system_key_info_chapter2") or {}
                 ),
+                "assessment_object_registry": dict(
+                    state.get("assessment_object_registry") or cfg.get("assessment_object_registry") or {}
+                ),
+                "material_corpus_id": state.get("material_corpus_id") or cfg.get("material_corpus_id"),
+                "material_evidence_ids": list(
+                    state.get("material_evidence_ids") or cfg.get("material_evidence_ids") or []
+                ),
                 "collection_source": "initial_generated_data",
                 "process_logs_fold_open": True,
             }
@@ -111,6 +118,9 @@ async def prepare_generation_context_node(state: ReportState, config: RunnableCo
         "key_info": data.get("key_info", {}),
         "core_info": data.get("core_info", {}),
         "system_key_info_chapter2": data.get("system_key_info_chapter2", {}),
+        "assessment_object_registry": data.get("assessment_object_registry", {}),
+        "material_corpus_id": data.get("material_corpus_id"),
+        "material_evidence_ids": data.get("material_evidence_ids", []),
         "collection_source": data.get("collection_source"),
         "collection_url": data.get("collection_url"),
         "process_logs_fold_open": True,
@@ -165,6 +175,7 @@ async def write_chapters_node(state: ReportState, config: RunnableConfig) -> dic
             max_concurrency=_writer_max_concurrency(state, cfg),
             writer_llm=writer_llm,
             session_store=cfg.get("image_session_store"),
+            retrieval_runtime=cfg.get("retrieval_runtime"),
             progress_callback=progress,
         ),
     )
@@ -184,6 +195,9 @@ async def write_chapters_node(state: ReportState, config: RunnableConfig) -> dic
         "generated_data_path": result.data["generated_data_path"],
         "generated_content": result.data["generated_data"],
         "writer_batches": result.data["writer_batches"],
+        "section_evidence_map": result.data.get("section_evidence_map", {}),
+        "retrieval_manifest_path": result.data.get("retrieval_manifest_path"),
+        "chapter_evidence_bundles": result.data.get("chapter_evidence_bundles", {}),
         "process_logs_fold_open": True,
     }
 

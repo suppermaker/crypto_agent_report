@@ -6,6 +6,7 @@ from typing import Any
 from crypto_agent_domain.report.tools import DependencyContextTool, ImageSessionReadTool, ToolExecutionContext, ToolExecutor
 from crypto_agent_domain.report.capabilities.dependency_context_tool.tool import format_dependency_context
 from crypto_agent_domain.report.domain.score_summary.section_6_risk import format_section_6_text_context
+from crypto_agent_domain.report.domain.report_retrieval import ChapterEvidenceBundle, format_evidence_bundle
 
 from ..lifecycle import ReportSession
 from ..services.planning import require_chapter_schema, slice_chapter_key_info
@@ -24,10 +25,16 @@ class WriterContextBuilder:
         all_data: dict[str, Any],
         dependency_context_cache: dict[tuple[str, ...], str],
         tool_context: ToolExecutionContext,
+        evidence_bundle: ChapterEvidenceBundle | None = None,
     ) -> str:
         schema = require_chapter_schema(chapter_id)
         sliced_info = slice_chapter_key_info(state, chapter_id)
         context_parts = [f"【基本信息】\n{json.dumps(sliced_info, ensure_ascii=False)}\n"]
+
+        if evidence_bundle is not None:
+            evidence_context = format_evidence_bundle(evidence_bundle)
+            if evidence_context:
+                context_parts.append(evidence_context)
 
         if chapter_id == "section_6":
             context_parts.append(format_section_6_text_context(all_data))

@@ -44,6 +44,9 @@ class ReportPublishingInput(BaseModel):
     operation_id: str | None = None
     section_titles: dict[str, str] = Field(default_factory=dict)
     generated_data_roots: list[str] = Field(default_factory=list)
+    material_corpus_id: str | None = None
+    section_evidence_map: dict[str, list[str]] = Field(default_factory=dict)
+    retrieval_manifest_path: str | None = None
 
 
 class ReportPublishingService:
@@ -64,6 +67,13 @@ class ReportPublishingService:
                 target_report_id=artifact.report_id,
                 target_version_id=artifact.version_id,
                 target_sections=list(artifact.section_index),
+                evidence_ids=sorted(
+                    {
+                        evidence_id
+                        for section in artifact.section_index.values()
+                        for evidence_id in section.evidence_ids
+                    }
+                ),
             )
             return await self.lifecycle_store.atomic_publish(
                 session,
@@ -90,6 +100,12 @@ class ReportPublishingService:
             )
 
     def _build_artifact(self, session: ReportSession, payload: ReportPublishingInput) -> ReportArtifact:
+        referenced_evidence_ids = {
+            evidence_id for evidence_ids in payload.section_evidence_map.values() for evidence_id in evidence_ids
+        }
+        unknown_evidence_ids = sorted(referenced_evidence_ids.difference(session.evidence_index))
+        if unknown_evidence_ids:
+            raise ValueError("section evidence is not present in the active report session")
         final_report_path = _resolve_existing_file(payload.final_report_path, payload.final_report_roots, "final_report_roots")
         if not final_report_path.is_file():
             raise FileNotFoundError(f"final_report_path does not exist: {final_report_path}")
@@ -102,6 +118,8 @@ class ReportPublishingService:
                 "audit_result": self._coerce_audit_result(payload.audit_result).model_dump(mode="json")
                 if payload.audit_result is not None
                 else None,
+                "material_corpus_id": payload.material_corpus_id,
+                "section_evidence_map": payload.section_evidence_map,
             }
         )
         report_id = payload.report_id or session.active_report_id or generate_report_id("report")
@@ -124,8 +142,22 @@ class ReportPublishingService:
             else None,
             final_report_path=str(final_report_path),
             download_ref=payload.download_ref,
-            section_index=self._build_section_index(generated_data, payload.section_titles),
+            section_index=self._build_section_index(
+                generated_data,
+                payload.section_titles,
+                payload.section_evidence_map,
+            ),
             audit_result=self._coerce_audit_result(payload.audit_result) if payload.audit_result is not None else None,
+            material_corpus_id=payload.material_corpus_id,
+            retrieval_manifest_ref=str(
+                _resolve_existing_file(
+                    payload.retrieval_manifest_path,
+                    payload.generated_data_roots,
+                    "generated_data_roots",
+                )
+            )
+            if payload.retrieval_manifest_path
+            else None,
         )
 
     @staticmethod
@@ -161,6 +193,7 @@ class ReportPublishingService:
     def _build_section_index(
         generated_data: dict[str, Any],
         section_titles: dict[str, str],
+        section_evidence_map: dict[str, list[str]],
     ) -> dict[str, SectionState]:
         section_index: dict[str, SectionState] = {}
         for section_id, section_payload in generated_data.items():
@@ -169,6 +202,7 @@ class ReportPublishingService:
                 title=section_titles.get(str(section_id), str(section_id)),
                 content_ref=f"writer_artifact/{section_id}",
                 content_hash=compute_content_hash({"payload": section_payload}),
+                evidence_ids=list(section_evidence_map.get(str(section_id), [])),
             )
         return section_index
 

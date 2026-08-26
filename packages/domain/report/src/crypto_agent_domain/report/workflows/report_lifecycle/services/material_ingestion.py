@@ -17,6 +17,9 @@ from crypto_agent_domain.report.tools import (
     build_default_tool_registry,
 )
 from crypto_agent_domain.report.domain.report_preprocessor import info_json
+from crypto_agent_domain.report.domain.assessment_objects import build_assessment_objects
+from crypto_agent_domain.report.domain.report_retrieval import build_material_corpus_id
+from crypto_agent_domain.report.integrations import report_vector_index_version
 
 from ..lifecycle import (
     ErrorCode,
@@ -61,12 +64,15 @@ class MaterialIngestionResult(BaseModel):
     file_list: list[dict[str, Any]] = Field(default_factory=list)
     current_files: list[dict[str, Any]] = Field(default_factory=list)
     file_vector_uri: list[str] = Field(default_factory=list)
+    material_corpus_id: str | None = None
+    material_evidence_ids: list[str] = Field(default_factory=list)
     evidence_ids: list[str] = Field(default_factory=list)
     duplicate_evidence_ids: list[str] = Field(default_factory=list)
     structured_snapshot: StructuredInfoSnapshot | None = None
     core_info: dict[str, Any] = Field(default_factory=dict)
     key_info: dict[str, Any] = Field(default_factory=dict)
     system_key_info_chapter2: dict[str, Any] = Field(default_factory=dict)
+    assessment_object_registry: dict[str, Any] = Field(default_factory=dict)
     extracted_field_count: int = 0
     mapped_field_count: int = 0
     tool_issues: list[dict[str, Any]] = Field(default_factory=list)
@@ -92,6 +98,17 @@ class MaterialIngestionService:
             user_id=session.owner_user_id,
             state=payload.context_state,
             runtime=payload.runtime,
+        )
+        vector_index_version = report_vector_index_version()
+        material_corpus_id = (
+            build_material_corpus_id(
+                owner_user_id=session.owner_user_id,
+                thread_id=session.thread_id,
+                files=payload.resolved_files,
+                index_version=vector_index_version,
+            )
+            if payload.resolved_files
+            else None
         )
         await _notify(payload.progress_callback, "正在解析报告材料...", frontend=True)
         if payload.current_files or payload.existing_files:
@@ -120,6 +137,7 @@ class MaterialIngestionService:
                     "files": payload.resolved_files,
                     "existing_uris": vector_uris,
                     "data_dir": payload.data_dir,
+                    "index_version": vector_index_version,
                 },
                 context,
             )
@@ -127,6 +145,22 @@ class MaterialIngestionService:
             vector_uris = embedding_payload.file_vector_uri
             embedded_files = embedding_payload.embedded_files
             embedding_issues = [failure.model_dump(mode="json") for failure in embedding_payload.failures]
+            if embedding_issues:
+                return ServiceResult(
+                    status="failed",
+                    gate_results=[
+                        QualityGateResult(
+                            gate="evidence",
+                            passed=False,
+                            message="report material vector indexing failed",
+                            error_code=ErrorCode.EXTERNAL_SERVICE_FAILED,
+                            error_details={"failure_count": len(embedding_issues)},
+                        )
+                    ],
+                    error_code=ErrorCode.EXTERNAL_SERVICE_FAILED,
+                    message="report material vector indexing failed",
+                    data={"tool_issues": embedding_issues},
+                )
             await _notify(payload.progress_callback, f"已完成材料向量化，生成 {len(vector_uris)} 个向量索引。")
         else:
             embedding_issues = []
@@ -138,6 +172,7 @@ class MaterialIngestionService:
             current_files=current_files,
             resolved_files=payload.resolved_files,
             embedded_files=embedded_files,
+            material_corpus_id=material_corpus_id,
         )
         await _notify(payload.progress_callback, f"已登记材料证据，新增 {len(evidence_ids)} 条，重复 {len(duplicate_ids)} 条。")
 
@@ -280,16 +315,29 @@ class MaterialIngestionService:
             session.updated_at = utc_now_iso()
             await self.lifecycle_store.save_session(session, expected_sequence=session.sequence_number)
 
+        registry_state = {
+            **payload.context_state,
+            "core_info": core_info,
+            "key_info": key_info,
+            "system_key_info_chapter2": system_key_info_chapter2,
+        }
+        assessment_object_registry: dict[str, Any] = {}
+        if _has_application_source(registry_state):
+            assessment_object_registry = build_assessment_objects(registry_state)["assessment_objects"]
+
         result = MaterialIngestionResult(
             file_list=file_list,
             current_files=current_files,
             file_vector_uri=vector_uris,
+            material_corpus_id=material_corpus_id,
+            material_evidence_ids=sorted(set(evidence_ids + duplicate_ids)),
             evidence_ids=evidence_ids,
             duplicate_evidence_ids=duplicate_ids,
             structured_snapshot=structured_snapshot,
             core_info=core_info,
             key_info=key_info,
             system_key_info_chapter2=system_key_info_chapter2,
+            assessment_object_registry=assessment_object_registry,
             extracted_field_count=extracted_field_count,
             mapped_field_count=mapped_field_count,
             tool_issues=[
@@ -308,6 +356,7 @@ class MaterialIngestionService:
         current_files: list[dict[str, Any]],
         resolved_files: list[dict[str, Any]],
         embedded_files: list[dict[str, str]],
+        material_corpus_id: str | None,
     ) -> tuple[list[str], list[str]]:
         evidence_ids: list[str] = []
         duplicate_ids: list[str] = []
@@ -337,9 +386,11 @@ class MaterialIngestionService:
                 evidence_id=f"ev_file_{content_hash[:16]}",
                 source_type=EvidenceSourceType.UPLOADED_FILE,
                 source_ref=file_id or str(file_info.get("filename") or "uploaded_file"),
+                source_name=str(file_info.get("filename") or file_info.get("name") or file_id or "uploaded_file"),
                 content_hash=content_hash,
                 extracted_text_ref=f"file_content/{file_id}" if material_text and file_id else None,
                 vector_ref=embedded_by_id.get(file_id),
+                corpus_id=material_corpus_id,
                 summary=_summarize_text(material_text) if material_text else "uploaded_file",
             )
             evidence_id, is_duplicate = await self._upsert_evidence(session, evidence)
@@ -442,3 +493,12 @@ async def _notify(progress_callback: Any, message: str, *, frontend: bool = Fals
     result = progress_callback(message)
     if inspect.isawaitable(result):
         await result
+
+
+def _has_application_source(state: dict[str, Any]) -> bool:
+    for payload in (state.get("core_info"), state.get("key_info")):
+        if not isinstance(payload, dict):
+            continue
+        if payload.get("dSystemAssetCriticalBusinessApplications") or payload.get("bSystemName") or payload.get("系统名称"):
+            return True
+    return False

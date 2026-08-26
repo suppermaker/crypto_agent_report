@@ -5,6 +5,7 @@ from .core import ToolRegistry
 from .file_tools import FileReadTool
 from crypto_agent_domain.report.capabilities import (
     AttachmentInfoTool,
+    ChapterEvidenceRetrievalTool,
     CoreInfoChapterMapTool,
     DependencyContextTool,
     DocumentEmbeddingTool,
@@ -44,6 +45,7 @@ def build_material_tool_registry() -> ToolRegistry:
 def build_writer_tool_registry() -> ToolRegistry:
     """Build the minimal registry for report chapter writing."""
     registry = ToolRegistry()
+    registry.register(ChapterEvidenceRetrievalTool)
     registry.register(DependencyContextTool)
     registry.register(WriterArtifactStoreTool)
     registry.register(ImageSessionReadTool)

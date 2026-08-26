@@ -3,37 +3,13 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
-import json
-import os
-import re
 from pathlib import Path
 from typing import Any
 
 from PIL import Image
 
 from crypto_agent_domain.report.integrations import ReportHttpClient, build_default_report_client_provider
-from .clients import call_qwen_text
-from .constants import CANDIDATE_UPLOAD_DIRS, OPENWEBUI_API_KEY, OPENWEBUI_BASE_URL
-
-
-def classify_extract_intent(user_message: str) -> tuple[bool, float]:
-    """判断用户是否表达了提取/分析图片的意图。"""
-    if not any(kw in user_message for kw in ["图片", "图像", "图", "照片", "截图", "附件", "文件", "文档"]):
-        return False, 0.0
-    prompt = (
-        "请判断用户输入是否有提取/查看/分析图片意图。"
-        f'用户输入："{user_message}"。'
-        '仅输出JSON: {"is_extract": true/false, "confidence": 0.0-1.0}'
-    )
-    try:
-        response = call_qwen_text(prompt, max_tokens=50, temperature=0.1)
-        match = re.search(r"\{[^}]+\}", response or "")
-        if not match:
-            return False, 0.0
-        parsed = json.loads(match.group())
-        return bool(parsed.get("is_extract", False)), float(parsed.get("confidence", 0.5))
-    except Exception:
-        return False, 0.0
+from .constants import CRYPTO_AGENT_SECRET, OPENWEBUI_API_KEY, OPENWEBUI_BASE_API, OPENWEBUI_BASE_URL
 
 
 def get_visual_fingerprint(base64_str: str) -> str:
@@ -155,73 +131,40 @@ def build_memory_index(storage: dict[str, Any]) -> dict[str, dict[str, str]]:
     return index
 
 
-def get_file_bytes(file_info: dict[str, Any], http_client: ReportHttpClient | None = None) -> bytes | None:
-    """按明确优先级读取附件字节：OpenWebUI API、本地声明路径、候选上传目录。"""
+def get_file_bytes(
+    file_info: dict[str, Any],
+    http_client: ReportHttpClient | None = None,
+    *,
+    openwebui_base_url: str | None = None,
+    openwebui_api_key: str | None = None,
+    agent_secret: str | None = None,
+) -> bytes:
+    """从附件声明的唯一来源读取字节；读取失败时返回明确错误。"""
     client = http_client or build_default_report_client_provider().http
-    file_id = file_info.get("id", "")
-    filename = file_info.get("filename", "") or file_info.get("name", "")
+    file_id = str(file_info.get("id") or "")
     raw_path = file_info.get("path")
-    print(
-        "[image_agent_tool.get_file_bytes] start",
-        {"file_id": file_id, "filename": filename, "has_raw_path": bool(raw_path)},
-    )
+    if raw_path:
+        path = Path(str(raw_path)).expanduser().resolve(strict=True)
+        if not path.is_file():
+            raise FileNotFoundError(f"attachment path is not a file: {path}")
+        return path.read_bytes()
 
-    # 优先通过 OpenWebUI API 读取附件内容，避免把用户上传文件误当本地 cwd 路径
-    if file_id and OPENWEBUI_BASE_URL and OPENWEBUI_API_KEY:
-        url = f"{OPENWEBUI_BASE_URL}/api/v1/files/{file_id}/content"
-        headers = {"Authorization": f"Bearer {OPENWEBUI_API_KEY}"}
-        try:
-            resp = client.request_sync("GET", url, headers=headers, timeout=60)
-            if resp.status_code == 200:
-                print(
-                    "[image_agent_tool.get_file_bytes] api hit",
-                    {"file_id": file_id, "bytes": len(resp.content)},
-                )
-                return resp.content
-            print(
-                "[image_agent_tool.get_file_bytes] api non-200",
-                {"file_id": file_id, "status_code": resp.status_code},
-            )
-        except Exception:
-            print("[image_agent_tool.get_file_bytes] api exception", {"file_id": file_id})
-            pass
+    base_url = (OPENWEBUI_BASE_URL or OPENWEBUI_BASE_API) if openwebui_base_url is None else openwebui_base_url
+    api_key = OPENWEBUI_API_KEY if openwebui_api_key is None else openwebui_api_key
+    if not file_id:
+        raise ValueError("attachment must declare either `path` or `id`")
+    secret = str(CRYPTO_AGENT_SECRET if agent_secret is None else agent_secret).strip()
+    if not base_url or (not api_key and not secret):
+        raise ValueError("attachment access requires an OpenWebUI base URL and API key or agent secret")
 
-    # API 失败时再尝试本地路径
-    if raw_path and os.path.exists(raw_path):
-        try:
-            data = Path(raw_path).read_bytes()
-            print(
-                "[image_agent_tool.get_file_bytes] local path hit",
-                {"raw_path": raw_path, "bytes": len(data)},
-            )
-            return data
-        except Exception:
-            print("[image_agent_tool.get_file_bytes] local path exception", {"raw_path": raw_path})
-            pass
-    possible_names = []
-    if file_id and filename:
-        possible_names.append(f"{file_id}_{filename}")
-    if file_id:
-        possible_names.append(file_id)
-    if filename:
-        possible_names.append(filename)
-    for search_dir in CANDIDATE_UPLOAD_DIRS:
-        if not os.path.exists(search_dir):
-            continue
-        for name in possible_names:
-            target = Path(search_dir) / name
-            if target.exists():
-                try:
-                    data = target.read_bytes()
-                    print(
-                    "[image_agent_tool.get_file_bytes] candidate upload dir hit",
-                        {"target": str(target), "bytes": len(data)},
-                    )
-                    return data
-                except Exception:
-                    continue
-    print(
-        "[image_agent_tool.get_file_bytes] miss",
-        {"file_id": file_id, "filename": filename},
+    url = f"{base_url.rstrip('/')}/api/v1/files/{file_id}/content"
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {"X-Agent-Secret": secret}
+    response = client.request_sync(
+        "GET",
+        url,
+        headers=headers,
+        timeout=60,
     )
-    return None
+    if response.status_code != 200:
+        raise RuntimeError(f"OpenWebUI attachment request failed with status {response.status_code}: {file_id}")
+    return response.content

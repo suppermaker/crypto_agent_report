@@ -18,6 +18,10 @@ class ChapterWritingError(RuntimeError):
         self.prompt_name = prompt_name
 
 
+class ChapterEvidenceMissingError(ChapterWritingError):
+    pass
+
+
 def chapter_failure_detail(exc: BaseException, chapter_titles: dict[str, str]) -> dict[str, Any]:
     section_id = str(getattr(exc, "section_id", "") or "")
     chapter_title = str(getattr(exc, "chapter_title", "") or chapter_titles.get(section_id, section_id) or "")

@@ -2,6 +2,7 @@
 from importlib.metadata import entry_points
 
 import click
+from crypto_agent_core.runtime.registry.registry import DOMAIN_AGENT_ENTRY_POINT_GROUP
 
 
 @click.group()
@@ -16,7 +17,7 @@ def list_agents():
     """列出所有可用的智能体"""
     click.echo("可用智能体:")
     try:
-        eps = entry_points(group="crypto_agents.domain")
+        eps = entry_points(group=DOMAIN_AGENT_ENTRY_POINT_GROUP)
         for ep in eps:
             click.echo(f"  - {ep.name}: {ep.value}")
     except Exception as e:
@@ -28,7 +29,7 @@ def list_agents():
 def run_agent(agent_name):
     """运行指定的智能体"""
     try:
-        eps = entry_points(group="crypto_agents.domain")
+        eps = entry_points(group=DOMAIN_AGENT_ENTRY_POINT_GROUP)
         for ep in eps:
             if ep.name == agent_name:
                 agent_class = ep.load()

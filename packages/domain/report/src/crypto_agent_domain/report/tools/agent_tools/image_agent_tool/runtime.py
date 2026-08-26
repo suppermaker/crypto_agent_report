@@ -16,7 +16,6 @@ from .constants import (
 from .types import ImageAgentInput, ImageAgentOutput
 from .utils import (
     build_memory_index,
-    classify_extract_intent,
     ensure_b4_1_format,
     get_file_bytes,
     get_visual_fingerprint,
@@ -61,28 +60,18 @@ async def _resolve_file_content_by_ids(
         return []
 
     url = f"{OPENWEBUI_BASE_API}/api/v1/agent_file/get_file_info"
-    try:
-        resp = await http_client.get(
-            url,
-            headers={"X-Agent-Secret": CRYPTO_AGENT_SECRET},
-            params={"ids": ids},
-            timeout=60,
-        )
-        if resp.status_code != 200:
-            print(
-                "[image_agent_tool.run_image_agent] agent_file api non-200",
-                {"status_code": resp.status_code, "ids_count": len(ids)},
-            )
-            return []
-        data = resp.json()
-        if isinstance(data, list):
-            return [item for item in data if isinstance(item, dict)]
-    except Exception as exc:
-        print(
-            "[image_agent_tool.run_image_agent] agent_file api exception",
-            {"error": str(exc), "ids_count": len(ids)},
-        )
-    return []
+    resp = await http_client.get(
+        url,
+        headers={"X-Agent-Secret": CRYPTO_AGENT_SECRET},
+        params={"ids": ids},
+        timeout=60,
+    )
+    if resp.status_code != 200:
+        raise RuntimeError(f"agent_file API failed with status {resp.status_code}")
+    data = resp.json()
+    if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):
+        raise ValueError("agent_file API must return a list of file objects")
+    return data
 
 
 def _format_display_title(target_var: str, category_name: str, storage: dict[str, Any]) -> str:
@@ -185,9 +174,10 @@ async def run_image_agent(
     storage = await session_store.load(session_key)
     init_complex_vars(storage)
 
-    is_extract_mode, _ = classify_extract_intent(args.message)
-    if args.force_extract_mode is not None:
-        is_extract_mode = args.force_extract_mode
+    operation = "extract_document" if args.force_extract_mode is True else args.operation
+    if operation not in {"analyze_chat", "ingest_document", "extract_document"}:
+        raise ValueError(f"unsupported image operation: {operation}")
+    is_extract_mode = operation == "extract_document"
 
     history_index = build_memory_index(storage)
     existing_hashes = set(storage["_meta"]["visual_hashes"])
@@ -234,18 +224,20 @@ async def run_image_agent(
             )
 
     items_to_process: list[dict[str, Any]] = []
+    queued_file_ids: set[str] = set()
     for item in normalized_file_content:
         if isinstance(item, dict):
-            fid = item.get("id")
+            fid = str(item.get("id") or "")
             if fid and fid in processed_files:
                 continue
             items_to_process.append(item)
             if fid:
                 new_file_ids.append(fid)
+                queued_file_ids.add(fid)
     for item in args.file_list:
         if isinstance(item, dict):
-            fid = item.get("id")
-            if fid and fid in processed_files:
+            fid = str(item.get("id") or "")
+            if fid and (fid in processed_files or fid in queued_file_ids):
                 continue
             items_to_process.append(item)
             if fid:
@@ -255,12 +247,6 @@ async def run_image_agent(
     for file_info in items_to_process:
         filename = _normalize_file_name(file_info)
         file_bytes = await asyncio.to_thread(get_file_bytes, file_info, client)
-        if not file_bytes:
-            print(
-                "[image_agent_tool.run_image_agent] file bytes missing",
-                {"file_id": file_info.get("id"), "filename": filename},
-            )
-            continue
         for img in extract_images_from_stream(file_bytes, filename):
             process_image_entry(img, "doc")
     print(
@@ -284,12 +270,10 @@ async def run_image_agent(
     details: list[dict[str, Any]] = []
     for i, (img_b64, source) in enumerate(images_with_source):
         result = ai_results[i]
-        if "error" in result:
-            continue
-        target_var = result.get("target_variable", "var_attachments_images")
-        description = result.get("description", "无描述")
-        category_name = result.get("category_name", "附件")
-        structured_data = result.get("structured_data", {})
+        target_var = result["target_variable"]
+        description = result["description"]
+        category_name = result["category_name"]
+        structured_data = result["structured_data"]
         display_title = _format_display_title(target_var, category_name, storage)
         _store_image_result(storage, target_var, img_b64, description, structured_data, display_title)
         details.append(
@@ -315,8 +299,7 @@ async def run_image_agent(
             }
         )
 
-    # 不区分提取/非提取模式：所有已分析图片都回传给前端展示。
-    visible = details
+    visible = _visible_details(details, operation)
 
     # 6) 持久化元数据（文件 ID 与视觉指纹）供下轮复用。
     storage["_meta"]["processed_file_ids"].extend([fid for fid in new_file_ids if fid not in processed_files])
@@ -354,3 +337,13 @@ async def run_image_agent(
         details=visible,
         report_images=storage,
     )
+
+
+def _visible_details(details: list[dict[str, Any]], operation: str) -> list[dict[str, Any]]:
+    if operation == "extract_document":
+        return details
+    if operation == "analyze_chat":
+        return [item for item in details if item["source"] == "chat"]
+    if operation == "ingest_document":
+        return []
+    raise ValueError(f"unsupported image operation: {operation}")

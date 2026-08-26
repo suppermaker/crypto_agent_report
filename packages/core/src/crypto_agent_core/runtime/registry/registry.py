@@ -5,6 +5,7 @@ from functools import cache
 from importlib.metadata import entry_points
 
 logger = logging.getLogger(__name__)
+DOMAIN_AGENT_ENTRY_POINT_GROUP = "crypto_agent.domain"
 
 
 class AgentRegistry(UserDict):
@@ -21,9 +22,15 @@ class AgentRegistry(UserDict):
             plugin_class = ep.load()
             self.data[plugin_class.name] = plugin_class
 
+    def capability_manifests(self) -> dict[str, dict]:
+        return {
+            name: agent_class.capability_metadata()
+            for name, agent_class in self.data.items()
+        }
+
 
 @cache
 def get_agent_registry() -> AgentRegistry:
-    registry = AgentRegistry("crypto_agent.domain")
+    registry = AgentRegistry(DOMAIN_AGENT_ENTRY_POINT_GROUP)
     logger.info(f"Registered Agents: {list(registry.keys())}")
     return registry

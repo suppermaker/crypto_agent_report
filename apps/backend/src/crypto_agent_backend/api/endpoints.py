@@ -1,5 +1,7 @@
+import hashlib
 import json
 import os
+import re
 from pathlib import Path
 from typing import Dict, List, Optional, Union
 from urllib.parse import urlsplit
@@ -9,7 +11,7 @@ from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from crypto_agent_core.runtime.services.chat import chat_service
-from crypto_agent_domain.report.tools.report_tools.writer_artifact_store_tool import default_writer_output_dir
+from crypto_agent_domain.report.capabilities.writer_artifact_store_tool import default_writer_output_dir
 
 REPORT_DOWNLOAD_ROOTS_ENV = "REPORT_DOWNLOAD_ROOTS"
 REPORT_RUNTIME_ROOT_ENV = "CRYPTO_AGENT_REPORT_RUNTIME_ROOT"
@@ -29,6 +31,10 @@ class ChatCompletionMessage(BaseModel):
 class ChatCompletionMetadata(BaseModel):
     chat_id: Optional[str] = None
     user_id: Optional[str] = None
+    report_id: Optional[str] = None
+    system_id: Optional[str] = None
+    report_name: Optional[str] = None
+    system_name: Optional[str] = None
 
 
 class ChatCompletionRequest(BaseModel):
@@ -66,10 +72,42 @@ def build_thinking_sse(run_id: str, model: str, is_start: bool) -> str:
 # ==================== 路由处理 ====================
 
 router = APIRouter(prefix="/v1", tags=["chat"])
+REQUEST_CONTEXT_FIELDS = ("report_id", "system_id", "report_name", "system_name")
+REQUEST_CONTEXT_PATTERN = re.compile(
+    r"^(report_id|system_id|report_name|system_name)\s*:\s*(.+?)\s*$",
+    re.MULTILINE,
+)
+
+
+def _request_configurable(request: ChatCompletionRequest) -> dict[str, str]:
+    metadata = request.metadata or ChatCompletionMetadata()
+    configurable = {
+        field: str(value).strip()
+        for field in REQUEST_CONTEXT_FIELDS
+        if (value := getattr(metadata, field, None)) is not None and str(value).strip()
+    }
+    message_fields: dict[str, str] = {}
+    for message in reversed(request.messages):
+        if message.role != "user" or not isinstance(message.content, str):
+            continue
+        message_fields = {
+            match.group(1): match.group(2).strip()
+            for match in REQUEST_CONTEXT_PATTERN.finditer(message.content)
+        }
+        break
+    for field, value in message_fields.items():
+        configurable.setdefault(field, value)
+
+    stable_seed = f"{metadata.chat_id or ''}\0{metadata.user_id or ''}".encode("utf-8")
+    digest = hashlib.sha256(stable_seed).hexdigest()[:20]
+    configurable.setdefault("report_id", f"report_{digest}")
+    configurable.setdefault("system_id", f"system_{digest}")
+    return configurable
 
 
 def _download_allowed_roots() -> list[Path]:
-    roots = [default_writer_output_dir().resolve()]
+    writer_root = default_writer_output_dir().resolve()
+    roots = [writer_root, writer_root.parent / "render"]
     runtime_root = os.environ.get(REPORT_RUNTIME_ROOT_ENV)
     if runtime_root:
         roots.append(Path(runtime_root).expanduser().resolve())
@@ -130,6 +168,7 @@ async def chat_completions(request: ChatCompletionRequest):
         raise HTTPException(status_code=400, detail="chat_id is required in metadata")
     if not user_id:
         raise HTTPException(status_code=400, detail="user_id is required in metadata")
+    configurable = _request_configurable(request)
 
     # 转换消息格式
     agent_messages = chat_service.convert_messages(
@@ -141,7 +180,11 @@ async def chat_completions(request: ChatCompletionRequest):
         async def sse_generator():
             """将业务事件流转换为 SSE 格式"""
             async for event in chat_service.stream_chat(
-                messages=agent_messages, model=request.model, chat_id=chat_id, user_id=user_id
+                messages=agent_messages,
+                model=request.model,
+                chat_id=chat_id,
+                user_id=user_id,
+                configurable=configurable,
             ):
                 if event.type == "done":
                     yield "data: [DONE]\n\n"
@@ -175,7 +218,11 @@ async def chat_completions(request: ChatCompletionRequest):
         # 非流式响应（需要聚合内容）
         full_content = []
         async for event in chat_service.stream_chat(
-            messages=agent_messages, model=request.model, chat_id=chat_id, user_id = user_id
+            messages=agent_messages,
+            model=request.model,
+            chat_id=chat_id,
+            user_id=user_id,
+            configurable=configurable,
         ):
             if event.type == "content":
                 full_content.append(event.data)

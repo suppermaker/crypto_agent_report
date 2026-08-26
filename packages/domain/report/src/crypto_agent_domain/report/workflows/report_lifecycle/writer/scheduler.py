@@ -5,10 +5,12 @@ import logging
 from typing import Any, Awaitable, Callable, NamedTuple
 
 from crypto_agent_domain.report.tools import ToolExecutionContext
+from crypto_agent_domain.report.domain.report_retrieval import ChapterEvidenceBundle
 
 from ..lifecycle import ReportSession
 from .deterministic import DeterministicChapterWriter
-from .errors import chapter_failure_detail
+from .errors import ChapterEvidenceMissingError, ChapterWritingError, chapter_failure_detail
+from .evidence_prefetch import WriterEvidencePrefetcher
 from .llm_generator import LLMChapterGenerator
 
 LOGGER = logging.getLogger("crypto_agent.report.writer")
@@ -18,6 +20,7 @@ class ChapterWriteOutcome(NamedTuple):
     chapter_id: str
     payload: dict[str, Any]
     skipped: bool
+    evidence_ids: list[str]
 
 
 class WriterBatchResult(NamedTuple):
@@ -26,6 +29,8 @@ class WriterBatchResult(NamedTuple):
     skipped_ids: list[str]
     blocked_ids: list[str]
     failed_chapters: list[dict[str, Any]]
+    section_evidence_map: dict[str, list[str]]
+    chapter_evidence_bundles: dict[str, dict[str, Any]]
 
 
 class WriterScheduler:
@@ -38,6 +43,7 @@ class WriterScheduler:
         chapter_dependencies: Callable[[str], list[str]],
         milestone_for: Callable[[str], str | None],
         notifier: Callable[..., Awaitable[None]],
+        evidence_prefetcher: WriterEvidencePrefetcher,
     ) -> None:
         self.deterministic_writer = deterministic_writer
         self.llm_generator = llm_generator
@@ -45,6 +51,7 @@ class WriterScheduler:
         self.chapter_dependencies = chapter_dependencies
         self.milestone_for = milestone_for
         self.notify = notifier
+        self.evidence_prefetcher = evidence_prefetcher
 
     async def run(
         self,
@@ -65,6 +72,8 @@ class WriterScheduler:
         blocked_ids: list[str] = []
         failed_chapter_ids: set[str] = set()
         failed_chapters_all: list[dict[str, Any]] = []
+        section_evidence_map: dict[str, list[str]] = {}
+        chapter_evidence_bundles: dict[str, dict[str, Any]] = {}
         dependency_context_cache: dict[tuple[str, ...], str] = {}
         semaphore = asyncio.Semaphore(max_concurrency)
 
@@ -100,6 +109,21 @@ class WriterScheduler:
                     continue
                 executable_batch.append(chapter_id)
 
+            retrieval_batch = (
+                [chapter_id for chapter_id in executable_batch if not self.deterministic_writer.supports(chapter_id)]
+                if generation_mode == "with_llm"
+                else []
+            )
+            evidence_bundles = await self.evidence_prefetcher.prefetch_batch(
+                chapter_ids=retrieval_batch,
+                chapter_titles=chapter_titles,
+                session=session,
+                state=state,
+                tool_context=tool_context,
+            )
+            chapter_evidence_bundles.update(
+                {chapter_id: bundle.model_dump(mode="json") for chapter_id, bundle in evidence_bundles.items()}
+            )
             results = await asyncio.gather(
                 *[
                     self._write_one_chapter(
@@ -114,6 +138,7 @@ class WriterScheduler:
                         tool_context=tool_context,
                         chapter_title=chapter_titles.get(chapter_id, chapter_id),
                         progress_callback=progress_callback,
+                        evidence_bundle=evidence_bundles.get(chapter_id),
                     )
                     for chapter_id in executable_batch
                 ],
@@ -134,12 +159,13 @@ class WriterScheduler:
                         exc_info=(type(item), item, item.__traceback__),
                     )
                     continue
-                chapter_id, chapter_payload, skipped = item
+                chapter_id, chapter_payload, skipped, evidence_ids = item
                 if skipped:
                     skipped_ids.append(chapter_id)
                     await self.notify(progress_callback, f"跳过章节：{chapter_titles.get(chapter_id, chapter_id)}")
                     continue
                 generated_data[chapter_id] = chapter_payload
+                section_evidence_map[chapter_id] = evidence_ids
                 written_ids.append(chapter_id)
                 batch_changed = True
                 milestone = self.milestone_for(chapter_id)
@@ -160,7 +186,15 @@ class WriterScheduler:
                     frontend=True,
                 )
 
-        return WriterBatchResult(generated_data, written_ids, skipped_ids, blocked_ids, failed_chapters_all)
+        return WriterBatchResult(
+            generated_data,
+            written_ids,
+            skipped_ids,
+            blocked_ids,
+            failed_chapters_all,
+            section_evidence_map,
+            chapter_evidence_bundles,
+        )
 
     async def _write_one_chapter(
         self,
@@ -176,23 +210,36 @@ class WriterScheduler:
         tool_context: ToolExecutionContext,
         chapter_title: str,
         progress_callback: Any,
+        evidence_bundle: ChapterEvidenceBundle | None = None,
     ) -> ChapterWriteOutcome:
         async with semaphore:
             await self.notify(progress_callback, f"正在生成章节：{chapter_title}")
             if self.deterministic_writer.supports(chapter_id):
-                result = await self.deterministic_writer.write(
-                    chapter_id=chapter_id,
-                    state=state,
-                    all_data=all_data,
-                    tool_context=tool_context,
-                )
+                try:
+                    result = await self.deterministic_writer.write(
+                        chapter_id=chapter_id,
+                        state=state,
+                        all_data=all_data,
+                        tool_context=tool_context,
+                    )
+                except ChapterWritingError:
+                    raise
+                except Exception as exc:
+                    raise ChapterWritingError(chapter_id, str(exc), chapter_title=chapter_title) from exc
                 await self.notify(progress_callback, f"已完成章节：{chapter_title}")
-                return ChapterWriteOutcome(chapter_id, result, False)
+                return ChapterWriteOutcome(chapter_id, result, False, [])
             if generation_mode == "deterministic_only":
                 await self.notify(progress_callback, f"章节无需模型生成：{chapter_title}")
-                return ChapterWriteOutcome(chapter_id, {}, True)
+                return ChapterWriteOutcome(chapter_id, {}, True, [])
             if writer_llm is None:
                 raise ValueError("writer_llm is required when generation_mode='with_llm'.")
+            if evidence_bundle is not None and evidence_bundle.missing_required_requirements:
+                raise ChapterEvidenceMissingError(
+                    chapter_id,
+                    "required report material evidence was not found: "
+                    + ", ".join(evidence_bundle.missing_required_requirements),
+                    chapter_title=chapter_title,
+                )
             result = await self.llm_generator.generate(
                 chapter_id=chapter_id,
                 session=session,
@@ -203,6 +250,12 @@ class WriterScheduler:
                 tool_context=tool_context,
                 chapter_title=chapter_title,
                 progress_callback=progress_callback,
+                evidence_bundle=evidence_bundle,
             )
             await self.notify(progress_callback, f"已完成章节：{chapter_title}")
-            return ChapterWriteOutcome(chapter_id, result, False)
+            return ChapterWriteOutcome(
+                chapter_id,
+                result,
+                False,
+                list(evidence_bundle.evidence_ids) if evidence_bundle is not None else [],
+            )

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 from collections.abc import Callable
 from typing import Any
@@ -43,7 +44,7 @@ class DocumentEmbeddingToolImpl(BaseTool[DocumentEmbeddingInput, DocumentEmbeddi
         task_metadata: list[tuple[str, str]] = []
 
         for file_info in args.files:
-            prepared = _prepare_embedding_task(file_info, args.data_dir, uris)
+            prepared = _prepare_embedding_task(file_info, args.data_dir, uris, args.index_version)
             if prepared is None:
                 continue
             file_id, uri, content = prepared
@@ -67,6 +68,7 @@ class DocumentEmbeddingToolImpl(BaseTool[DocumentEmbeddingInput, DocumentEmbeddi
                 file_vector_uri=uris,
                 embedded_files=embedded_files,
                 failures=failures,
+                index_version=args.index_version,
             )
         )
 
@@ -87,6 +89,7 @@ def _prepare_embedding_task(
     file_info: dict[str, Any],
     data_dir: str,
     existing_uris: list[str],
+    index_version: str,
 ) -> tuple[str, str, str] | None:
     """从文件详情中提取 file_id、目标 uri 和正文内容。"""
     if not file_info or not isinstance(file_info, dict):
@@ -100,10 +103,12 @@ def _prepare_embedding_task(
     content = data.get("content")
     if content is None:
         return None
-    uri = os.path.join(data_dir, str(file_id)[:12])
+    content_text = str(content)
+    content_hash = hashlib.sha256(content_text.encode("utf-8")).hexdigest()[:16]
+    uri = os.path.join(data_dir, f"{str(file_id)[:12]}_{content_hash}_{index_version}")
     if uri in existing_uris or f"{uri}.db" in existing_uris:
         return None
-    return str(file_id), uri, str(content)
+    return str(file_id), uri, content_text
 
 
 def _embedding_func_from_context(context: ToolExecutionContext) -> EmbeddingFunc:

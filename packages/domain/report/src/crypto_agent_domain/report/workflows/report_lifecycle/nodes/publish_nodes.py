@@ -43,6 +43,9 @@ async def publish_report_node(state: ReportState, config: RunnableConfig) -> dic
         audit_result=state.get("audit_result"),
         user_intent=_intent_from_state(state),
         section_titles=dict(cfg.get("section_titles") or {}),
+        material_corpus_id=state.get("material_corpus_id"),
+        section_evidence_map=dict(state.get("section_evidence_map") or {}),
+        retrieval_manifest_path=state.get("retrieval_manifest_path"),
     )
     await _emit_content("正在发布报告版本...\n", config)
     result = await ReportPublishingService(lifecycle_store=store).publish(session, publishing_input)

@@ -38,6 +38,7 @@ class ChapterWritingInput(BaseModel):
     max_concurrency: int = Field(default=4, ge=1)
     writer_llm: Any = Field(default=None, exclude=True)
     session_store: Any = Field(default=None, exclude=True)
+    retrieval_runtime: Any = Field(default=None, exclude=True)
     progress_callback: Any = Field(default=None, exclude=True)
 
 
@@ -50,6 +51,9 @@ class ChapterWritingResult(BaseModel):
     skipped_chapter_ids: list[str] = Field(default_factory=list)
     blocked_chapter_ids: list[str] = Field(default_factory=list)
     failed_chapters: list[dict[str, Any]] = Field(default_factory=list)
+    section_evidence_map: dict[str, list[str]] = Field(default_factory=dict)
+    retrieval_manifest_path: str
+    chapter_evidence_bundles: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 
 class ChapterWritingService:

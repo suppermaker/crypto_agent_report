@@ -4,6 +4,7 @@ from crypto_agent_domain.report.tools.base import ToolResult
 from crypto_agent_domain.report.tools.core.base import BaseTool
 from crypto_agent_domain.report.tools.core.context import ToolExecutionContext
 from crypto_agent_domain.report.tools.core.enums import ToolExposure
+from crypto_agent_domain.report.domain.score_summary.quantitative import calculate_5_2_summary
 from .types import ScoreSummaryInput, ScoreSummaryOutput
 
 
@@ -47,20 +48,23 @@ def calculate_writer_summary(
     state_info: dict,
 ) -> dict:
     """调用迁移后的 writer 确定性算法，集中管理纯计算章节分发。"""
-    from crypto_agent_domain.report.domain.score_summary import algorithms as writer_tools
-
     if chapter_id == "section_5_2":
-        return writer_tools.calculate_5_2_summary(all_data)
+        return calculate_5_2_summary(all_data)
     if chapter_id == "system_info_table":
-        return writer_tools.build_system_info_table(state_info)
+        from crypto_agent_domain.report.domain.score_summary.algorithms import build_system_info_table
+        return build_system_info_table(state_info)
     if chapter_id == "section_3_1_3":
-        return writer_tools.calculate_chapter_3_data(all_data)
+        from crypto_agent_domain.report.domain.score_summary.chapter_3_calculator import calculate_chapter_3_data
+        return calculate_chapter_3_data(all_data)
     if chapter_id == "section_7":
-        return writer_tools.calculate_7_summary(all_data, state_info)
+        from crypto_agent_domain.report.domain.score_summary.algorithms import calculate_7_summary
+        return calculate_7_summary(all_data, state_info)
     if chapter_id == "front_overall_3_1":
-        return writer_tools.calculate_front_overall_3_1(all_data, state_info)
+        from crypto_agent_domain.report.domain.score_summary.algorithms import calculate_front_overall_3_1
+        return calculate_front_overall_3_1(all_data, state_info)
     if chapter_id == "front_overall_3_10":
-        return writer_tools.calculate_front_overall_3_10(all_data, state_info)
+        from crypto_agent_domain.report.domain.score_summary.algorithms import calculate_front_overall_3_10
+        return calculate_front_overall_3_10(all_data, state_info)
     raise ValueError(f"unsupported score summary chapter: {chapter_id}")
 
 

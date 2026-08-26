@@ -85,7 +85,10 @@ def lookup_problem_by_id(qid: str) -> str:
     if not re.fullmatch(r"Q\d{5}", normalized):
         return f"题号格式不正确: {qid}。请使用 Q00001 这种格式。"
 
-    item = get_question_by_id(normalized)
+    try:
+        item = get_question_by_id(normalized)
+    except Exception as exc:
+        return f"题库检索服务不可用（{type(exc).__name__}），请检查 REPORT_QA_RETRIEVAL_BACKEND 及对应后端配置。"
     if item is None:
         return f"未在知识库中找到题号 {normalized}。"
     return _format_record(item)
@@ -97,7 +100,10 @@ def _search_impl(query: str, top_k: int) -> str:
 
     top_k = max(1, min(int(top_k), 20))
     rerank_top_n = max(1, min(top_k, 10))
-    docs = search_questions(query=query, top_k=top_k, rerank_top_n=rerank_top_n)
+    try:
+        docs = search_questions(query=query, top_k=top_k, rerank_top_n=rerank_top_n)
+    except Exception as exc:
+        return f"题库检索服务不可用（{type(exc).__name__}），请检查 REPORT_QA_RETRIEVAL_BACKEND 及对应后端配置。"
     if not docs:
         return "知识库中未检索到相关内容。"
 

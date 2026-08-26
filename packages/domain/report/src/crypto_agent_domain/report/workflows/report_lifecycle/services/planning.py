@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from crypto_agent_domain.report.domain.report_schema import REPORT_STRUCTURE
 from crypto_agent_domain.report.domain.report_schema import CHAPTER_SCHEMAS, ChapterSchema
+from crypto_agent_domain.report.domain.report_retrieval import EvidenceRequirement
 
 from ..lifecycle import ErrorCode, QualityGateResult, ServiceResult
 
@@ -18,6 +19,7 @@ class ReportChapterPlanItem(BaseModel):
     key_info_filter: list[str] | None = None
     dep_chapters: list[str] = Field(default_factory=list)
     dep_pictures: list[str] = Field(default_factory=list)
+    evidence_requirements: list[EvidenceRequirement] = Field(default_factory=list)
 
 
 class ReportPlanningInput(BaseModel):
@@ -76,6 +78,7 @@ class ReportPlanningService:
                 key_info_filter=list(schema.key_info_filter) if schema.key_info_filter is not None else None,
                 dep_chapters=list(schema.dep_chapters),
                 dep_pictures=list(schema.dep_pictures or []),
+                evidence_requirements=list(schema.evidence_requirements),
             )
             chapter_specs[item["id"]] = spec
             dependency_map[item["id"]] = list(spec.dep_chapters)

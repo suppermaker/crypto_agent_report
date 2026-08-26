@@ -48,10 +48,12 @@ def _lifecycle_runtime_config(
     writer_output_dir = Path(cfg.get("writer_output_dir") or state.get("writer_output_dir") or runtime_root / "writer").expanduser().resolve()
     render_output_dir = Path(cfg.get("render_output_dir") or state.get("render_output_dir") or runtime_root / "render").expanduser().resolve()
     lifecycle_root = Path(cfg.get("lifecycle_root") or state.get("lifecycle_root") or runtime_root / "lifecycle").expanduser().resolve()
+    data_dir = Path(cfg.get("data_dir") or state.get("data_dir") or runtime_root / "vectors").expanduser().resolve()
 
     cfg.setdefault("thread_id", state.get("thread_id"))
     cfg.setdefault("user_id", state.get("owner_user_id"))
     cfg.setdefault("lifecycle_root", str(lifecycle_root))
+    cfg.setdefault("data_dir", str(data_dir))
     cfg.setdefault("lifecycle_root_roots", [str(runtime_root)])
     cfg.setdefault("writer_output_dir", str(writer_output_dir))
     cfg.setdefault("generated_data_roots", [str(writer_output_dir)])

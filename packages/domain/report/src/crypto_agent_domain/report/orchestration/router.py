@@ -153,11 +153,6 @@ def _state_or_message_has_files(state: ReportState | dict, message: object | Non
     return _message_content_has_file(content) or _has_file_items(_message_file_fields(message))
 
 
-def _messages_have_files(messages: list[object]) -> bool:
-    """OpenWebUI 可能把附件块注入为 system 消息；需要按旧预处理逻辑扫描全量消息。"""
-    return any(_state_or_message_has_files({}, message) for message in messages or [])
-
-
 def _has_pending_report_material_source(state: ReportState | dict) -> bool:
     return _report_status_has_pending_report_material_source(dict(state))
 
@@ -204,6 +199,9 @@ def _build_router_prompt(*, report_generated: bool, material_snapshot_ready: boo
 
 5. route_to_image
    当最后一条用户消息主要是图片理解、图片分析、生成图片、修改图片或视觉内容处理时调用。
+   - 分析聊天中直接上传的图片：operation=analyze_chat。
+   - 明确要求从文档中提取、查看图片：operation=extract_document。
+   - 仅把文档图片归档到报告且不向聊天回显：operation=ingest_document。
 
 6. route_to_qa_problem
    当最后一条用户消息主要是密码测评题库、题号解析、刷题、标准规范解释、合规知识问答时调用。
@@ -225,119 +223,75 @@ def _build_router_prompt(*, report_generated: bool, material_snapshot_ready: boo
 """
 
 @tool
-def route_to_image() -> Command[Literal["image"]]:
-    """
-    当用户需要生成图片、修改图片、绘制图表或处理视觉内容时调用此工具。
-    """
-    return Command(
-        goto="image",
-    )
+def route_to_image(
+    operation: Literal["analyze_chat", "ingest_document", "extract_document"] = "analyze_chat",
+) -> Command[Literal["image"]]:
+    """处理视觉内容；按聊天图片分析、文档图片静默归档或文档图片提取选择 operation。"""
+    return Command(goto="image", update={"image_operation": operation})
+
+
+def _orchestrator_command(
+    *,
+    intent_kind: str | None = None,
+    route: str | None = None,
+    user_text: str | None = None,
+) -> Command[Literal["orchestrator"]]:
+    update: dict[str, Any] = {}
+    if intent_kind:
+        update.update({"orchestrator_lifecycle": True, "intent_kind": intent_kind})
+    if route:
+        update["route_decision"] = {"route": route, "source": "router_llm"}
+    if user_text is not None:
+        update["user_text"] = user_text
+    return Command(goto="orchestrator", update=update)
 
 
 @tool
 def route_to_orchestrator() -> Command[Literal["orchestrator"]]:
-    """
-    当用户需要通用工具编排，且不涉及报告生命周期操作时调用此工具。
-    """
-    return Command(
-        goto="orchestrator",
-        update={"route_decision": {"route": "orchestrator", "source": "router_llm"}},
-    )
+    """当用户需要通用工具编排，且不涉及报告生命周期操作时调用。"""
+    return _orchestrator_command(route="orchestrator")
 
 
 @tool
 def route_to_report_interaction() -> Command[Literal["orchestrator"]]:
-    """
-    当用户需要查看、解释或问答已生成报告内容时调用此工具；严禁用于修改、重写或编辑报告。
-    """
-    return Command(
-        goto="orchestrator",
-        update={"route_decision": {"route": "report_interaction", "source": "router_llm"}},
-    )
+    """当用户需要查看、解释或问答已生成报告内容时调用；严禁用于修改、重写或编辑报告。"""
+    return _orchestrator_command(route="report_interaction")
 
 
 @tool
 def route_to_edit_report() -> Command[Literal["orchestrator"]]:
-    """
-    当用户需要修改、重写、替换或编辑已生成报告内容时调用此工具。
-    """
-    return Command(
-        goto="orchestrator",
-        update={"orchestrator_lifecycle": True, "intent_kind": "edit_report"},
-    )
+    """当用户需要修改、重写、替换或编辑已生成报告内容时调用。"""
+    return _orchestrator_command(intent_kind="edit_report")
 
 
 @tool
 def route_to_generate_report() -> Command[Literal["orchestrator"]]:
-    """
-    当用户需要生成密评报告或基于材料撰写报告时调用此工具。
-    """
-    return Command(
-        goto="orchestrator",
-        update={"orchestrator_lifecycle": True, "intent_kind": "generate_report"},
-    )
+    """当用户需要生成密评报告或基于材料撰写报告时调用。"""
+    return _orchestrator_command(intent_kind="generate_report")
 
 
 @tool
 def route_to_manage_materials() -> Command[Literal["orchestrator"]]:
-    """
-    当用户只需要提取、整理、入库或更新报告材料时调用此工具。
-    """
-    return Command(
-        goto="orchestrator",
-        update={"orchestrator_lifecycle": True, "intent_kind": "manage_materials"},
-    )
+    """当用户只需要提取、整理、入库或更新报告材料时调用。"""
+    return _orchestrator_command(intent_kind="manage_materials")
 
 
 @tool
 def route_to_qa_problem() -> Command[Literal["qa_problem"]]:
-    """
-    当用户询问密码测评题库、流程、标准、规范、合规相关问题时调用此工具。
-    """
-    return Command(
-        goto="qa_problem",
-    )
+    """当用户询问密码测评题库、流程、标准、规范、合规相关问题时调用。"""
+    return Command(goto="qa_problem")
 
 
 def _route_to_manage_materials_with_text(last_user_text: str) -> Command[Literal["orchestrator"]]:
-    return Command(
-        goto="orchestrator",
-        update={
-            "orchestrator_lifecycle": True,
-            "intent_kind": "manage_materials",
-            "user_text": last_user_text,
-        },
-    )
-
-
-def _route_to_generate_report_with_text(last_user_text: str) -> Command[Literal["orchestrator"]]:
-    return Command(
-        goto="orchestrator",
-        update={
-            "orchestrator_lifecycle": True,
-            "intent_kind": "generate_report",
-            "user_text": last_user_text,
-        },
-    )
+    return _orchestrator_command(intent_kind="manage_materials", user_text=last_user_text)
 
 
 def _route_to_edit_report_with_text(last_user_text: str) -> Command[Literal["orchestrator"]]:
-    return Command(
-        goto="orchestrator",
-        update={
-            "orchestrator_lifecycle": True,
-            "intent_kind": "edit_report",
-            "user_text": last_user_text,
-            "route_decision": {"route": "edit_report", "source": "router_llm"},
-        },
-    )
+    return _orchestrator_command(intent_kind="edit_report", route="edit_report", user_text=last_user_text)
 
 
 def _route_to_report_interaction_command() -> Command[Literal["orchestrator"]]:
-    return Command(
-        goto="orchestrator",
-        update={"route_decision": {"route": "report_interaction", "source": "router_llm"}},
-    )
+    return _orchestrator_command(route="report_interaction")
 
 
 def _unclear_route_result() -> dict[str, Any]:
@@ -371,15 +325,13 @@ def router_node(state: ReportState):
             return route_to_image.invoke(
                 {
                     "name": "route_to_image",
-                    "args": {},
+                    "args": {"operation": "analyze_chat"},
                     "id": "call_deterministic_image_route",
                     "type": "tool_call",
                 }
             )
     report_generated = _has_generated_report(state)
-    if explicit_current_file and not report_generated and last_user_text.strip() != "生成报告":
-        return _route_to_manage_materials_with_text(last_user_text)
-    if explicit_current_file and not report_generated and (state.get("current_files") or _state_or_message_has_files({}, last_user_message)):
+    if explicit_current_file and not report_generated:
         return _route_to_manage_materials_with_text(last_user_text)
     if pending_material_source and last_user_text.strip() and "引用来源" not in last_user_text:
         # Let the router LLM classify short follow-up commands against material state.
@@ -413,10 +365,14 @@ def router_node(state: ReportState):
 
         # route_to_* 工具的 goto 值必须与下方 StateGraph 节点名一致。
         # 3. 手动执行对应的工具函数以获取 Command 对象
-        if selected_tool_name == "route_to_image":
-            return route_to_image.invoke(tool_call)
-        if selected_tool_name == "route_to_orchestrator":
-            return route_to_orchestrator.invoke(tool_call)
+        direct_tools = {
+            "route_to_image": route_to_image,
+            "route_to_orchestrator": route_to_orchestrator,
+            "route_to_generate_report": route_to_generate_report,
+            "route_to_qa_problem": route_to_qa_problem,
+        }
+        if selected_tool_name in direct_tools:
+            return direct_tools[selected_tool_name].invoke(tool_call)
         if selected_tool_name == "route_to_report_interaction":
             if not report_generated:
                 return {
@@ -433,12 +389,7 @@ def router_node(state: ReportState):
                     "route_decision": {"route": "edit_report", "source": "gate_blocked"},
                 }
             return _route_to_edit_report_with_text(last_user_text)
-        if selected_tool_name == "route_to_generate_report":
-            return route_to_generate_report.invoke(tool_call)
         if selected_tool_name == "route_to_manage_materials":
             return _route_to_manage_materials_with_text(last_user_text)
-        if selected_tool_name == "route_to_qa_problem":
-            return route_to_qa_problem.invoke(tool_call)
 
     return _unclear_route_result()
-

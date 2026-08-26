@@ -85,7 +85,12 @@ def _data_collection_input(state: ReportState | dict[str, Any], cfg: dict[str, A
         system_key_info_chapter2=dict(
             state.get("system_key_info_chapter2") or cfg.get("system_key_info_chapter2") or {}
         ),
+        assessment_object_registry=dict(
+            state.get("assessment_object_registry") or cfg.get("assessment_object_registry") or {}
+        ),
         key_info_chapter=dict(state.get("key_info_chapter") or cfg.get("key_info_chapter") or {}),
+        material_corpus_id=state.get("material_corpus_id") or cfg.get("material_corpus_id"),
+        material_evidence_ids=list(state.get("material_evidence_ids") or cfg.get("material_evidence_ids") or []),
         online_edit_base_api=online_edit_base_api,
         user_jump_url=user_jump_url,
         project_id=str(cfg.get("project_id") or "3"),
@@ -101,6 +106,9 @@ def _collection_snapshot_from_data(data: dict[str, Any]) -> dict[str, Any]:
         "key_info": dict(data.get("key_info") or {}),
         "core_info": dict(data.get("core_info") or {}),
         "system_key_info_chapter2": dict(data.get("system_key_info_chapter2") or {}),
+        "assessment_object_registry": dict(data.get("assessment_object_registry") or {}),
+        "material_corpus_id": data.get("material_corpus_id"),
+        "material_evidence_ids": list(data.get("material_evidence_ids") or []),
         "collection_url": data.get("collection_url"),
     }
 
@@ -241,7 +249,9 @@ async def ingest_materials_node(state: ReportState, config: RunnableConfig) -> d
         result = await MaterialIngestionService(lifecycle_store=store).ingest(session, payload)
     if result.status != "succeeded":
         reason = str(result.message or "").strip()
-        if reason:
+        if result.error_code == ErrorCode.EXTERNAL_SERVICE_FAILED:
+            message = "报告材料向量索引失败，未进入数据收集系统。请检查向量模型和存储服务。"
+        elif reason:
             if "结构化信息提取失败" in reason:
                 message = reason
             else:
@@ -261,9 +271,12 @@ async def ingest_materials_node(state: ReportState, config: RunnableConfig) -> d
         "file_list": data.get("file_list", []),
         "current_files": data.get("current_files", []),
         "file_vector_uri": data.get("file_vector_uri", []),
+        "material_corpus_id": data.get("material_corpus_id"),
+        "material_evidence_ids": data.get("material_evidence_ids", []),
         "key_info": data.get("key_info", {}),
         "core_info": data.get("core_info", {}),
         "system_key_info_chapter2": data.get("system_key_info_chapter2", {}),
+        "assessment_object_registry": data.get("assessment_object_registry", {}),
     }
     return updates
 
@@ -307,6 +320,7 @@ async def sync_collected_info_node(state: ReportState, config: RunnableConfig) -
             "key_info": data.get("key_info", {}),
             "core_info": data.get("core_info", {}),
             "system_key_info_chapter2": data.get("system_key_info_chapter2", {}),
+            "assessment_object_registry": data.get("assessment_object_registry", {}),
             "collection_url": None,
             "final_message": message,
             "messages": [AIMessage(content=message)],
@@ -337,6 +351,7 @@ async def sync_collected_info_node(state: ReportState, config: RunnableConfig) -
         "key_info": data.get("key_info", {}),
         "core_info": data.get("core_info", {}),
         "system_key_info_chapter2": data.get("system_key_info_chapter2", {}),
+        "assessment_object_registry": data.get("assessment_object_registry", {}),
         "collection_url": collection_url,
         "final_message": message,
         "messages": [AIMessage(content=message)],

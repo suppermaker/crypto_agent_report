@@ -21,12 +21,6 @@ OPENWEBUI_API_KEY = os.getenv("OPENWEBUI_API_KEY", "")
 OPENWEBUI_BASE_API = os.getenv("OPENWEBUI_BASE_API", "")
 CRYPTO_AGENT_SECRET = os.getenv("CRYPTO_AGENT_SECRET", "")
 
-CANDIDATE_UPLOAD_DIRS = [
-    "/home/xidian/open-webui-data/uploads",
-    "/home/xidian/zxe/CryptoAgent/data/uploads",
-    "/app/backend/data/uploads",
-]
-
 READABLE_NAMES = {
     "var_B_1_table_1": "表B-1 委托证明文件",
     "var_B_2_1": "表B-2 旅住宿票证",

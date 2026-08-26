@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Any
 
 from crypto_agent_domain.report.tools import DependencyContextTool, ToolExecutionContext, ToolExecutor, build_writer_tool_registry
@@ -22,6 +23,7 @@ from .artifact_repository import WriterArtifactRepository
 from .context_builder import WriterContextBuilder
 from .deterministic import DeterministicChapterWriter
 from .errors import ChapterWritingError
+from .evidence_prefetch import WriterEvidencePrefetcher
 from .llm_generator import LLMChapterGenerator
 from .progress import milestone_for, notify
 from .scheduler import WriterScheduler
@@ -44,6 +46,7 @@ class ChapterWritingServiceFacade:
         self.artifacts = WriterArtifactRepository(self.tool_executor)
         self.deterministic_writer = DeterministicChapterWriter(self.tool_executor, _resolve_state_info)
         self.context_builder = WriterContextBuilder(self.tool_executor)
+        self.evidence_prefetcher = WriterEvidencePrefetcher(self.tool_executor)
         self.llm_generator = LLMChapterGenerator(self.context_builder, _post_process_chapter_payload, notify)
 
     async def write(self, session: ReportSession, payload: Any) -> ServiceResult:
@@ -85,6 +88,7 @@ class ChapterWritingServiceFacade:
             user_id=session.owner_user_id,
             state=payload.context_state,
             session_store=payload.session_store,
+            runtime=payload.retrieval_runtime,
         )
         batches_result = await self.tool_executor.execute(
             DependencyContextTool.name,
@@ -118,6 +122,7 @@ class ChapterWritingServiceFacade:
             chapter_dependencies=lambda chapter_id: _chapter_dependencies(chapter_id, dependency_map),
             milestone_for=milestone_for,
             notifier=notify,
+            evidence_prefetcher=self.evidence_prefetcher,
         )
         scheduled = await scheduler.run(
             writer_batches=writer_batches,
@@ -132,6 +137,27 @@ class ChapterWritingServiceFacade:
             progress_callback=payload.progress_callback,
         )
 
+        evidence_failures = [
+            item for item in scheduled.failed_chapters if item.get("error_class") == "ChapterEvidenceMissingError"
+        ]
+        if evidence_failures:
+            missing_sections = sorted(str(item.get("section_id") or "") for item in evidence_failures)
+            return ServiceResult(
+                status="failed",
+                gate_results=[
+                    QualityGateResult(
+                        gate="evidence",
+                        passed=False,
+                        message="required report material evidence is missing",
+                        error_code=ErrorCode.EVIDENCE_NOT_FOUND,
+                        error_details={"section_ids": ",".join(missing_sections)},
+                    )
+                ],
+                error_code=ErrorCode.EVIDENCE_NOT_FOUND,
+                message="required report material evidence is missing",
+                data={"failed_chapters": evidence_failures},
+            )
+
         if scheduled.failed_chapters:
             await notify(
                 payload.progress_callback,
@@ -142,6 +168,13 @@ class ChapterWritingServiceFacade:
                 frontend=True,
             )
 
+        retrieval_manifest_path = str(Path(generated_data_path).with_suffix(".evidence.json"))
+        await self.artifacts.save(
+            path=retrieval_manifest_path,
+            payload=scheduled.chapter_evidence_bundles,
+            context=context,
+        )
+
         result = self.result_model(
             report_plan=report_plan,
             writer_batches=writer_batches,
@@ -151,7 +184,26 @@ class ChapterWritingServiceFacade:
             skipped_chapter_ids=scheduled.skipped_ids,
             blocked_chapter_ids=scheduled.blocked_ids,
             failed_chapters=scheduled.failed_chapters,
+            section_evidence_map=scheduled.section_evidence_map,
+            retrieval_manifest_path=retrieval_manifest_path,
+            chapter_evidence_bundles=scheduled.chapter_evidence_bundles,
         )
+        if scheduled.failed_chapters:
+            return ServiceResult(
+                status="failed",
+                gate_results=[
+                    QualityGateResult(
+                        gate="writing",
+                        passed=False,
+                        message="one or more required report chapters failed",
+                        error_code=ErrorCode.TOOL_EXECUTION_FAILED,
+                        error_details={"failure_count": len(scheduled.failed_chapters)},
+                    )
+                ],
+                error_code=ErrorCode.TOOL_EXECUTION_FAILED,
+                message="one or more required report chapters failed",
+                data=result.model_dump(mode="json"),
+            )
         return ServiceResult(
             status="succeeded",
             gate_results=[QualityGateResult(gate="writing", passed=True, message="report writing completed")],

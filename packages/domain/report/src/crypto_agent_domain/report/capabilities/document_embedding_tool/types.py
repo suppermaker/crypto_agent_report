@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
+from crypto_agent_domain.report.integrations import report_vector_index_version
 
 
 class DocumentEmbeddingInput(BaseModel):
@@ -13,6 +14,7 @@ class DocumentEmbeddingInput(BaseModel):
     files: list[dict[str, Any]] = Field(default_factory=list)
     existing_uris: list[str] = Field(default_factory=list)
     data_dir: str = Field(..., min_length=1)
+    index_version: str = Field(default_factory=report_vector_index_version, min_length=1)
 
 
 class DocumentEmbeddingFailure(BaseModel):
@@ -33,3 +35,4 @@ class DocumentEmbeddingOutput(BaseModel):
     file_vector_uri: list[str] = Field(default_factory=list)
     embedded_files: list[dict[str, str]] = Field(default_factory=list)
     failures: list[DocumentEmbeddingFailure] = Field(default_factory=list)
+    index_version: str

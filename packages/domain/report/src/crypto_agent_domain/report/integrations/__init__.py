@@ -12,6 +12,7 @@ from .clients import (
     ReportHttpClient,
     ReportVectorStoreRuntime,
     build_default_report_client_provider,
+    report_vector_index_version,
 )
 from .model_retry import is_retryable_model_exception, retry_model_request
 
@@ -29,6 +30,7 @@ __all__ = [
     "ReportHttpClient",
     "ReportVectorStoreRuntime",
     "build_default_report_client_provider",
+    "report_vector_index_version",
     "is_retryable_model_exception",
     "retry_model_request",
 ]

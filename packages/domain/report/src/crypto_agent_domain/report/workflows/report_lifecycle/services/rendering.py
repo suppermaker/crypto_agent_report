@@ -8,12 +8,14 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from docxtpl import DocxTemplate
+from jinja2 import Environment, StrictUndefined
 from jinja2.exceptions import UndefinedError
 from pydantic import BaseModel, Field
 
 from crypto_agent_domain.report.domain.report_rendering import (
-    get_mock_context,
+    complete_render_context,
     merge_up_one_layer,
+    missing_required_variables,
     pre_process_data,
 )
 
@@ -64,13 +66,19 @@ class ReportRenderingService:
             output_path = output_dir / self._build_output_filename()
 
             generated_data = self._load_generated_data(generated_data_path)
-            render_context = get_mock_context()
-            render_context.update(dict(payload.render_context))
+            render_context = dict(payload.render_context)
             render_context.update(merge_up_one_layer(generated_data))
+            render_context = complete_render_context(render_context)
             render_context = pre_process_data(render_context)
 
             doc = DocxTemplate(template_path)
-            doc.render(render_context)
+            missing_variables = missing_required_variables(
+                set(doc.get_undeclared_template_variables()),
+                render_context,
+            )
+            if missing_variables:
+                raise UndefinedError(f"'{missing_variables[0]}' is undefined")
+            doc.render(render_context, jinja_env=Environment(undefined=StrictUndefined))
             doc.save(output_path)
 
             result = ReportRenderingResult(

@@ -12,6 +12,7 @@ from .report_clients import (
     ReportHttpClient,
     ReportVectorStoreRuntime,
     build_default_report_client_provider,
+    report_vector_index_version,
 )
 
 __all__ = [
@@ -28,4 +29,5 @@ __all__ = [
     "ReportHttpClient",
     "ReportVectorStoreRuntime",
     "build_default_report_client_provider",
+    "report_vector_index_version",
 ]

@@ -157,19 +157,20 @@ def extract_images_from_stream(file_bytes: bytes, filename: str) -> list[str]:
         elif ext in [".jpg", ".jpeg", ".png", ".bmp", ".webp"]:
             mime = "image/png" if ext == ".png" else "image/jpeg"
             images.append(_bytes_to_base64_data_uri(file_bytes, mime))
-    except Exception:
-        return []
+        else:
+            raise ValueError(f"unsupported image attachment type: {ext or '<none>'}")
+    except Exception as exc:
+        raise ValueError(f"failed to extract images from {filename}: {exc}") from exc
     return images
 
 
 def call_qwen_vl(base64_str: str) -> dict[str, Any]:
     """调用视觉模型并把分类码映射到内部变量。"""
     if not DASHSCOPE_API_KEY:
-        return {"error": "DASHSCOPE_API_KEY is not configured"}
+        raise ValueError("DASHSCOPE_API_KEY is required for image analysis")
     image_url = base64_str if base64_str.startswith("data:image") else f"data:image/jpeg;base64,{base64_str}"
     client = _CLIENT_PROVIDER.build_dashscope_openai_client()
-    try:
-        response = client.chat.completions.create(
+    response = client.chat.completions.create(
             model=MODEL_CONFIG["model"],
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
@@ -186,31 +187,18 @@ def call_qwen_vl(base64_str: str) -> dict[str, Any]:
             max_tokens=MODEL_CONFIG["max_tokens"],
             response_format={"type": "json_object"},
         )
-        content = response.choices[0].message.content or "{}"
-        data = json.loads(content.replace("```json", "").replace("```", "").strip())
-        code = data.get("category_code", "other")
-        return {
-            "target_variable": SECTION_MAPPING.get(code, "var_attachments_images"),
-            "description": data.get("description", "无描述"),
-            "category_name": data.get("category_name", "附件"),
-            "structured_data": data.get("structured_data", {}),
-            "category_code": code,
-        }
-    except Exception as exc:
-        return {"error": f"{exc}"}
-
-
-def call_qwen_text(prompt: str, max_tokens: int = 100, temperature: float = 0.1) -> str:
-    """轻量文本调用，用于识别是否是提图意图。"""
-    if not DASHSCOPE_API_KEY:
-        return '{"is_extract": false, "confidence": 0.0}'
-    client = _CLIENT_PROVIDER.build_dashscope_openai_client()
-    response = client.chat.completions.create(
-        model=MODEL_CONFIG["model"],
-        messages=[{"role": "user", "content": prompt}],
-        temperature=temperature,
-        top_p=MODEL_CONFIG["top_p"],
-        max_tokens=max_tokens,
-        response_format={"type": "json_object"},
-    )
-    return (response.choices[0].message.content or "").replace("```json", "").replace("```", "").strip()
+    content = response.choices[0].message.content or ""
+    data = json.loads(content.replace("```json", "").replace("```", "").strip())
+    code = data.get("category_code")
+    if code not in SECTION_MAPPING:
+        raise ValueError(f"image model returned an unknown category_code: {code!r}")
+    structured_data = data.get("structured_data", {})
+    if not isinstance(structured_data, dict):
+        raise ValueError("image model `structured_data` must be an object")
+    return {
+        "target_variable": SECTION_MAPPING[code],
+        "description": str(data.get("description") or "").strip(),
+        "category_name": str(data.get("category_name") or "").strip(),
+        "structured_data": structured_data,
+        "category_code": code,
+    }
