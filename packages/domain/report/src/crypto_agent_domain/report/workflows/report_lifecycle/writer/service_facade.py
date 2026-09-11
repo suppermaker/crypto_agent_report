@@ -15,6 +15,10 @@ from crypto_agent_domain.report.domain.assessment_objects.validation import (
     AssessmentObjectConsistencyError,
     validate_assessment_object_consistency,
 )
+from crypto_agent_domain.report.domain.report_retrieval import (
+    ChapterEvidenceBundle,
+    build_chapter_evidence_quality_report,
+)
 
 from ..lifecycle import ErrorCode, QualityGateResult, ReportSession, ServiceResult
 from ..lifecycle.errors import sanitize_error_details
@@ -89,6 +93,16 @@ class ChapterWritingServiceFacade:
             state=payload.context_state,
             session_store=payload.session_store,
             runtime=payload.retrieval_runtime,
+            allowed_roots=[
+                root
+                for root in (
+                    payload.writer_output_dir,
+                    str(Path(payload.generated_data_path).expanduser().resolve().parent)
+                    if payload.generated_data_path
+                    else None,
+                )
+                if root
+            ],
         )
         batches_result = await self.tool_executor.execute(
             DependencyContextTool.name,
@@ -137,27 +151,6 @@ class ChapterWritingServiceFacade:
             progress_callback=payload.progress_callback,
         )
 
-        evidence_failures = [
-            item for item in scheduled.failed_chapters if item.get("error_class") == "ChapterEvidenceMissingError"
-        ]
-        if evidence_failures:
-            missing_sections = sorted(str(item.get("section_id") or "") for item in evidence_failures)
-            return ServiceResult(
-                status="failed",
-                gate_results=[
-                    QualityGateResult(
-                        gate="evidence",
-                        passed=False,
-                        message="required report material evidence is missing",
-                        error_code=ErrorCode.EVIDENCE_NOT_FOUND,
-                        error_details={"section_ids": ",".join(missing_sections)},
-                    )
-                ],
-                error_code=ErrorCode.EVIDENCE_NOT_FOUND,
-                message="required report material evidence is missing",
-                data={"failed_chapters": evidence_failures},
-            )
-
         if scheduled.failed_chapters:
             await notify(
                 payload.progress_callback,
@@ -187,6 +180,12 @@ class ChapterWritingServiceFacade:
             section_evidence_map=scheduled.section_evidence_map,
             retrieval_manifest_path=retrieval_manifest_path,
             chapter_evidence_bundles=scheduled.chapter_evidence_bundles,
+            evidence_quality_reports={
+                chapter_id: build_chapter_evidence_quality_report(
+                    ChapterEvidenceBundle.model_validate(bundle)
+                ).model_dump(mode="json")
+                for chapter_id, bundle in scheduled.chapter_evidence_bundles.items()
+            },
         )
         if scheduled.failed_chapters:
             return ServiceResult(

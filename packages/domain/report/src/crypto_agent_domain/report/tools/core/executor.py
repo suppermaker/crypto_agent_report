@@ -54,4 +54,9 @@ class ToolExecutor:
             formatted = tool.format_result(args, result, typed_context)
         except Exception as exc:
             raise ToolFormattingError(str(exc)) from exc
+        if len(formatted) > tool.max_result_size_chars:
+            raise ToolFormattingError(
+                f"{tool_name} formatted result exceeds max_result_size_chars="
+                f"{tool.max_result_size_chars}"
+            )
         return ExecutedToolCall(tool_name=tool_name, args=args, result=result, formatted=formatted)

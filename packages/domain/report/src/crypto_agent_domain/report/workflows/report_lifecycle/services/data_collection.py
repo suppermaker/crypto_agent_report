@@ -21,11 +21,13 @@ class DataCollectionInput(BaseModel):
     key_info_chapter: dict[str, Any] = Field(default_factory=dict)
     material_corpus_id: str | None = None
     material_evidence_ids: list[str] = Field(default_factory=list)
+    material_revision_id: str | None = None
     online_edit_base_api: str | None = None
     user_jump_url: str | None = None
     project_id: str = "3"
     file_id: str = "1"
     version_id: str = "1"
+    atomic_save_path: str = "/collection/saveAtomic"
 
 
 class DataCollectionService:
@@ -54,6 +56,7 @@ class DataCollectionService:
                         "assessment_object_registry": payload.assessment_object_registry,
                         "material_corpus_id": payload.material_corpus_id,
                         "material_evidence_ids": payload.material_evidence_ids,
+                        "material_revision_id": payload.material_revision_id,
                         "collection_url": None,
                     },
                 )
@@ -65,6 +68,7 @@ class DataCollectionService:
                 "versionId": payload.version_id,
                 "chatId": session.thread_id,
                 "createBy": session.owner_user_id,
+                "materialRevisionId": payload.material_revision_id,
                 "mapData": key_info_chapter,
             }
             measured_payload = {
@@ -73,14 +77,22 @@ class DataCollectionService:
                 "versionId": payload.version_id,
                 "chatId": session.thread_id,
                 "createBy": session.owner_user_id,
+                "materialRevisionId": payload.material_revision_id,
                 **payload.core_info,
             }
-            report_response = await self.http.post(f"{base_url}/file/saveReport", json=report_payload)
-            measured_response = await self.http.post(f"{base_url}/measured/save", json=measured_payload)
-            _raise_for_status(report_response, "file/saveReport")
-            _raise_for_status(measured_response, "measured/save")
-            _raise_for_business_success(report_response, "file/saveReport")
-            _raise_for_business_success(measured_response, "measured/save")
+            atomic_response = await self.http.post(
+                f"{base_url}/{payload.atomic_save_path.strip('/')}",
+                json={
+                    "transactionKey": (
+                        f"{session.thread_id}:{payload.file_id}:{payload.version_id}:"
+                        f"{payload.material_revision_id or 'unversioned'}"
+                    ),
+                    "report": report_payload,
+                    "measured": measured_payload,
+                },
+            )
+            _raise_for_status(atomic_response, "collection/saveAtomic")
+            _raise_for_business_success(atomic_response, "collection/saveAtomic")
 
             return ServiceResult(
                 status="succeeded",
@@ -94,6 +106,7 @@ class DataCollectionService:
                     "assessment_object_registry": payload.assessment_object_registry,
                     "material_corpus_id": payload.material_corpus_id,
                     "material_evidence_ids": payload.material_evidence_ids,
+                    "material_revision_id": payload.material_revision_id,
                     "collection_url": _build_collection_url(payload.user_jump_url, payload.file_id, session),
                 },
             )
@@ -109,7 +122,12 @@ class DataCollectionService:
                 except Exception as exc:
                     online_error = exc
                 else:
-                    if _has_collection_values(loaded):
+                    revision = session.active_material_revision
+                    active_revision_id = revision.revision_id if revision is not None else None
+                    if (
+                        loaded.get("material_revision_id") == active_revision_id
+                        and _has_collection_values(loaded)
+                    ):
                         return ServiceResult(
                             status="succeeded",
                             gate_results=[QualityGateResult(gate="context", passed=True, message="data collection loaded")],
@@ -117,7 +135,12 @@ class DataCollectionService:
                         )
 
             session_snapshot = _coerce_session_collection_snapshot(session.collection_snapshot)
-            if _has_collection_values(session_snapshot):
+            revision = session.active_material_revision
+            active_revision_id = revision.revision_id if revision is not None else None
+            if (
+                session_snapshot.get("material_revision_id") == active_revision_id
+                and _has_collection_values(session_snapshot)
+            ):
                 return ServiceResult(
                     status="succeeded",
                     gate_results=[
@@ -129,16 +152,39 @@ class DataCollectionService:
             if online_error is not None:
                 raise online_error
 
-            key_info_chapter = _coerce_key_info_chapter(payload.key_info_chapter, payload.key_info)
+            active_key_info = dict(revision.key_info) if revision is not None else payload.key_info
+            active_core_info = dict(revision.core_info) if revision is not None else payload.core_info
+            active_chapter2 = (
+                dict(revision.system_key_info_chapter2)
+                if revision is not None
+                else payload.system_key_info_chapter2
+            )
+            active_registry = (
+                dict(revision.assessment_object_registry)
+                if revision is not None
+                else payload.assessment_object_registry
+            )
+            key_info_chapter = _coerce_key_info_chapter(
+                {} if revision is not None else payload.key_info_chapter,
+                active_key_info,
+            )
             session_state = {
                 "collection_source": "session",
                 "key_info_chapter": key_info_chapter,
-                "key_info": payload.key_info,
-                "core_info": payload.core_info,
-                "system_key_info_chapter2": payload.system_key_info_chapter2,
-                "assessment_object_registry": payload.assessment_object_registry,
-                "material_corpus_id": payload.material_corpus_id,
-                "material_evidence_ids": payload.material_evidence_ids,
+                "key_info": active_key_info,
+                "core_info": active_core_info,
+                "system_key_info_chapter2": active_chapter2,
+                "assessment_object_registry": active_registry,
+                "material_corpus_id": revision.corpus_id if revision is not None else payload.material_corpus_id,
+                "material_evidence_ids": (
+                    [
+                        evidence_id for evidence_id in revision.evidence_ids
+                        if session.evidence_index.get(evidence_id) is not None
+                        and session.evidence_index[evidence_id].vector_ref
+                    ]
+                    if revision is not None else payload.material_evidence_ids
+                ),
+                "material_revision_id": active_revision_id,
                 "collection_url": None,
             }
             if _has_collection_values(session_state):
@@ -178,12 +224,28 @@ class DataCollectionService:
         key_info_chapter = report_json.get("data") if isinstance(report_json, dict) else {}
         if not isinstance(key_info_chapter, dict):
             key_info_chapter = {}
+        else:
+            key_info_chapter = dict(key_info_chapter)
+            key_info_chapter.pop("materialRevisionId", None)
+            key_info_chapter.pop("material_revision_id", None)
         system_info_table = measured_json.get("data") if isinstance(measured_json, dict) else {}
+        if isinstance(system_info_table, dict):
+            system_info_table = dict(system_info_table)
+            system_info_table.pop("materialRevisionId", None)
+            system_info_table.pop("material_revision_id", None)
         if system_info_table:
             key_info_chapter["system_info_table"] = system_info_table
         key_info = _flatten_key_info_chapter(key_info_chapter)
         core_info = system_info_table if isinstance(system_info_table, dict) else payload.core_info
         snapshot = session.collection_snapshot if isinstance(session.collection_snapshot, dict) else {}
+        revision = session.active_material_revision
+        report_revision_id = _remote_material_revision_id(report_json)
+        measured_revision_id = _remote_material_revision_id(measured_json)
+        remote_revision_id = (
+            report_revision_id
+            if report_revision_id is not None and report_revision_id == measured_revision_id
+            else None
+        )
         return {
             "collection_source": "online",
             "key_info_chapter": _with_front_sections(key_info_chapter, key_info),
@@ -192,10 +254,19 @@ class DataCollectionService:
             "system_key_info_chapter2": payload.system_key_info_chapter2,
             "assessment_object_registry": payload.assessment_object_registry
             or dict(snapshot.get("assessment_object_registry") or {}),
-            "material_corpus_id": payload.material_corpus_id or snapshot.get("material_corpus_id"),
-            "material_evidence_ids": payload.material_evidence_ids
-            or list(snapshot.get("material_evidence_ids") or []),
+            "material_corpus_id": revision.corpus_id if revision is not None else payload.material_corpus_id,
+            "material_evidence_ids": (
+                [
+                    evidence_id
+                    for evidence_id in revision.evidence_ids
+                    if session.evidence_index.get(evidence_id) is not None
+                    and session.evidence_index[evidence_id].vector_ref
+                ]
+                if revision is not None
+                else payload.material_evidence_ids
+            ),
             "collection_url": _build_collection_url(payload.user_jump_url, payload.file_id, session),
+            "material_revision_id": remote_revision_id,
         }
 
 
@@ -213,8 +284,24 @@ def _coerce_session_collection_snapshot(snapshot: Any) -> dict[str, Any]:
         "assessment_object_registry": dict(snapshot.get("assessment_object_registry") or {}),
         "material_corpus_id": snapshot.get("material_corpus_id"),
         "material_evidence_ids": list(snapshot.get("material_evidence_ids") or []),
+        "material_revision_id": snapshot.get("material_revision_id"),
         "collection_url": snapshot.get("collection_url"),
     }
+
+
+def _remote_material_revision_id(*payloads: Any) -> str | None:
+    for payload in payloads:
+        if not isinstance(payload, dict):
+            continue
+        direct = payload.get("materialRevisionId") or payload.get("material_revision_id")
+        if direct is not None and str(direct).strip():
+            return str(direct)
+        data = payload.get("data")
+        if isinstance(data, dict):
+            nested = data.get("materialRevisionId") or data.get("material_revision_id")
+            if nested is not None and str(nested).strip():
+                return str(nested)
+    return None
 
 
 def _has_collection_values(data: dict[str, Any]) -> bool:

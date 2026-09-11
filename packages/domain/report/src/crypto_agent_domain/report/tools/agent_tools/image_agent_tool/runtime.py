@@ -155,6 +155,7 @@ async def run_image_agent(
     session_store: ToolSessionStore,
     http_client: ReportHttpClient | None = None,
     on_progress=None,
+    allowed_roots: list[str] | None = None,
 ) -> ImageAgentOutput:
     """主流程：收集图片、去重、分析、落盘并生成摘要。"""
     client = http_client or build_default_report_client_provider().http
@@ -246,7 +247,12 @@ async def run_image_agent(
     # 3) 从待处理文件中提取内嵌图片。
     for file_info in items_to_process:
         filename = _normalize_file_name(file_info)
-        file_bytes = await asyncio.to_thread(get_file_bytes, file_info, client)
+        file_bytes = await asyncio.to_thread(
+            get_file_bytes,
+            file_info,
+            client,
+            allowed_roots=allowed_roots,
+        )
         for img in extract_images_from_stream(file_bytes, filename):
             process_image_entry(img, "doc")
     print(
@@ -266,26 +272,42 @@ async def run_image_agent(
             on_progress({"stage": "analyzing", "count": len(images_with_source)})
         ai_results = await asyncio.gather(*[asyncio.to_thread(call_qwen_vl, img) for img, _ in images_with_source])
 
-    # 5) 组装展示明细并更新分栏位存储。
+    # 5) Commit all newly analyzed images against the latest session value. The
+    # model calls deliberately happen outside the lock; only the mutation is serialized.
     details: list[dict[str, Any]] = []
-    for i, (img_b64, source) in enumerate(images_with_source):
-        result = ai_results[i]
-        target_var = result["target_variable"]
-        description = result["description"]
-        category_name = result["category_name"]
-        structured_data = result["structured_data"]
-        display_title = _format_display_title(target_var, category_name, storage)
-        _store_image_result(storage, target_var, img_b64, description, structured_data, display_title)
-        details.append(
-            {
-                "type": "new",
-                "cat": READABLE_NAMES.get(target_var, target_var),
-                "display_title": display_title,
-                "txt": description,
-                "struct": structured_data,
-                "source": source,
-            }
-        )
+    committed_details: list[dict[str, Any]] = []
+
+    def commit(latest: dict[str, Any]) -> dict[str, Any]:
+        init_complex_vars(latest)
+        latest_hashes = set(latest["_meta"]["visual_hashes"])
+        for (img_b64, source), result in zip(images_with_source, ai_results, strict=True):
+            visual_hash = get_visual_fingerprint(img_b64)
+            if visual_hash in latest_hashes:
+                continue
+            target_var = result["target_variable"]
+            description = result["description"]
+            category_name = result["category_name"]
+            structured_data = result["structured_data"]
+            display_title = _format_display_title(target_var, category_name, latest)
+            _store_image_result(latest, target_var, img_b64, description, structured_data, display_title)
+            latest_hashes.add(visual_hash)
+            committed_details.append(
+                {
+                    "type": "new",
+                    "cat": READABLE_NAMES.get(target_var, target_var),
+                    "display_title": display_title,
+                    "txt": description,
+                    "struct": structured_data,
+                    "source": source,
+                }
+            )
+        processed = set(latest["_meta"]["processed_file_ids"])
+        latest["_meta"]["processed_file_ids"].extend(fid for fid in new_file_ids if fid not in processed)
+        latest["_meta"]["visual_hashes"] = list(latest_hashes)
+        return latest
+
+    storage = await session_store.update(session_key, commit)
+    details.extend(committed_details)
 
     for item in cached_display_items:
         details.append(
@@ -300,11 +322,6 @@ async def run_image_agent(
         )
 
     visible = _visible_details(details, operation)
-
-    # 6) 持久化元数据（文件 ID 与视觉指纹）供下轮复用。
-    storage["_meta"]["processed_file_ids"].extend([fid for fid in new_file_ids if fid not in processed_files])
-    storage["_meta"]["visual_hashes"].extend(list(new_hashes))
-    await session_store.save(session_key, storage)
 
     if visible:
         # 不要汇总式输出：每张图片生成一个独立展示块

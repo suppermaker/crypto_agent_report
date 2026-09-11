@@ -54,6 +54,7 @@ class ChapterWritingResult(BaseModel):
     section_evidence_map: dict[str, list[str]] = Field(default_factory=dict)
     retrieval_manifest_path: str
     chapter_evidence_bundles: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    evidence_quality_reports: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 
 class ChapterWritingService:

@@ -14,6 +14,8 @@ def build_material_corpus_id(
     for item in files:
         data = item.get("data") if isinstance(item, dict) else None
         content = data.get("content") if isinstance(data, dict) else None
+        if content is None and isinstance(item, dict):
+            content = item.get("content")
         materials.append(
             {
                 "file_id": str(item.get("id") or ""),
@@ -87,6 +89,9 @@ def format_evidence_bundle(bundle: ChapterEvidenceBundle) -> str:
                     "evidence_id": chunk.evidence_id,
                     "source": chunk.source_name or chunk.source_ref,
                     "chunk_index": chunk.chunk_index,
+                    "segment_id": chunk.segment_id,
+                    "source_char_start": chunk.source_char_start,
+                    "source_char_end": chunk.source_char_end,
                     "content": chunk.text,
                 }
             )

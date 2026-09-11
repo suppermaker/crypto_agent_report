@@ -17,6 +17,9 @@ REPORTAgent -> orchestration -> workflows/report_lifecycle | workflows/image | w
 - `capabilities/` 放可注册工具能力的工具壳和 Pydantic I/O。
 - `integrations/` 放外部 client、runtime provider 和 LLM retry。
 - 报告材料在摄取阶段建立向量索引；事实型章节在每个 Writer 批次开始前检索当前材料快照，并将证据来源写入报告版本。
+- 材料字段提取使用 `text-extraction/v2`：保留 OpenWebUI `data.content` 与用户消息的来源边界，按 24 个 schema 字段组执行 Dense+BM25+RRF 候选召回，再由 `qwen3-max` 每组一次抽取。每个接受字段必须携带可在原文中精确复验的字符级 quote；未知字段、伪造证据和无效类型按字段拒绝并记录问题，检索、模型或组输出失败阻断本次版本，不执行 JSON 修复或旧算法回退。
+- 相同材料集合的抽取 corpus 由来源内容、分段、embedding、sparse tokenizer 和 schema 版本共同标识。冲突值只按显式材料版本关系裁决；等权冲突保留为 `conflicted`，不进入正式报告字段。
+- corpus、活动证据、结构化 snapshot、附件集合和材料派生字段由同一个 `MaterialRevision` 原子激活；空附件版本可显式撤销旧材料，Writer 只读取当前活动 revision。
 - `assets/prompts/` 与 `assets/templates/` 是运行时 prompt 和 docx 模板的唯一包内资产来源。
 
 `REPORTAgent.capability_manifest` 以结构化形式声明 manifest/Agent 版本、输入类型、
@@ -26,6 +29,11 @@ REPORTAgent -> orchestration -> workflows/report_lifecycle | workflows/image | w
 题库检索通过 `REPORT_QA_RETRIEVAL_BACKEND` 显式选择后端：仓库默认配置为
 `vector`；仅在明确需要读取仓库内题库文档时设置为 `files`。向量库、
 embedding 或 reranker 失败时会返回明确错误，不会静默切换检索算法。
+
+在线数据收集写入使用单次原子批量接口。默认路径为
+`/collection/saveAtomic`，可通过运行时配置 `data_collection_atomic_save_path`
+修改；服务端必须在一个事务中提交请求体的 `report` 与 `measured`，并以
+`transactionKey` 保证重试幂等。旧的两个独立保存接口不再用于写入。
 
 测评对象必须来自结构化字段 `dSystemAssetPhysicalEnvironment`、
 `dSystemAssetCriticalBusinessApplications`、`dSystemAssetNetworkChannels`、
@@ -43,4 +51,50 @@ embedding 或 reranker 失败时会返回明确错误，不会静默切换检索
 ```bash
 uv run pytest packages/domain/report/tests -q
 uv build --package crypto-agent-report
+```
+
+材料抽取的确定性合成评测与单组真实外部 smoke：
+
+```bash
+PYTHONPATH=packages/domain/report/src uv run python packages/domain/report/evals/material_extraction_synthetic.py
+uv run python -m crypto_agent_domain.report.workflows.report_lifecycle.harness.smoke_real_inputs \
+  --input-path packages/domain/report/README.md --thread-id smoke_v2
+```
+
+可通过 `RunnableConfig.configurable.material_extraction_config` 覆盖 Top-K、RRF 和上下文预算；
+pipeline、schema、prompt、模型、embedding、tokenizer、index 和 segmentation 版本均绑定当前实际实现，
+不接受调用方伪造版本。显式跨轮更正通过 `user_message_id` 和
+`material_source_supersedes={"新来源ref": "旧来源ref"}` 表达，不根据自然语言关键词猜测。
+
+## Evidence-grounded pilot
+
+当前实现还提供一条与生产输入隔离的真实材料评测链：
+
+- `domain/document_elements/` 保留 DOCX 正文/表格交错顺序、物理单元格坐标、合并关系、图片/OLE relationship 和稳定元素 ID；
+- `domain/material_extraction/quality.py` 输出字段级 `supported/missing/conflicted/ambiguous/rejected` 质量报告，材料缺失不会被误报为系统失败；
+- `domain/pipeline_snapshot/` 为材料 revision 保存来源 hash、schema/prompt/model/embedding/分段/检索配置，并支持 snapshot 校验与 diff；
+- `evals/real_material_benchmark.py` 固定 25 个 pilot 字段，强制最终报告只能作为 `gold_reference`，禁止进入 extraction input；
+- `evals/run_real_material_pilot.py` 可在外部模型配置有效时运行真实 Embedding + structured extraction，并生成待人工复核的 prediction/review queue。
+
+真实材料路径、标注文件和模型输出应放在仓库外或 gitignored 目录。最终报告不能加入向量库、Prompt 或 few-shot 输入；它只能用于人工回查和离线 gold 标注。
+
+示例命令：
+
+```bash
+PYTHONPATH=packages/domain/report/src:packages/domain/report \
+uv run python -m evals.real_material_benchmark inventory \
+  --config /private/report-benchmark.json --output /private/inventory.json
+
+PYTHONPATH=packages/domain/report/src:packages/domain/report \
+uv run python -m evals.real_material_benchmark review-queue \
+  --config /private/report-benchmark.json \
+  --predictions /private/predictions.json \
+  --output /private/review-queue.json
+
+PYTHONPATH=packages/domain/report/src:packages/domain/report \
+uv run python -m evals.real_material_benchmark evaluate \
+  --config /private/report-benchmark.json \
+  --gold /private/annotations-reviewed.json \
+  --predictions /private/predictions.json \
+  --output /private/metrics.json
 ```

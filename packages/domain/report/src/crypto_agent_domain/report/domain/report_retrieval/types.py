@@ -16,6 +16,7 @@ class EvidenceRequirement(BaseModel):
 
 class EvidenceVectorSource(BaseModel):
     evidence_id: str
+    source_id: str
     source_ref: str
     source_name: str | None = None
     vector_ref: str
@@ -30,6 +31,9 @@ class RetrievedEvidenceChunk(BaseModel):
     text: str
     vector_score: float
     chunk_index: int | None = None
+    segment_id: str | None = None
+    source_char_start: int | None = None
+    source_char_end: int | None = None
 
 
 class RequirementEvidenceResult(BaseModel):

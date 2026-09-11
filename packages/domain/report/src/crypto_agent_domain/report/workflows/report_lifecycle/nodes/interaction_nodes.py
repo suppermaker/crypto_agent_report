@@ -14,6 +14,7 @@ async def retrieve_report_context_node(state: ReportState, config: RunnableConfi
         return {"report_context": {}, "final_message": "missing active report"}
     artifact = await _build_lifecycle_store(config).load_artifact_index(
         session.thread_id,
+        session.owner_user_id,
         session.active_report_id,
         session.active_version_id,
     )

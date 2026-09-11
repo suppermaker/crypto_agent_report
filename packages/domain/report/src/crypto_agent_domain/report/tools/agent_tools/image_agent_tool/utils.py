@@ -138,6 +138,7 @@ def get_file_bytes(
     openwebui_base_url: str | None = None,
     openwebui_api_key: str | None = None,
     agent_secret: str | None = None,
+    allowed_roots: list[str] | None = None,
 ) -> bytes:
     """从附件声明的唯一来源读取字节；读取失败时返回明确错误。"""
     client = http_client or build_default_report_client_provider().http
@@ -145,6 +146,9 @@ def get_file_bytes(
     raw_path = file_info.get("path")
     if raw_path:
         path = Path(str(raw_path)).expanduser().resolve(strict=True)
+        roots = [Path(root).expanduser().resolve() for root in (allowed_roots or [])]
+        if not roots or not any(path.is_relative_to(root) for root in roots):
+            raise PermissionError(f"attachment path is outside allowed roots: {path}")
         if not path.is_file():
             raise FileNotFoundError(f"attachment path is not a file: {path}")
         return path.read_bytes()

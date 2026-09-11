@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import json
 import os
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +43,14 @@ class FileSessionStore(ToolSessionStore):
         path = self.path_for(key)
         await asyncio.to_thread(self._write_json_atomic, path, data)
 
+    async def update(
+        self,
+        key: str,
+        updater: Callable[[dict[str, Any]], dict[str, Any]],
+    ) -> dict[str, Any]:
+        path = self.path_for(key)
+        return await asyncio.to_thread(self._update_json_atomic, path, updater)
+
     async def exists(self, key: str) -> bool:
         return self.path_for(key).exists()
 
@@ -61,3 +71,23 @@ class FileSessionStore(ToolSessionStore):
             tmp_path = Path(tmp_name)
             if tmp_path.exists():
                 tmp_path.unlink()
+
+    @classmethod
+    def _update_json_atomic(
+        cls,
+        path: Path,
+        updater: Callable[[dict[str, Any]], dict[str, Any]],
+    ) -> dict[str, Any]:
+        lock_path = path.with_suffix(path.suffix + ".lock")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        with lock_path.open("a+") as lock_handle:
+            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
+            try:
+                current = cls._read_json(path) if path.exists() else {}
+                updated = updater(current)
+                if not isinstance(updated, dict):
+                    raise TypeError("session updater must return a dictionary")
+                cls._write_json_atomic(path, updated)
+                return updated
+            finally:
+                fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)

@@ -166,6 +166,8 @@ loc_bench_data/
 test
 test/
 tests/
+!packages/domain/report/tests/
+!packages/domain/report/tests/**
 playground/
 scripts/env/
 scripts/plot/

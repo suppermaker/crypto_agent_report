@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from typing import Any
@@ -7,16 +8,6 @@ from typing import Any
 OPENWEBUI_FILES_PATTERN = re.compile(
     r"<openwebui_files>\s*(.*?)\s*</openwebui_files>",
     re.DOTALL | re.IGNORECASE,
-)
-_STRUCTURED_SUMMARY_MARKERS = (
-    "已完成结构化信息提取",
-    "被测系统信息已经准备好为您生成报告",
-    "信息确认无误后，回复",
-)
-_REFERENCE_SOURCE_MARKERS = (
-    "检索到 1 个引用来源",
-    "检索到1个引用来源",
-    "引用来源",
 )
 
 
@@ -29,17 +20,49 @@ def has_completed_material_snapshot(state: dict[str, Any]) -> bool:
     snapshot = getattr(session, "collection_snapshot", None)
     if isinstance(snapshot, dict) and has_values(snapshot):
         return True
-    for message in state.get("messages") or []:
-        content = _message_content(message)
-        if isinstance(content, str) and any(marker in content for marker in _STRUCTURED_SUMMARY_MARKERS):
-            return True
     return False
 
 
 def has_report_material_source(state: dict[str, Any]) -> bool:
-    if collect_report_material_sources(state):
-        return True
-    return _messages_have_reference_sources(state.get("messages") or [])
+    return bool(collect_report_material_sources(state))
+
+
+def strip_openwebui_file_protocol(text: str) -> str:
+    """Remove attachment transport envelopes before treating message text as evidence."""
+    return OPENWEBUI_FILES_PATTERN.sub("", str(text)).strip()
+
+
+def has_openwebui_file_protocol(text: object) -> bool:
+    return isinstance(text, str) and OPENWEBUI_FILES_PATTERN.search(text) is not None
+
+
+def parse_openwebui_file_manifest(text: object) -> list[Any] | None:
+    if not isinstance(text, str):
+        return None
+    matches = list(OPENWEBUI_FILES_PATTERN.finditer(text))
+    if not matches:
+        return None
+    files: list[Any] = []
+    for match in matches:
+        try:
+            payload = json.loads(match.group(1).strip())
+        except json.JSONDecodeError as exc:
+            raise ValueError("openwebui_files envelope contains invalid JSON") from exc
+        if not isinstance(payload, dict) or not isinstance(payload.get("files"), list):
+            raise ValueError("openwebui_files envelope must contain a files array")
+        files.extend(payload["files"])
+    return files
+
+
+def material_source_ref(source: dict[str, Any]) -> str:
+    if source.get("id") is not None:
+        return str(source["id"])
+    filename = str(source.get("filename") or source.get("name") or "")
+    content = _source_text(source)
+    digest = hashlib.sha256(
+        json.dumps([filename, content], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    return f"inline:{digest[:24]}"
 
 
 def collect_report_material_sources(state: dict[str, Any]) -> list[dict[str, Any]]:
@@ -137,6 +160,7 @@ def normalize_material_source(item: Any, source_ref: str = "") -> dict[str, Any]
         output["content"] = str(content)
     output["data"] = data
     output.setdefault("source_ref", source_ref)
+    output["material_ref"] = material_source_ref(output)
     if content is not None and str(content).strip():
         output.setdefault("source_type", "resolved_content")
     elif file_id is not None:
@@ -175,35 +199,39 @@ def _source_text(source: dict[str, Any]) -> str:
 
 def _dedupe_sources(values: Any) -> list[dict[str, Any]]:
     output: list[dict[str, Any]] = []
-    seen_ids: set[str] = set()
-    seen_keys: set[tuple[str, str]] = set()
+    positions: dict[tuple[str, str], int] = {}
     for value in values or []:
         if not isinstance(value, dict):
             continue
         file_id = value.get("id")
         if file_id:
-            key = str(file_id)
-            if key in seen_ids:
-                continue
-            seen_ids.add(key)
+            identity = ("id", str(file_id))
+        else:
+            identity = ("inline", material_source_ref(value))
+        existing_index = positions.get(identity)
+        if existing_index is None:
+            positions[identity] = len(output)
             output.append(value)
-            continue
-        filename = str(value.get("filename") or value.get("name") or "")
-        content = _source_text(value)
-        key = (filename, content[:256])
-        if key in seen_keys:
-            continue
-        seen_keys.add(key)
-        output.append(value)
+        else:
+            output[existing_index] = _merge_source_records(output[existing_index], value)
     return output
 
 
-def _messages_have_reference_sources(messages: list[Any]) -> bool:
-    for message in messages:
-        content = _message_content(message)
-        if isinstance(content, str) and any(marker in content for marker in _REFERENCE_SOURCE_MARKERS):
-            return True
-    return False
+def _merge_source_records(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any]:
+    """Merge repeated descriptors while preferring the record carrying resolved content."""
+    merged = {**left, **right}
+    left_data = left.get("data") if isinstance(left.get("data"), dict) else {}
+    right_data = right.get("data") if isinstance(right.get("data"), dict) else {}
+    merged["data"] = {**left_data, **right_data}
+    left_text, right_text = _source_text(left), _source_text(right)
+    if left_text and right_text and left_text != right_text:
+        raise ValueError(f"conflicting material content for source id {left.get('id')!r}")
+    content = right_text or left_text
+    if content:
+        merged["content"] = content
+        merged["data"]["content"] = content
+        merged["source_type"] = "resolved_content"
+    return merged
 
 
 def _message_content(message: Any) -> Any:

@@ -227,7 +227,15 @@ def route_to_image(
     operation: Literal["analyze_chat", "ingest_document", "extract_document"] = "analyze_chat",
 ) -> Command[Literal["image"]]:
     """处理视觉内容；按聊天图片分析、文档图片静默归档或文档图片提取选择 operation。"""
-    return Command(goto="image", update={"image_operation": operation})
+    return Command(
+        goto="image",
+        update={
+            "image_operation": operation,
+            "orchestrator_lifecycle": False,
+            "intent_kind": "",
+            "lifecycle_status": "",
+        },
+    )
 
 
 def _orchestrator_command(
@@ -236,7 +244,11 @@ def _orchestrator_command(
     route: str | None = None,
     user_text: str | None = None,
 ) -> Command[Literal["orchestrator"]]:
-    update: dict[str, Any] = {}
+    update: dict[str, Any] = {
+        "orchestrator_lifecycle": False,
+        "intent_kind": "",
+        "lifecycle_status": "",
+    }
     if intent_kind:
         update.update({"orchestrator_lifecycle": True, "intent_kind": intent_kind})
     if route:
@@ -279,7 +291,10 @@ def route_to_manage_materials() -> Command[Literal["orchestrator"]]:
 @tool
 def route_to_qa_problem() -> Command[Literal["qa_problem"]]:
     """当用户询问密码测评题库、流程、标准、规范、合规相关问题时调用。"""
-    return Command(goto="qa_problem")
+    return Command(
+        goto="qa_problem",
+        update={"orchestrator_lifecycle": False, "intent_kind": "", "lifecycle_status": ""},
+    )
 
 
 def _route_to_manage_materials_with_text(last_user_text: str) -> Command[Literal["orchestrator"]]:
@@ -298,6 +313,9 @@ def _unclear_route_result() -> dict[str, Any]:
     return {
         "messages": [AIMessage(content="没有获得明确的路由结果，请明确说明是生成报告、提取材料、修改报告、询问报告、图片处理还是题库问答。")],
         "route_decision": {"route": "orchestrator", "source": "router_no_tool_call"},
+        "orchestrator_lifecycle": False,
+        "intent_kind": "",
+        "lifecycle_status": "",
     }
 
 
@@ -331,11 +349,10 @@ def router_node(state: ReportState):
                 }
             )
     report_generated = _has_generated_report(state)
-    if explicit_current_file and not report_generated:
+    # Files retained in a checkpoint are historical context, not a new upload.
+    # Re-enter material ingestion only while the active snapshot is incomplete.
+    if explicit_current_file and not report_generated and not _report_status_material_snapshot_ready(dict(state)):
         return _route_to_manage_materials_with_text(last_user_text)
-    if pending_material_source and last_user_text.strip() and "引用来源" not in last_user_text:
-        # Let the router LLM classify short follow-up commands against material state.
-        pass
     material_snapshot_ready = _report_status_material_snapshot_ready(dict(state))
     system_prompt = _build_router_prompt(
         report_generated=report_generated,
@@ -379,6 +396,9 @@ def router_node(state: ReportState):
                     "messages": [AIMessage(content=_report_not_generated_message())],
                     "report_generated": False,
                     "route_decision": {"route": "report_interaction", "source": "gate_blocked"},
+                    "orchestrator_lifecycle": False,
+                    "intent_kind": "",
+                    "lifecycle_status": "",
                 }
             return _route_to_report_interaction_command()
         if selected_tool_name == "route_to_edit_report":
@@ -387,6 +407,9 @@ def router_node(state: ReportState):
                     "messages": [AIMessage(content="当前会话还没有生成报告，不能修改报告。请先生成报告后再发起编辑。")],
                     "report_generated": False,
                     "route_decision": {"route": "edit_report", "source": "gate_blocked"},
+                    "orchestrator_lifecycle": False,
+                    "intent_kind": "",
+                    "lifecycle_status": "",
                 }
             return _route_to_edit_report_with_text(last_user_text)
         if selected_tool_name == "route_to_manage_materials":

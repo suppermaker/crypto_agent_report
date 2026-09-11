@@ -198,6 +198,7 @@ async def write_chapters_node(state: ReportState, config: RunnableConfig) -> dic
         "section_evidence_map": result.data.get("section_evidence_map", {}),
         "retrieval_manifest_path": result.data.get("retrieval_manifest_path"),
         "chapter_evidence_bundles": result.data.get("chapter_evidence_bundles", {}),
+        "evidence_quality_reports": result.data.get("evidence_quality_reports", {}),
         "process_logs_fold_open": True,
     }
 

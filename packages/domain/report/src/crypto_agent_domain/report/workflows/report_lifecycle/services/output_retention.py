@@ -27,10 +27,9 @@ def cleanup_output_retention(output_root: str | Path, *, keep: int = DEFAULT_OUT
 
 def _retention_buckets(root: Path) -> list[Path]:
     buckets = [child for child in root.iterdir() if child.is_dir() and not child.name.startswith(".")]
-    lifecycle_sessions = root / "lifecycle" / "report_lifecycle"
-    if lifecycle_sessions.is_dir():
-        buckets = [bucket for bucket in buckets if bucket != root / "lifecycle"]
-        buckets.append(lifecycle_sessions)
+    # Lifecycle state is durable session data, not disposable generated output.
+    # Retention must never traverse the lifecycle tree.
+    buckets = [bucket for bucket in buckets if bucket.name != "lifecycle"]
     return sorted(buckets)
 
 

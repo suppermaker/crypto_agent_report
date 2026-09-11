@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 from typing import Any
 
 from crypto_agent_domain.report.domain.report_retrieval import (
@@ -10,7 +11,7 @@ from crypto_agent_domain.report.domain.report_retrieval import (
     RetrievedEvidenceChunk,
     build_requirement_query,
 )
-from crypto_agent_domain.report.integrations import build_default_report_client_provider
+from crypto_agent_domain.report.integrations import LegacyMaterialIndexError, build_default_report_client_provider
 from crypto_agent_domain.report.tools.base import ToolResult
 from crypto_agent_domain.report.tools.core.base import BaseTool
 from crypto_agent_domain.report.tools.core.context import ToolExecutionContext
@@ -127,27 +128,50 @@ async def _retrieve_requirement(
 ) -> list[RetrievedEvidenceChunk]:
     if not sources:
         return []
+    by_vector_ref: dict[str, list[Any]] = {}
+    for source in sources:
+        by_vector_ref.setdefault(source.vector_ref, []).append(source)
+    for vector_ref in by_vector_ref:
+        validate_index = getattr(vector_runtime, "validate_segment_index", None)
+        if validate_index is not None:
+            validate_index(vector_ref)
     query_vector = await asyncio.to_thread(vector_runtime.embed_query, query)
 
-    async def search(source: Any) -> Any:
+    async def search(vector_ref: str) -> Any:
         async with semaphore:
             return await asyncio.to_thread(
                 vector_runtime.query_by_vector,
-                source.vector_ref,
+                vector_ref,
                 query_vector,
                 retrieval_limit,
             )
 
-    results = await asyncio.gather(*(search(source) for source in sources))
+    vector_refs = sorted(by_vector_ref)
+    results = await asyncio.gather(*(search(vector_ref) for vector_ref in vector_refs))
     candidates: list[RetrievedEvidenceChunk] = []
-    for source, matches in zip(sources, results):
+    for vector_ref, matches in zip(vector_refs, results, strict=True):
+        sources_by_id = {source.source_id: source for source in by_vector_ref[vector_ref]}
         for document, score in matches:
+            metadata = getattr(document, "metadata", {})
+            result_source_id = metadata.get("source_id") if isinstance(metadata, dict) else None
+            if not result_source_id or str(result_source_id) not in sources_by_id:
+                raise LegacyMaterialIndexError(
+                    "material vector index lacks v2 source metadata; re-ingest the materials"
+                )
+            source = sources_by_id[str(result_source_id)]
             text = _document_text(document)
             relevance_score = float(score)
             if text.strip() and relevance_score >= min_relevance_score:
                 candidates.append(
                     RetrievedEvidenceChunk(
-                        chunk_id=_chunk_id(source.evidence_id, text),
+                        chunk_id=_chunk_id(
+                            source.evidence_id,
+                            text,
+                            segment_id=str(metadata.get("segment_id") or "") or None,
+                            chunk_index=_chunk_index(document),
+                            source_char_start=_metadata_int(metadata, "char_start"),
+                            source_char_end=_metadata_int(metadata, "char_end"),
+                        ),
                         requirement_id=requirement_id,
                         evidence_id=source.evidence_id,
                         source_ref=source.source_ref,
@@ -155,20 +179,41 @@ async def _retrieve_requirement(
                         text=text,
                         vector_score=relevance_score,
                         chunk_index=_chunk_index(document),
+                        segment_id=str(metadata.get("segment_id") or "") or None,
+                        source_char_start=_metadata_int(metadata, "char_start"),
+                        source_char_end=_metadata_int(metadata, "char_end"),
                     )
                 )
     candidates.sort(key=lambda item: item.vector_score, reverse=True)
     return candidates[:output_limit]
 
 
-def _chunk_id(evidence_id: str, text: str) -> str:
-    digest = hashlib.sha256(f"{evidence_id}\0{text}".encode("utf-8")).hexdigest()
+def _chunk_id(
+    evidence_id: str,
+    text: str,
+    *,
+    segment_id: str | None,
+    chunk_index: int | None,
+    source_char_start: int | None,
+    source_char_end: int | None,
+) -> str:
+    locator = json.dumps(
+        [evidence_id, segment_id, chunk_index, source_char_start, source_char_end, text],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    digest = hashlib.sha256(locator.encode("utf-8")).hexdigest()
     return f"chunk_{digest[:20]}"
 
 
 def _chunk_index(document: Any) -> int | None:
     metadata = getattr(document, "metadata", None)
     value = metadata.get("chunk_index") if isinstance(metadata, dict) else None
+    return value if isinstance(value, int) else None
+
+
+def _metadata_int(metadata: Any, key: str) -> int | None:
+    value = metadata.get(key) if isinstance(metadata, dict) else None
     return value if isinstance(value, int) else None
 
 

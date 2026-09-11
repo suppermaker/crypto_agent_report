@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 import re
+import hashlib
 from pathlib import Path
 from typing import Any
 
@@ -25,10 +26,11 @@ def image_session_key(thread_id: str) -> str:
         raise ValueError("thread_id is required for image session access.")
     if raw_id in {"default_user", "default_thread"}:
         raise ValueError("thread_id cannot be a placeholder for image session access.")
-    safe_id = re.sub(r"[^a-zA-Z0-9_\-]", "_", raw_id).strip("_")
-    if not safe_id:
-        raise ValueError("thread_id must contain at least one alphanumeric, underscore, or hyphen character.")
-    return safe_id
+    if not re.search(r"[a-zA-Z0-9]", raw_id):
+        raise ValueError("thread_id must contain at least one alphanumeric character.")
+    readable = re.sub(r"[^a-zA-Z0-9_\-]", "_", raw_id).strip("_")[:48] or "thread"
+    digest = hashlib.sha256(raw_id.encode("utf-8")).hexdigest()[:24]
+    return f"{readable}--{digest}"
 
 
 def build_report_image_session_store(root_dir: str | Path | None = None) -> FileSessionStore:

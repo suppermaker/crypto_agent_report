@@ -8,24 +8,23 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from crypto_agent_domain.report.tools import (
     AttachmentInfoTool,
-    CoreInfoChapterMapTool,
-    DocumentEmbeddingTool,
     StructuredInfoExtractTool,
-    StructuredPromptSpec,
     ToolExecutionContext,
     ToolExecutor,
     build_default_tool_registry,
 )
+from crypto_agent_domain.report.domain.material_extraction import FieldGroup, TextSource
+from crypto_agent_domain.report.domain.pipeline_snapshot import build_pipeline_snapshot
+from crypto_agent_domain.report.domain.material_extraction.quality import ExtractionQualityReport
 from crypto_agent_domain.report.domain.report_preprocessor import info_json
 from crypto_agent_domain.report.domain.assessment_objects import build_assessment_objects
-from crypto_agent_domain.report.domain.report_retrieval import build_material_corpus_id
-from crypto_agent_domain.report.integrations import report_vector_index_version
 
 from ..lifecycle import (
     ErrorCode,
     EvidenceItem,
     EvidenceSourceType,
     FileReportLifecycleStore,
+    MaterialRevision,
     QualityGateResult,
     ReportSession,
     ServiceResult,
@@ -50,11 +49,13 @@ class MaterialIngestionInput(BaseModel):
     existing_vector_uris: list[str] = Field(default_factory=list)
     data_dir: str | None = None
     user_text: str = ""
-    text_chunks: list[str] = Field(default_factory=list)
-    prompts: list[StructuredPromptSpec | dict[str, Any]] = Field(default_factory=list)
-    conflict_resolution: bool = True
-    structured_max_prompts_per_call: int = Field(default=1, ge=1)
+    text_sources: list[TextSource] = Field(default_factory=list)
+    extraction_groups: list[FieldGroup] | None = None
+    extraction_config: dict[str, Any] = Field(default_factory=dict)
+    structured_extraction_enabled: bool = True
     require_structured_extraction: bool = False
+    allow_empty_revision: bool = False
+    active_uploaded_refs: list[str] = Field(default_factory=list)
     context_state: dict[str, Any] = Field(default_factory=dict)
     runtime: Any = Field(default=None, exclude=True)
     progress_callback: Any = Field(default=None, exclude=True)
@@ -65,6 +66,8 @@ class MaterialIngestionResult(BaseModel):
     current_files: list[dict[str, Any]] = Field(default_factory=list)
     file_vector_uri: list[str] = Field(default_factory=list)
     material_corpus_id: str | None = None
+    material_extraction_corpus_id: str | None = None
+    material_revision_id: str | None = None
     material_evidence_ids: list[str] = Field(default_factory=list)
     evidence_ids: list[str] = Field(default_factory=list)
     duplicate_evidence_ids: list[str] = Field(default_factory=list)
@@ -75,7 +78,9 @@ class MaterialIngestionResult(BaseModel):
     assessment_object_registry: dict[str, Any] = Field(default_factory=dict)
     extracted_field_count: int = 0
     mapped_field_count: int = 0
+    extraction_stats: dict[str, int] = Field(default_factory=dict)
     tool_issues: list[dict[str, Any]] = Field(default_factory=list)
+    quality_report: ExtractionQualityReport | None = None
 
 
 class MaterialIngestionService:
@@ -93,23 +98,16 @@ class MaterialIngestionService:
         session: ReportSession,
         payload: MaterialIngestionInput,
     ) -> ServiceResult:
+        payload.text_sources = sorted(
+            payload.text_sources, key=lambda item: (item.source_id, item.content_hash)
+        )
         context = ToolExecutionContext(
             thread_id=session.thread_id,
             user_id=session.owner_user_id,
             state=payload.context_state,
             runtime=payload.runtime,
         )
-        vector_index_version = report_vector_index_version()
-        material_corpus_id = (
-            build_material_corpus_id(
-                owner_user_id=session.owner_user_id,
-                thread_id=session.thread_id,
-                files=payload.resolved_files,
-                index_version=vector_index_version,
-            )
-            if payload.resolved_files
-            else None
-        )
+        material_corpus_id: str | None = None
         await _notify(payload.progress_callback, "正在解析报告材料...", frontend=True)
         if payload.current_files or payload.existing_files:
             file_list = list(payload.existing_files)
@@ -127,63 +125,20 @@ class MaterialIngestionService:
             attachment_parse_errors = list(attachment_payload.parse_errors)
         await _notify(payload.progress_callback, f"已解析附件信息，当前消息文件 {len(current_files)} 个。")
 
-        vector_uris = list(payload.existing_vector_uris)
-        embedded_files: list[dict[str, str]] = []
-        if payload.resolved_files and payload.data_dir:
-            await _notify(payload.progress_callback, f"正在向量化上传材料，共 {len(payload.resolved_files)} 个文件...")
-            embedding_result = await self.tool_executor.execute(
-                DocumentEmbeddingTool.name,
-                {
-                    "files": payload.resolved_files,
-                    "existing_uris": vector_uris,
-                    "data_dir": payload.data_dir,
-                    "index_version": vector_index_version,
-                },
-                context,
-            )
-            embedding_payload = embedding_result.result.data
-            vector_uris = embedding_payload.file_vector_uri
-            embedded_files = embedding_payload.embedded_files
-            embedding_issues = [failure.model_dump(mode="json") for failure in embedding_payload.failures]
-            if embedding_issues:
-                return ServiceResult(
-                    status="failed",
-                    gate_results=[
-                        QualityGateResult(
-                            gate="evidence",
-                            passed=False,
-                            message="report material vector indexing failed",
-                            error_code=ErrorCode.EXTERNAL_SERVICE_FAILED,
-                            error_details={"failure_count": len(embedding_issues)},
-                        )
-                    ],
-                    error_code=ErrorCode.EXTERNAL_SERVICE_FAILED,
-                    message="report material vector indexing failed",
-                    data={"tool_issues": embedding_issues},
-                )
-            await _notify(payload.progress_callback, f"已完成材料向量化，生成 {len(vector_uris)} 个向量索引。")
-        else:
-            embedding_issues = []
-
-        await _notify(payload.progress_callback, "正在登记材料证据...")
-        evidence_ids, duplicate_ids = await self._upsert_material_evidence(
-            session,
-            user_text=payload.user_text,
-            current_files=current_files,
-            resolved_files=payload.resolved_files,
-            embedded_files=embedded_files,
-            material_corpus_id=material_corpus_id,
-        )
-        await _notify(payload.progress_callback, f"已登记材料证据，新增 {len(evidence_ids)} 条，重复 {len(duplicate_ids)} 条。")
-
+        vector_uris: list[str] = []
+        vector_ref: str | None = None
         structured_snapshot = None
-        core_info = dict(payload.context_state.get("core_info") or {})
-        key_info = _initialized_key_info(payload.context_state.get("key_info"))
-        system_key_info_chapter2 = dict(payload.context_state.get("system_key_info_chapter2") or {})
+        extract_payload = None
+        core_info: dict[str, Any] = {}
+        key_info = _initialized_key_info(None)
+        system_key_info_chapter2: dict[str, Any] = {}
         extracted_field_count = 0
         mapped_field_count = 0
         extraction_issues: list[dict[str, Any]] = []
-        if payload.text_chunks and payload.prompts:
+        extraction_stats: dict[str, int] = {}
+        extraction_corpus_id: str | None = None
+        pipeline_snapshot = None
+        if payload.text_sources and payload.structured_extraction_enabled:
             await _notify(
                 payload.progress_callback,
                 "正在执行结构化字段抽取...",
@@ -191,16 +146,20 @@ class MaterialIngestionService:
             )
             await _notify(
                 payload.progress_callback,
-                f"结构化字段抽取输入：文本分块 {len(payload.text_chunks)} 个，抽取提示 {len(payload.prompts)} 组。",
+                f"结构化字段抽取输入：来源 {len(payload.text_sources)} 个，按业务字段组召回。",
             )
             try:
                 extract_result = await self.tool_executor.execute(
                     StructuredInfoExtractTool.name,
                     {
-                        "text_chunks": payload.text_chunks,
-                        "prompts": [self._prompt_to_dict(prompt) for prompt in payload.prompts],
-                        "conflict_resolution": payload.conflict_resolution,
-                        "max_prompts_per_call": payload.structured_max_prompts_per_call,
+                        "sources": [source.model_dump(mode="json") for source in payload.text_sources],
+                        "data_dir": payload.data_dir or "./material-extraction",
+                        **(
+                            {"groups": [group.model_dump(mode="json") for group in payload.extraction_groups]}
+                            if payload.extraction_groups is not None
+                            else {}
+                        ),
+                        **({"config": payload.extraction_config} if payload.extraction_config else {}),
                     },
                     context,
                 )
@@ -213,80 +172,139 @@ class MaterialIngestionService:
                         {"error_class": exc.__class__.__name__, "message": str(exc)[:300]},
                     )
                 ]
-                merged_info = {}
+                projection = None
             else:
                 extract_payload = extract_result.result.data
                 extraction_issues = [
                     _tool_issue("structured_extract", issue.message, issue.model_dump(mode="json"))
                     for issue in extract_payload.issues
                 ]
-                merged_info = dict(extract_payload.merged_info)
-            await _notify(payload.progress_callback, f"结构化模型返回 {len(merged_info)} 个候选字段。")
-            for key, value in merged_info.items():
-                normalized_key = _normalize_info_key(key)
-                core_key = _strip_core_info_prefix(normalized_key)
-                if not _is_present(value):
-                    continue
-                extracted_field_count += 1
-                if normalized_key in key_info:
-                    key_info[normalized_key] = value
-                    mapped_field_count += 1
-                elif core_key in key_info:
-                    key_info[core_key] = value
-                    mapped_field_count += 1
-                if normalized_key.startswith("核心信息表-"):
-                    core_info[core_key] = value
-                    mapped_field_count += 1
-                elif normalized_key in _CORE_INFO_KEYS:
-                    core_info[normalized_key] = value
-                    mapped_field_count += 1
+                projection = extract_payload.projection
+                extraction_corpus_id = extract_payload.extraction_corpus_id
+                material_corpus_id = extraction_corpus_id
+                vector_ref = extract_payload.vector_ref
+                vector_uris = [vector_ref]
+                extraction_stats = {
+                    "candidate_claim_count": extract_payload.candidate_claim_count,
+                    "validated_claim_count": extract_payload.validated_claim_count,
+                    "accepted_claim_count": extract_payload.accepted_claim_count,
+                    "accepted_mapped_claim_count": extract_payload.accepted_mapped_claim_count,
+                    "conflicted_claim_count": extract_payload.conflicted_claim_count,
+                    "model_call_count": extract_payload.model_call_count,
+                    "segment_count": extract_payload.segment_count,
+                }
+            if projection is not None:
+                key_info.update(projection.key_info)
+                core_info.update(projection.core_info)
+                for chapter_id, values in projection.system_key_info_chapter2.items():
+                    system_key_info_chapter2.setdefault(chapter_id, {}).update(values)
+                extracted_field_count = extraction_stats.get("accepted_mapped_claim_count", 0)
+                mapped_field_count = extracted_field_count
 
-            if extracted_field_count > 0:
-                await _notify(payload.progress_callback, "正在映射第二章被测系统核心信息...")
-                chapter_result = await self.tool_executor.execute(
-                    CoreInfoChapterMapTool.name,
-                    {"merged_info": merged_info},
-                    context,
+            fatal_extraction_issues = [
+                issue for issue in (extract_payload.issues if extract_payload is not None else ())
+                if getattr(issue, "fatal", True)
+            ]
+            if extract_payload is not None and not fatal_extraction_issues:
+                runtime_config = dict(extract_payload.runtime_config)
+                pipeline_snapshot = build_pipeline_snapshot(
+                    sources=payload.text_sources,
+                    pipeline_version=extract_payload.pipeline_version,
+                    schema_version=extract_payload.schema_version,
+                    prompt_version=extract_payload.prompt_version,
+                    model_name=extract_payload.model_name,
+                    embedding_model=extract_payload.embedding_model,
+                    sparse_tokenizer_version=extract_payload.sparse_tokenizer_version,
+                    index_version=extract_payload.index_version,
+                    segmentation_version=extract_payload.segmentation_version,
+                    segmentation_config=extract_payload.segmentation_config.model_dump(mode="json"),
+                    retrieval_config={
+                        key: runtime_config[key]
+                        for key in ("dense_top_k", "sparse_top_k", "field_fused_top_k", "rrf_rank_constant")
+                        if key in runtime_config
+                    },
+                    extraction_config={
+                        key: runtime_config[key]
+                        for key in ("group_context_token_budget",)
+                        if key in runtime_config
+                    },
                 )
-                chapter_patch = chapter_result.result.data.chapter_patch
-                for chapter_id, values in chapter_patch.items():
-                    system_key_info_chapter2.setdefault(chapter_id, {})
-                    system_key_info_chapter2[chapter_id].update(values)
-
+                snapshot_core_info = dict(extract_payload.projection.core_info)
+                snapshot_key_info = dict(extract_payload.projection.key_info)
+                snapshot_chapter2 = dict(extract_payload.projection.system_key_info_chapter2)
                 snapshot_hash = compute_content_hash(
                     {
-                        "evidence_ids": evidence_ids,
-                        "core_info": core_info,
-                        "key_info": _present_values(key_info),
-                        "system_key_info_chapter2": system_key_info_chapter2,
-                        "merged_info": merged_info,
+                        "source_ids": [source.source_id for source in payload.text_sources],
+                        "core_info": snapshot_core_info,
+                        "key_info": snapshot_key_info,
+                        "system_key_info_chapter2": snapshot_chapter2,
+                        "claims": [claim.model_dump(mode="json") for claim in extract_payload.claims],
+                        "extraction_corpus_id": extraction_corpus_id,
+                        "extraction_stats": extraction_stats,
+                        "pipeline_identity": {
+                            "pipeline_version": extract_payload.pipeline_version,
+                            "schema_version": extract_payload.schema_version,
+                            "prompt_version": extract_payload.prompt_version,
+                            "model_name": extract_payload.model_name,
+                            "embedding_model": extract_payload.embedding_model,
+                            "sparse_tokenizer_version": extract_payload.sparse_tokenizer_version,
+                            "index_version": extract_payload.index_version,
+                            "segmentation_version": extract_payload.segmentation_version,
+                            "segmentation_config": extract_payload.segmentation_config.model_dump(mode="json"),
+                            "pipeline_snapshot": pipeline_snapshot.model_dump(mode="json"),
+                        },
                     }
                 )
                 structured_snapshot = StructuredInfoSnapshot(
                     snapshot_id=f"structured_{snapshot_hash[:16]}",
-                    evidence_ids=evidence_ids,
-                    core_info=core_info,
-                    key_info=_present_values(key_info),
-                    system_key_info_chapter2=system_key_info_chapter2,
+                    evidence_ids=[],
+                    corpus_id=str(extraction_corpus_id),
+                    source_ids=tuple(source.source_id for source in payload.text_sources),
+                    core_info=snapshot_core_info,
+                    key_info=snapshot_key_info,
+                    system_key_info_chapter2=snapshot_chapter2,
+                    pipeline_version=extract_payload.pipeline_version,
+                    schema_version=extract_payload.schema_version,
+                    prompt_version=extract_payload.prompt_version,
+                    model_name=extract_payload.model_name,
+                    embedding_model=extract_payload.embedding_model,
+                    sparse_tokenizer_version=extract_payload.sparse_tokenizer_version,
+                    index_version=extract_payload.index_version,
+                    segmentation_version=extract_payload.segmentation_version,
+                    segmentation_config=extract_payload.segmentation_config,
+                    retrieval_config=dict(pipeline_snapshot.retrieval_config),
+                    extraction_config=dict(pipeline_snapshot.extraction_config),
+                    claims=extract_payload.claims,
+                    issues=[
+                        {
+                            "code": issue.stage,
+                            "message": issue.message,
+                            "field_path": issue.field_path,
+                        }
+                        for issue in extract_payload.issues
+                    ],
+                    candidate_claim_count=extract_payload.candidate_claim_count,
+                    validated_claim_count=extract_payload.validated_claim_count,
+                    accepted_claim_count=extract_payload.accepted_claim_count,
+                    accepted_mapped_claim_count=extract_payload.accepted_mapped_claim_count,
                     content_hash=snapshot_hash,
                 )
-                structured_evidence = EvidenceItem(
-                    evidence_id=f"ev_structured_{snapshot_hash[:16]}",
-                    source_type=EvidenceSourceType.STRUCTURED_EXTRACT,
-                    source_ref=structured_snapshot.snapshot_id,
-                    content_hash=snapshot_hash,
-                    structured_ref=structured_snapshot.snapshot_id,
-                    summary=f"structured_fields={extracted_field_count}",
-                )
-                structured_id, structured_duplicate = await self._upsert_evidence(session, structured_evidence)
-                if structured_duplicate:
-                    duplicate_ids.append(structured_id)
-                else:
-                    evidence_ids.append(structured_id)
-                await _notify(payload.progress_callback, f"已保存结构化抽取快照，共提取 {extracted_field_count} 个字段。")
 
-        if payload.require_structured_extraction and extracted_field_count == 0:
-            failure_message = _structured_extraction_failure_message(extraction_issues)
+        fatal_issues = [
+            issue for issue in extraction_issues if bool((issue.get("details") or {}).get("fatal", True))
+        ]
+        has_persistable_conflict = bool(
+            extract_payload is not None
+            and extract_payload.conflicted_claim_count > 0
+            and structured_snapshot is not None
+        )
+        if fatal_issues or (
+            payload.require_structured_extraction
+            and extracted_field_count == 0
+            and not has_persistable_conflict
+            and not payload.allow_empty_revision
+        ):
+            failure_message = _structured_extraction_failure_message(fatal_issues or extraction_issues)
             await _notify(payload.progress_callback, failure_message, frontend=True)
             return ServiceResult(
                 status="failed",
@@ -311,10 +329,26 @@ class MaterialIngestionService:
                 },
             )
 
-        if not session.evidence_index:
-            session.updated_at = utc_now_iso()
-            await self.lifecycle_store.save_session(session, expected_sequence=session.sequence_number)
-
+        material_evidence = self._material_evidence_items(
+            sources=payload.text_sources,
+            vector_ref=vector_ref,
+            material_corpus_id=material_corpus_id,
+        )
+        material_ids = [item.evidence_id for item in material_evidence]
+        if structured_snapshot is not None:
+            structured_snapshot.evidence_ids = material_ids
+        evidence_batch = list(material_evidence)
+        if structured_snapshot is not None:
+            evidence_batch.append(
+                EvidenceItem(
+                    evidence_id=f"ev_structured_{structured_snapshot.content_hash[:16]}",
+                    source_type=EvidenceSourceType.STRUCTURED_EXTRACT,
+                    source_ref=structured_snapshot.snapshot_id,
+                    content_hash=structured_snapshot.content_hash,
+                    structured_ref=structured_snapshot.snapshot_id,
+                    summary=f"structured_fields={extracted_field_count}",
+                )
+            )
         registry_state = {
             **payload.context_state,
             "core_info": core_info,
@@ -325,14 +359,43 @@ class MaterialIngestionService:
         if _has_application_source(registry_state):
             assessment_object_registry = build_assessment_objects(registry_state)["assessment_objects"]
 
+        revision_hash = compute_content_hash(
+            {
+                "source_ids": [source.source_id for source in payload.text_sources],
+                "active_uploaded_refs": sorted(payload.active_uploaded_refs),
+                "corpus_id": material_corpus_id,
+                "snapshot_id": structured_snapshot.snapshot_id if structured_snapshot is not None else None,
+                "evidence_ids": [item.evidence_id for item in evidence_batch],
+                "core_info": core_info,
+                "key_info": key_info,
+                "system_key_info_chapter2": system_key_info_chapter2,
+                "assessment_object_registry": assessment_object_registry,
+            }
+        )
+        revision = MaterialRevision(
+            revision_id=f"material_{revision_hash[:20]}",
+            corpus_id=material_corpus_id,
+            evidence_ids=[item.evidence_id for item in evidence_batch],
+            structured_snapshot_id=(structured_snapshot.snapshot_id if structured_snapshot is not None else None),
+            source_ids=[source.source_id for source in payload.text_sources],
+            sources=list(payload.text_sources),
+            active_uploaded_refs=sorted(payload.active_uploaded_refs),
+            core_info=core_info,
+            key_info=key_info,
+            system_key_info_chapter2=system_key_info_chapter2,
+            assessment_object_registry=assessment_object_registry,
+            pipeline_snapshot=pipeline_snapshot,
+        )
         result = MaterialIngestionResult(
             file_list=file_list,
             current_files=current_files,
             file_vector_uri=vector_uris,
             material_corpus_id=material_corpus_id,
-            material_evidence_ids=sorted(set(evidence_ids + duplicate_ids)),
-            evidence_ids=evidence_ids,
-            duplicate_evidence_ids=duplicate_ids,
+            material_extraction_corpus_id=extraction_corpus_id,
+            material_revision_id=revision.revision_id,
+            material_evidence_ids=sorted(material_ids),
+            evidence_ids=[],
+            duplicate_evidence_ids=[],
             structured_snapshot=structured_snapshot,
             core_info=core_info,
             key_info=key_info,
@@ -340,75 +403,69 @@ class MaterialIngestionService:
             assessment_object_registry=assessment_object_registry,
             extracted_field_count=extracted_field_count,
             mapped_field_count=mapped_field_count,
+            extraction_stats=extraction_stats,
             tool_issues=[
                 *(_tool_issue("attachment", err) for err in attachment_parse_errors),
-                *(_tool_issue("document_embedding", item.get("error", ""), item) for item in embedding_issues),
                 *extraction_issues,
             ],
+            quality_report=(extract_payload.quality_report if extract_payload is not None else None),
         )
+        result.model_dump(mode="json")
+        await _notify(payload.progress_callback, "正在原子登记材料版本...")
+        evidence_ids, duplicate_ids, updated_session = await self.lifecycle_store.atomic_upsert_evidence_batch(
+            session,
+            revision,
+            evidence_batch,
+            structured_snapshot,
+        )
+        session.evidence_index = updated_session.evidence_index
+        session.active_material_revision = updated_session.active_material_revision
+        session.sequence_number = updated_session.sequence_number
+        session.updated_at = updated_session.updated_at
+        result.evidence_ids = evidence_ids
+        result.duplicate_evidence_ids = duplicate_ids
+        await _notify(payload.progress_callback, f"已登记材料版本，新增 {len(evidence_ids)} 条，重复 {len(duplicate_ids)} 条。")
         return ServiceResult(status="succeeded", data=result.model_dump(mode="json"))
 
-    async def _upsert_material_evidence(
-        self,
-        session: ReportSession,
-        *,
-        user_text: str,
-        current_files: list[dict[str, Any]],
-        resolved_files: list[dict[str, Any]],
-        embedded_files: list[dict[str, str]],
-        material_corpus_id: str | None,
-    ) -> tuple[list[str], list[str]]:
-        evidence_ids: list[str] = []
-        duplicate_ids: list[str] = []
-        embedded_by_id = {item["file_id"]: item["uri"] for item in embedded_files if "file_id" in item and "uri" in item}
-
-        if user_text.strip():
-            content_hash = compute_content_hash(user_text.strip())
-            evidence = EvidenceItem(
-                evidence_id=f"ev_text_{content_hash[:16]}",
-                source_type=EvidenceSourceType.USER_TEXT,
-                source_ref="message",
-                content_hash=content_hash,
-                summary=_summarize_text(user_text),
-            )
-            evidence_id, is_duplicate = await self._upsert_evidence(session, evidence)
-            (duplicate_ids if is_duplicate else evidence_ids).append(evidence_id)
-
-        current_file_ids = {str(item.get("id")) for item in current_files if isinstance(item, dict) and item.get("id")}
-        for file_info in resolved_files:
-            file_id = str(file_info.get("id") or "")
-            if current_file_ids and file_id not in current_file_ids:
-                continue
-            material_text = _extract_file_text(file_info)
-            hash_payload = material_text if material_text else file_info
-            content_hash = compute_content_hash(hash_payload)
-            evidence = EvidenceItem(
-                evidence_id=f"ev_file_{content_hash[:16]}",
-                source_type=EvidenceSourceType.UPLOADED_FILE,
-                source_ref=file_id or str(file_info.get("filename") or "uploaded_file"),
-                source_name=str(file_info.get("filename") or file_info.get("name") or file_id or "uploaded_file"),
-                content_hash=content_hash,
-                extracted_text_ref=f"file_content/{file_id}" if material_text and file_id else None,
-                vector_ref=embedded_by_id.get(file_id),
-                corpus_id=material_corpus_id,
-                summary=_summarize_text(material_text) if material_text else "uploaded_file",
-            )
-            evidence_id, is_duplicate = await self._upsert_evidence(session, evidence)
-            (duplicate_ids if is_duplicate else evidence_ids).append(evidence_id)
-
-        return evidence_ids, duplicate_ids
-
-    async def _upsert_evidence(self, session: ReportSession, evidence: EvidenceItem) -> tuple[str, bool]:
-        evidence_id, is_duplicate, updated_session = await self.lifecycle_store.upsert_evidence(session, evidence)
-        session.evidence_index = updated_session.evidence_index
-        session.updated_at = updated_session.updated_at
-        return evidence_id, is_duplicate
-
     @staticmethod
-    def _prompt_to_dict(prompt: StructuredPromptSpec | dict[str, Any]) -> dict[str, Any]:
-        if isinstance(prompt, StructuredPromptSpec):
-            return prompt.model_dump(mode="json")
-        return dict(prompt)
+    def _material_evidence_items(
+        *,
+        sources: list[TextSource],
+        vector_ref: str | None,
+        material_corpus_id: str | None,
+    ) -> list[EvidenceItem]:
+        evidence_items: list[EvidenceItem] = []
+        for source in sources:
+            source_type = (
+                EvidenceSourceType.UPLOADED_FILE
+                if source.source_type == "uploaded_file"
+                else EvidenceSourceType.USER_TEXT
+            )
+            identity_hash = compute_content_hash(
+                {
+                    "source_type": source_type.value,
+                    "source_ref": source.source_ref,
+                    "content_hash": source.content_hash,
+                    "corpus_id": material_corpus_id,
+                }
+            )
+            evidence_items.append(EvidenceItem(
+                evidence_id=f"ev_source_{identity_hash[:20]}",
+                source_id=source.source_id,
+                source_type=source_type,
+                source_ref=source.source_ref,
+                source_name=source.source_name,
+                content_hash=source.content_hash,
+                extracted_text_ref=(
+                    f"file_content/{source.source_ref}"
+                    if source.source_type == "uploaded_file"
+                    else f"message_content/{source.source_ref}"
+                ),
+                vector_ref=vector_ref,
+                corpus_id=material_corpus_id,
+                summary=_summarize_text(source.content),
+            ))
+        return evidence_items
 
 
 def _normalize_info_key(key: str) -> str:

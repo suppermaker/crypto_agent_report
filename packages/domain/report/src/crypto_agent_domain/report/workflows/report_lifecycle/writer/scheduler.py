@@ -9,7 +9,7 @@ from crypto_agent_domain.report.domain.report_retrieval import ChapterEvidenceBu
 
 from ..lifecycle import ReportSession
 from .deterministic import DeterministicChapterWriter
-from .errors import ChapterEvidenceMissingError, ChapterWritingError, chapter_failure_detail
+from .errors import ChapterWritingError, chapter_failure_detail
 from .evidence_prefetch import WriterEvidencePrefetcher
 from .llm_generator import LLMChapterGenerator
 
@@ -233,13 +233,6 @@ class WriterScheduler:
                 return ChapterWriteOutcome(chapter_id, {}, True, [])
             if writer_llm is None:
                 raise ValueError("writer_llm is required when generation_mode='with_llm'.")
-            if evidence_bundle is not None and evidence_bundle.missing_required_requirements:
-                raise ChapterEvidenceMissingError(
-                    chapter_id,
-                    "required report material evidence was not found: "
-                    + ", ".join(evidence_bundle.missing_required_requirements),
-                    chapter_title=chapter_title,
-                )
             result = await self.llm_generator.generate(
                 chapter_id=chapter_id,
                 session=session,

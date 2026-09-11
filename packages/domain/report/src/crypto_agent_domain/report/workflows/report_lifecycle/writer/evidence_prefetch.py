@@ -30,7 +30,22 @@ class WriterEvidencePrefetcher:
         state: dict[str, Any],
         tool_context: ToolExecutionContext,
     ) -> dict[str, ChapterEvidenceBundle]:
-        corpus_id = str(state.get("material_corpus_id") or "")
+        revision = session.active_material_revision
+        if revision is None:
+            corpus_id = str(state.get("material_corpus_id") or "")
+            active_evidence_ids = set(state.get("material_evidence_ids") or [])
+        else:
+            corpus_id = str(revision.corpus_id or "")
+            active_evidence_ids = set(revision.evidence_ids)
+            state_corpus_id = state.get("material_corpus_id")
+            state_evidence_ids = set(state.get("material_evidence_ids") or [])
+            if state_corpus_id != revision.corpus_id or state_evidence_ids != {
+                evidence_id
+                for evidence_id in active_evidence_ids
+                if session.evidence_index.get(evidence_id) is not None
+                and session.evidence_index[evidence_id].vector_ref
+            }:
+                raise RuntimeError("writer material state does not match the active material revision")
 
         cached_bundles = {
             chapter_id: ChapterEvidenceBundle.model_validate(bundle)
@@ -69,16 +84,23 @@ class WriterEvidencePrefetcher:
         if not chapters:
             return bundles
 
-        active_evidence_ids = set(state.get("material_evidence_ids") or [])
+        if revision is None and (corpus_id or active_evidence_ids):
+            raise RuntimeError("legacy material evidence must be re-ingested before report generation")
+
         sources = [
             EvidenceVectorSource(
                 evidence_id=evidence.evidence_id,
+                source_id=str(evidence.source_id or evidence.source_ref),
                 source_ref=evidence.source_ref,
                 source_name=evidence.source_name,
                 vector_ref=evidence.vector_ref,
             ).model_dump(mode="json")
             for evidence in session.evidence_index.values()
-            if evidence.vector_ref and evidence.evidence_id in active_evidence_ids
+            if (
+                evidence.vector_ref
+                and evidence.evidence_id in active_evidence_ids
+                and evidence.corpus_id == (revision.corpus_id if revision is not None else None)
+            )
         ]
         result = await self.tool_executor.execute(
             ChapterEvidenceRetrievalTool.name,

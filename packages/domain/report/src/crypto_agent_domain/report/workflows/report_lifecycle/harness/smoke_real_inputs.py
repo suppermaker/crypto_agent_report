@@ -13,9 +13,9 @@ from langchain_core.messages import HumanMessage
 from crypto_agent_domain.report.tools import (
     AttachmentInfoTool,
     DependencyContextTool,
-    DocumentEmbeddingTool,
     ImageSessionReadTool,
     ScoreSummaryTool,
+    StructuredInfoExtractTool,
     ToolExecutionContext,
     ToolExecutor,
     WriterArtifactStoreTool,
@@ -33,6 +33,7 @@ from crypto_agent_domain.report.workflows.report_lifecycle.context import (
 )
 from crypto_agent_domain.report.capabilities.dependency_context_tool import build_execution_batches
 from crypto_agent_domain.report.domain.report_schema import REPORT_STRUCTURE
+from crypto_agent_domain.report.domain.material_extraction import TextSource, build_field_groups, content_hash
 
 
 @dataclass
@@ -60,38 +61,47 @@ def _status_from_steps(steps: list[SmokeStep]) -> str:
 
 
 def _read_text_preview(path: Path, max_chars: int = 12_000) -> str:
-    """从真实输入文件提取 smoke 用文本；提取失败时返回文件元数据摘要。"""
+    """Read supported smoke input as text or fail without substituting metadata."""
     suffix = path.suffix.lower()
     if suffix in {".txt", ".md", ".json", ".csv"}:
         return path.read_text(encoding="utf-8", errors="ignore")[:max_chars]
 
     if suffix == ".pdf":
-        try:
-            import fitz  # type: ignore
+        import fitz  # type: ignore
 
-            doc = fitz.open(path)
-            try:
-                text = "\n".join(page.get_text("text") for page in doc)
-            finally:
-                doc.close()
-            if text.strip():
-                return text[:max_chars]
-        except Exception:
-            pass
+        doc = fitz.open(path)
+        try:
+            text = "\n".join(page.get_text("text") for page in doc)
+        finally:
+            doc.close()
+        if not text.strip():
+            raise ValueError("PDF contains no extractable text")
+        return text[:max_chars]
 
     if suffix == ".docx":
-        try:
-            from docx import Document
+        from docx import Document
 
-            document = Document(str(path))
-            text = "\n".join(paragraph.text for paragraph in document.paragraphs)
-            if text.strip():
-                return text[:max_chars]
-        except Exception:
-            pass
+        document = Document(str(path))
+        lines = [paragraph.text for paragraph in document.paragraphs]
+        lines.extend(
+            " | ".join(cell.text for cell in row.cells)
+            for table in document.tables
+            for row in table.rows
+        )
+        text = "\n".join(lines)
+        if not text.strip():
+            raise ValueError("DOCX contains no extractable text")
+        return text[:max_chars]
 
-    stat = path.stat()
-    return f"文件名：{path.name}\n扩展名：{suffix or '无'}\n大小：{stat.st_size} bytes"
+    raise ValueError(f"unsupported smoke input type: {suffix or '<none>'}")
+
+
+def _extraction_step_status(output: Any) -> str:
+    return (
+        "passed"
+        if not output.issues and output.accepted_mapped_claim_count > 0
+        else "failed"
+    )
 
 
 async def _run_smoke(input_path: Path, thread_id: str, *, skip_external: bool) -> SmokeReport:
@@ -103,7 +113,18 @@ async def _run_smoke(input_path: Path, thread_id: str, *, skip_external: bool) -
         steps.append(SmokeStep("input_file", "failed", f"输入文件不存在或不是普通文件: {input_path}"))
         return SmokeReport(status="failed", input_path=str(input_path), thread_id=thread_id, steps=steps)
 
-    preview = _read_text_preview(input_path)
+    try:
+        preview = _read_text_preview(input_path)
+    except Exception as exc:
+        steps.append(
+            SmokeStep(
+                "input_file",
+                "failed",
+                str(exc),
+                {"name": input_path.name, "bytes": input_path.stat().st_size, "type": type(exc).__name__},
+            )
+        )
+        return SmokeReport(status="failed", input_path=str(input_path), thread_id=thread_id, steps=steps)
     steps.append(
         SmokeStep(
             "input_file",
@@ -136,33 +157,46 @@ async def _run_smoke(input_path: Path, thread_id: str, *, skip_external: bool) -
     )
 
     if skip_external:
-        steps.append(SmokeStep("document_embedding", "blocked", "按参数跳过外部 DashScope/Milvus 向量化"))
+        steps.append(SmokeStep("material_extraction_v2", "blocked", "按参数跳过外部 embedding 与字段抽取"))
     else:
         try:
             data_dir = Path(__file__).resolve().parents[1] / "output" / "preprocessor" / "data"
-            embedding = await executor.execute(
-                DocumentEmbeddingTool.name,
+            digest = content_hash(preview)
+            extraction = await executor.execute(
+                StructuredInfoExtractTool.name,
                 {
-                    "files": [{**descriptor, "data": {"content": preview}}],
-                    "existing_uris": [],
+                    "sources": [
+                        TextSource(
+                            source_id=f"smoke:{digest[:16]}",
+                            source_type="uploaded_file",
+                            source_ref=str(descriptor["id"]),
+                            source_name=input_path.name,
+                            content_hash=digest,
+                            content=preview,
+                        ).model_dump(mode="json")
+                    ],
+                    "groups": [build_field_groups()[0].model_dump(mode="json")],
                     "data_dir": str(data_dir),
                 },
                 ToolExecutionContext(runtime=build_default_report_client_provider()),
             )
-            failures = embedding.result.data.failures
+            output = extraction.result.data
             steps.append(
                 SmokeStep(
-                    "document_embedding",
-                    "passed" if not failures else "blocked",
-                    "文档向量化执行完成" if not failures else "文档向量化返回失败项",
+                    "material_extraction_v2",
+                    _extraction_step_status(output),
+                    "统一索引与分组字段抽取执行完成",
                     {
-                        "embedded_files": embedding.result.data.embedded_files,
-                        "failures": [failure.model_dump() for failure in failures],
+                        "corpus_id": output.extraction_corpus_id,
+                        "segment_count": output.segment_count,
+                        "model_call_count": output.model_call_count,
+                        "accepted_mapped_claim_count": output.accepted_mapped_claim_count,
+                        "issues": [issue.model_dump() for issue in output.issues],
                     },
                 )
             )
         except Exception as exc:
-            steps.append(SmokeStep("document_embedding", "blocked", str(exc), {"type": type(exc).__name__}))
+            steps.append(SmokeStep("material_extraction_v2", "failed", str(exc), {"type": type(exc).__name__}))
 
     image_store = FileSessionStore(Path("/tmp") / f"report-smoke-image-session-{thread_id}")
     await image_store.save(
@@ -200,7 +234,10 @@ async def _run_smoke(input_path: Path, thread_id: str, *, skip_external: bool) -
         ScoreSummaryTool.name,
         {
             "chapter_id": "section_7",
-            "all_data": {"section_5_2": {"var_5_2_table_1": {"v5": 88}}},
+            "all_data": {
+                "section_5_2": {"var_5_2_table_1": {"v5": 88}},
+                "section_6": {"var_6_content_1": {"v1": 0, "v2": 0, "v3": 0}},
+            },
             "state_info": {"委托单位": "smoke 委托方", "系统名称": "smoke 系统"},
         },
         ToolExecutionContext(),

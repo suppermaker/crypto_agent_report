@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -30,16 +32,18 @@ class WriterArtifactStoreToolImpl(BaseTool[WriterArtifactStoreInput, WriterArtif
         context: ToolExecutionContext,
     ) -> ToolResult[WriterArtifactStoreOutput, ToolExecutionContext]:
         """按 action 执行 writer artifact 操作。"""
-        _ = context
         if args.action == "init":
+            _require_allowed_path(args.output_dir or str(default_writer_output_dir()), context)
             path = init_writer_artifact(args.thread_id or "", args.output_dir, args.force_clear)
             payload = load_writer_artifact(path)
             return ToolResult(data=WriterArtifactStoreOutput(path=path, payload=payload))
         if args.action == "load":
             path = str(Path(args.path or "").expanduser().resolve())
+            _require_allowed_path(path, context)
             return ToolResult(data=WriterArtifactStoreOutput(path=path, payload=load_writer_artifact(path)))
 
         path = str(Path(args.path or "").expanduser().resolve())
+        _require_allowed_path(path, context)
         save_writer_artifact(path, args.payload or {})
         return ToolResult(data=WriterArtifactStoreOutput(path=path, payload=args.payload or {}))
 
@@ -92,7 +96,26 @@ def save_writer_artifact(path: str, payload: dict[str, Any]) -> None:
     """保存 writer 中间产物 JSON。"""
     target = Path(path).expanduser().resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent)
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
+        Path(temporary_name).replace(target)
+    finally:
+        temporary = Path(temporary_name)
+        if temporary.exists():
+            temporary.unlink()
+
+
+def _require_allowed_path(path: str, context: ToolExecutionContext) -> None:
+    target = Path(path).expanduser().resolve()
+    roots = [Path(root).expanduser().resolve() for root in context.allowed_roots]
+    if not roots or not any(target == root or target.is_relative_to(root) for root in roots):
+        raise ValueError("writer artifact path is outside allowed_roots")
 
 
 WriterArtifactStoreTool = WriterArtifactStoreToolImpl()

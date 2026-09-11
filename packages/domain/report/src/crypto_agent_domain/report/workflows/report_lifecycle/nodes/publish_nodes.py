@@ -59,10 +59,15 @@ async def publish_report_node(state: ReportState, config: RunnableConfig) -> dic
     loaded = await store.load_session(session.thread_id, session.owner_user_id)
     artifact = await store.load_artifact_index(
         loaded.thread_id,
+        loaded.owner_user_id,
         loaded.active_report_id or "",
         loaded.active_version_id or "",
     )
-    final_download_ref = artifact.download_ref or download_ref
+    final_download_ref = (
+        _build_download_ref(artifact.final_report_path, cfg)
+        if artifact.final_report_path
+        else artifact.download_ref or download_ref
+    )
     cleanup_output_retention(cfg.get("report_runtime_root") or state.get("report_runtime_root") or DEFAULT_RUNTIME_ROOT)
     final_message = (
         "🎉 **报告生成与审核通过**\n"
@@ -78,7 +83,7 @@ async def publish_report_node(state: ReportState, config: RunnableConfig) -> dic
         "section_count": len(artifact.section_index),
         "evidence_count": len(loaded.evidence_index),
         "final_report_path": artifact.final_report_path,
-        "download_ref": artifact.download_ref or download_ref,
+        "download_ref": final_download_ref,
         "final_message": final_message,
         "messages": [AIMessage(content=final_message)],
         "lifecycle_status": "passed",

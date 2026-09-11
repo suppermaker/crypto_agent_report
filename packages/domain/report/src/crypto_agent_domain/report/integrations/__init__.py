@@ -3,6 +3,7 @@ from .clients import (
     DASHSCOPE_OPENAI_CLIENT,
     DASHSCOPE_EMBEDDING_MODEL,
     EmbeddingModelSpec,
+    LegacyMaterialIndexError,
     MilvusVectorStoreSpec,
     OpenAICompatibleSpec,
     PREPROCESSOR_CHAT_MODEL,
@@ -15,12 +16,14 @@ from .clients import (
     report_vector_index_version,
 )
 from .model_retry import is_retryable_model_exception, retry_model_request
+from .structured_output import StructuredOutputError, request_structured_output
 
 __all__ = [
     "ChatModelSpec",
     "DASHSCOPE_OPENAI_CLIENT",
     "DASHSCOPE_EMBEDDING_MODEL",
     "EmbeddingModelSpec",
+    "LegacyMaterialIndexError",
     "MilvusVectorStoreSpec",
     "OpenAICompatibleSpec",
     "PREPROCESSOR_CHAT_MODEL",
@@ -33,4 +36,6 @@ __all__ = [
     "report_vector_index_version",
     "is_retryable_model_exception",
     "retry_model_request",
+    "StructuredOutputError",
+    "request_structured_output",
 ]

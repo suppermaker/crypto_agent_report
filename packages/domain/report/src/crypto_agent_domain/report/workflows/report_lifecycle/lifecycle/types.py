@@ -5,6 +5,8 @@ from enum import Enum
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+from crypto_agent_domain.report.domain.material_extraction import StructuredExtractionSnapshotV2, TextSource
+from crypto_agent_domain.report.domain.pipeline_snapshot import PipelineSnapshot
 
 
 def utc_now_iso() -> str:
@@ -124,6 +126,7 @@ class QualityGateResult(BaseModel):
 
 class EvidenceItem(BaseModel):
     evidence_id: str
+    source_id: str | None = None
     source_type: EvidenceSourceType
     source_ref: str
     source_name: str | None = None
@@ -136,13 +139,24 @@ class EvidenceItem(BaseModel):
     created_at: str = Field(default_factory=utc_now_iso)
 
 
-class StructuredInfoSnapshot(BaseModel):
-    snapshot_id: str
+class StructuredInfoSnapshot(StructuredExtractionSnapshotV2):
     evidence_ids: list[str] = Field(default_factory=list)
+    created_at: str = Field(default_factory=utc_now_iso)
+
+
+class MaterialRevision(BaseModel):
+    revision_id: str
+    corpus_id: str | None = None
+    evidence_ids: list[str] = Field(default_factory=list)
+    structured_snapshot_id: str | None = None
+    source_ids: list[str] = Field(default_factory=list)
+    sources: list[TextSource] = Field(default_factory=list)
+    active_uploaded_refs: list[str] = Field(default_factory=list)
     core_info: dict[str, Any] = Field(default_factory=dict)
     key_info: dict[str, Any] = Field(default_factory=dict)
     system_key_info_chapter2: dict[str, Any] = Field(default_factory=dict)
-    content_hash: str
+    assessment_object_registry: dict[str, Any] = Field(default_factory=dict)
+    pipeline_snapshot: PipelineSnapshot | None = None
     created_at: str = Field(default_factory=utc_now_iso)
 
 
@@ -215,7 +229,9 @@ class ReportSession(BaseModel):
     evidence_index: dict[str, EvidenceItem] = Field(default_factory=dict)
     report_index: dict[str, ReportArtifact] = Field(default_factory=dict)
     collection_snapshot: dict[str, Any] = Field(default_factory=dict)
+    active_material_revision: MaterialRevision | None = None
     operation_log_tail: list[ReportOperation] = Field(default_factory=list)
+    operation_index: dict[str, ReportOperation] = Field(default_factory=dict)
     operation_count: int = 0
     sequence_number: int = 0
     updated_at: str = Field(default_factory=utc_now_iso)

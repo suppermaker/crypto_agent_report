@@ -23,7 +23,7 @@ from crypto_agent_domain.report.tools.sessions import FileSessionStore, image_se
 from crypto_agent_domain.report.workflows.report_lifecycle.writer.runtime_helpers import build_pictures_context
 from crypto_agent_domain.report.workflows.report_lifecycle.writer.evidence_prefetch import WriterEvidencePrefetcher
 from crypto_agent_domain.report.workflows.report_lifecycle.writer.llm_generator import EVIDENCE_SECURITY_POLICY
-from crypto_agent_domain.report.workflows.report_lifecycle.lifecycle import ReportSession
+from crypto_agent_domain.report.workflows.report_lifecycle.lifecycle import MaterialRevision, ReportSession
 
 
 def test_writer_artifact_store_init_load_save(tmp_path: Path) -> None:
@@ -40,20 +40,20 @@ def test_writer_artifact_store_init_load_save(tmp_path: Path) -> None:
                 "output_dir": str(tmp_path),
                 "force_clear": True,
             },
-            ToolExecutionContext(),
+            ToolExecutionContext(allowed_roots=[str(tmp_path)]),
         )
         path = init_result.result.data.path
-        assert Path(path).name == "data_thread_1.json"
+        assert Path(path).name.startswith("data_thread_1--")
 
         await executor.execute(
             WriterArtifactStoreTool.name,
             {"action": "save", "path": path, "payload": {"section_1": {"v1": "ok"}}},
-            ToolExecutionContext(),
+            ToolExecutionContext(allowed_roots=[str(tmp_path)]),
         )
         load_result = await executor.execute(
             WriterArtifactStoreTool.name,
             {"action": "load", "path": path},
-            ToolExecutionContext(),
+            ToolExecutionContext(allowed_roots=[str(tmp_path)]),
         )
         assert load_result.result.data.payload == {"section_1": {"v1": "ok"}}
 
@@ -74,8 +74,26 @@ def test_writer_artifact_store_rejects_placeholder_thread_id(tmp_path: Path) -> 
                     "thread_id": "default_user",
                     "output_dir": str(tmp_path),
                 },
-                ToolExecutionContext(),
+                ToolExecutionContext(allowed_roots=[str(tmp_path)]),
             )
+
+    asyncio.run(run())
+
+
+def test_writer_artifact_store_rejects_paths_outside_allowed_roots(tmp_path: Path) -> None:
+    async def run() -> None:
+        registry = ToolRegistry()
+        registry.register(WriterArtifactStoreTool)
+        executor = ToolExecutor(registry)
+        outside = tmp_path / "outside.json"
+
+        with pytest.raises(ValueError, match="outside allowed_roots"):
+            await executor.execute(
+                WriterArtifactStoreTool.name,
+                {"action": "save", "path": str(outside), "payload": {"secret": True}},
+                ToolExecutionContext(allowed_roots=[str(tmp_path / "allowed")]),
+            )
+        assert not outside.exists()
 
     asyncio.run(run())
 
@@ -268,8 +286,9 @@ def test_chapter_evidence_retrieval_returns_typed_source_evidence() -> None:
         def query_by_vector(self, uri: str, query_vector: list[float], k: int):
             assert query_vector == [0.1, 0.2]
             assert k == 6
+            source_id = "source-products" if uri == "products.db" else "source-unrelated"
             score = 0.9 if uri == "products.db" else 0.4
-            return [(Document(page_content=f"{uri} 密码机型号 SJJ1012", metadata={"chunk_index": 3}), score)]
+            return [(Document(page_content=f"{uri} 密码机型号 SJJ1012", metadata={"chunk_index": 3, "source_id": source_id}), score)]
 
     class FakeProvider:
         def __init__(self, runtime: FakeVectorRuntime) -> None:
@@ -301,13 +320,15 @@ def test_chapter_evidence_retrieval_returns_typed_source_evidence() -> None:
                     }
                 ],
                 "sources": [
-                    {
-                        "evidence_id": "ev-products",
+                        {
+                            "evidence_id": "ev-products",
+                            "source_id": "source-products",
                         "source_ref": "密码产品清单.xlsx",
                         "vector_ref": "products.db",
                     },
-                    {
-                        "evidence_id": "ev-unrelated",
+                        {
+                            "evidence_id": "ev-unrelated",
+                            "source_id": "source-unrelated",
                         "source_ref": "其他材料.docx",
                         "vector_ref": "unrelated.db",
                     },
@@ -391,7 +412,13 @@ def test_writer_evidence_prefetch_invalidates_cache_when_chapter_facts_change() 
             await WriterEvidencePrefetcher(NoCallExecutor()).prefetch_batch(
                 chapter_ids=["section_2_4_3"],
                 chapter_titles={"section_2_4_3": "密码产品"},
-                session=ReportSession(thread_id="thread-cache", owner_user_id="user-cache"),
+                session=ReportSession(
+                    thread_id="thread-cache",
+                    owner_user_id="user-cache",
+                    active_material_revision=MaterialRevision(
+                        revision_id="material-cache", corpus_id="corpus-products"
+                    ),
+                ),
                 state={
                     "material_corpus_id": "corpus-products",
                     "key_info_chapter": {"section_2_4_3": {"系统名称": "新系统"}},

@@ -44,6 +44,7 @@ from .score_summary_tool import (
     ScoreSummaryToolClass,
 )
 from .structured_info_extract_tool import (
+    ExtractionRuntimeConfig,
     StructuredInfoExtractInput,
     StructuredInfoExtractOutput,
     StructuredInfoExtractTool,
@@ -61,6 +62,7 @@ from .writer_artifact_store_tool import (
 )
 
 __all__ = [
+    "ExtractionRuntimeConfig",
     "AttachmentInfoInput",
     "AttachmentInfoOutput",
     "AttachmentInfoTool",

@@ -6,9 +6,12 @@ from typing import Any
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
 
-from crypto_agent_domain.report.domain.report_preprocessor import schema as structured_info_schema
-from crypto_agent_domain.report.domain.report_preprocessor import generate_prompts, split_text_to_chunks
-from crypto_agent_domain.report.domain.report_prompt_loader import load_prompt
+from crypto_agent_domain.report.domain.material_extraction import TextSource, content_hash
+from crypto_agent_domain.report.domain.material_source import (
+    material_source_ref,
+    parse_openwebui_file_manifest,
+    strip_openwebui_file_protocol,
+)
 
 from ..context import ReportState
 from ..lifecycle import ErrorCode, FileReportLifecycleStore, IntentKind, QualityGateResult, ReportSession, ServiceResult
@@ -26,21 +29,6 @@ from ..services import (
 )
 from .base import _emit_content, _fold_process_logs, _intent_from_state, _last_user_text, _session_from_state
 
-STRUCTURED_INFO_CHUNK_SIZE = 20_000
-
-def _message_text_chunks(user_text: str, state: ReportState | dict[str, Any], cfg: dict[str, Any]) -> list[str]:
-    explicit_chunks = state.get("text_chunks") or cfg.get("text_chunks")
-    if explicit_chunks:
-        return list(explicit_chunks)
-    text_parts = [_extract_resolved_file_text(file_info) for file_info in state.get("resolved_files") or cfg.get("resolved_files") or []]
-    if user_text.strip():
-        text_parts.append(user_text)
-    combined_text = "\n\n".join(part for part in text_parts if part.strip())
-    if not combined_text.strip():
-        return []
-    return split_text_to_chunks(combined_text, STRUCTURED_INFO_CHUNK_SIZE)
-
-
 def _extract_resolved_file_text(file_info: Any) -> str:
     if not isinstance(file_info, dict):
         return ""
@@ -52,26 +40,131 @@ def _extract_resolved_file_text(file_info: Any) -> str:
     return ""
 
 
-def _structured_prompts(state: ReportState | dict[str, Any], cfg: dict[str, Any]) -> list[Any]:
-    if cfg.get("structured_extract_enabled") is False:
-        return []
-    explicit_prompts = state.get("structured_prompts") or cfg.get("structured_prompts")
-    if explicit_prompts:
-        return [_normalize_structured_prompt(prompt, index) for index, prompt in enumerate(explicit_prompts)]
-    target_depth = int(cfg.get("structured_prompt_depth") or state.get("structured_prompt_depth") or 3)
-    prompts = generate_prompts(
-        structured_info_schema,
-        target_depth=target_depth,
-        prompt_template=load_prompt("parse_user_info_prompt"),
-    )
-    return [_normalize_structured_prompt(prompt, index) for index, prompt in enumerate(prompts)]
+def _last_message_id(messages: Any) -> str | None:
+    if not isinstance(messages, list):
+        return None
+    for message in reversed(messages):
+        message_id = message.get("id") if isinstance(message, dict) else getattr(message, "id", None)
+        if message_id is not None and str(message_id).strip():
+            return str(message_id)
+    return None
 
 
-def _normalize_structured_prompt(prompt: Any, index: int) -> dict[str, Any]:
-    item = dict(prompt)
-    if not str(item.get("path") or "").strip():
-        item["path"] = f"root_{index}"
-    return item
+def _ordered_material_sources(state: ReportState | dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    messages = list(state.get("messages") or [])
+    latest = collect_report_material_sources({"messages": messages[-1:]})
+    historical_state = dict(state)
+    historical_state["messages"] = messages[:-1]
+    return latest, [*latest, *collect_report_material_sources(historical_state)]
+
+
+def _latest_message_declares_file_set(messages: Any) -> bool:
+    if not isinstance(messages, list) or not messages:
+        return False
+    message = messages[-1]
+    content = message.get("content") if isinstance(message, dict) else getattr(message, "content", None)
+    if parse_openwebui_file_manifest(content) is not None:
+        return True
+    if isinstance(message, dict):
+        if "files" in message or "attachments" in message:
+            return True
+        metadata = message.get("metadata")
+        return isinstance(metadata, dict) and ("files" in metadata or "attachments" in metadata)
+    if getattr(message, "files", None) is not None or getattr(message, "attachments", None) is not None:
+        return True
+    metadata = getattr(message, "metadata", None)
+    return isinstance(metadata, dict) and ("files" in metadata or "attachments" in metadata)
+
+
+def _is_explicit_empty_attachment_revision(
+    latest_declares_file_set: bool, active_uploaded_refs: set[str]
+) -> bool:
+    return latest_declares_file_set and not active_uploaded_refs
+
+
+def _material_text_sources(
+    user_text: str,
+    resolved_files: list[dict[str, Any]],
+    *,
+    user_message_ref: str | None = None,
+    supersedes_by_ref: dict[str, str] | None = None,
+    previous_sources: list[dict[str, Any]] | None = None,
+    active_uploaded_refs: set[str] | None = None,
+) -> list[TextSource]:
+    previous = [TextSource.model_validate(item) for item in (previous_sources or [])]
+    resolved_refs = {
+        material_source_ref(file_info)
+        for index, file_info in enumerate(resolved_files)
+        if _extract_resolved_file_text(file_info).strip()
+    }
+    active_refs = resolved_refs if active_uploaded_refs is None else {str(item) for item in active_uploaded_refs}
+    message_ref = str(user_message_ref or "")
+    sources = [
+        source
+        for source in previous
+        if source.source_type == "user_message" and (not message_ref or source.source_ref != message_ref)
+    ]
+    existing_source_ids = {source.source_id for source in sources}
+    for index, file_info in enumerate(resolved_files):
+        text = _extract_resolved_file_text(file_info)
+        if not text.strip():
+            continue
+        file_id = material_source_ref(file_info)
+        if file_id not in active_refs:
+            continue
+        name = str(file_info.get("filename") or file_info.get("name") or file_id)
+        digest = content_hash(text)
+        source = TextSource(
+                source_id=f"file:{file_id}:{digest[:16]}",
+                source_type="uploaded_file",
+                source_ref=file_id,
+                source_name=name,
+                content_hash=digest,
+                content=text,
+            )
+        if source.source_id not in existing_source_ids:
+            sources.append(source)
+            existing_source_ids.add(source.source_id)
+    current_uploaded_refs = {source.source_ref for source in sources if source.source_type == "uploaded_file"}
+    for source in previous:
+        if (
+            source.source_type == "uploaded_file"
+            and source.source_ref in active_refs
+            and source.source_ref not in current_uploaded_refs
+        ):
+            sources.append(source)
+            existing_source_ids.add(source.source_id)
+            current_uploaded_refs.add(source.source_ref)
+    message_text = strip_openwebui_file_protocol(user_text)
+    if message_text:
+        digest = content_hash(message_text)
+        message_ref = str(user_message_ref or f"message:{digest[:20]}")
+        source = TextSource(
+                source_id=f"message:{message_ref}:{digest[:16]}",
+                source_type="user_message",
+                source_ref=message_ref,
+                source_name="用户补充信息",
+                content_hash=digest,
+                content=message_text,
+            )
+        if source.source_id not in existing_source_ids:
+            sources.append(source)
+    if supersedes_by_ref:
+        ids_by_ref = {source.source_ref: source.source_id for source in sources}
+        unknown_refs = (set(supersedes_by_ref) | set(supersedes_by_ref.values())) - set(ids_by_ref)
+        if unknown_refs:
+            raise ValueError("material supersession references unknown sources: " + ", ".join(sorted(unknown_refs)))
+        sources = [
+            source.model_copy(
+                update={
+                    "supersedes_source_id": ids_by_ref[supersedes_by_ref[source.source_ref]]
+                    if source.source_ref in supersedes_by_ref
+                    else source.supersedes_source_id
+                }
+            )
+            for source in sources
+        ]
+    return sources
 
 
 def _data_collection_input(state: ReportState | dict[str, Any], cfg: dict[str, Any]) -> DataCollectionInput:
@@ -89,9 +182,23 @@ def _data_collection_input(state: ReportState | dict[str, Any], cfg: dict[str, A
             state.get("assessment_object_registry") or cfg.get("assessment_object_registry") or {}
         ),
         key_info_chapter=dict(state.get("key_info_chapter") or cfg.get("key_info_chapter") or {}),
-        material_corpus_id=state.get("material_corpus_id") or cfg.get("material_corpus_id"),
-        material_evidence_ids=list(state.get("material_evidence_ids") or cfg.get("material_evidence_ids") or []),
+        material_corpus_id=(
+            state.get("material_corpus_id")
+            if "material_corpus_id" in state
+            else cfg.get("material_corpus_id")
+        ),
+        material_evidence_ids=list(
+            state.get("material_evidence_ids")
+            if "material_evidence_ids" in state
+            else cfg.get("material_evidence_ids") or []
+        ),
+        material_revision_id=(
+            state.get("material_revision_id")
+            if "material_revision_id" in state
+            else cfg.get("material_revision_id")
+        ),
         online_edit_base_api=online_edit_base_api,
+        atomic_save_path=str(cfg.get("data_collection_atomic_save_path") or "/collection/saveAtomic"),
         user_jump_url=user_jump_url,
         project_id=str(cfg.get("project_id") or "3"),
         file_id=str(cfg.get("file_id") or "1"),
@@ -99,7 +206,7 @@ def _data_collection_input(state: ReportState | dict[str, Any], cfg: dict[str, A
     )
 
 
-def _collection_snapshot_from_data(data: dict[str, Any]) -> dict[str, Any]:
+def _collection_snapshot_from_data(data: dict[str, Any], revision_id: str | None) -> dict[str, Any]:
     return {
         "collection_source": data.get("collection_source") or "session_snapshot",
         "key_info_chapter": dict(data.get("key_info_chapter") or {}),
@@ -110,6 +217,7 @@ def _collection_snapshot_from_data(data: dict[str, Any]) -> dict[str, Any]:
         "material_corpus_id": data.get("material_corpus_id"),
         "material_evidence_ids": list(data.get("material_evidence_ids") or []),
         "collection_url": data.get("collection_url"),
+        "material_revision_id": revision_id,
     }
 
 
@@ -119,7 +227,10 @@ async def _persist_collection_snapshot(
     data: dict[str, Any],
 ) -> ReportSession:
     current_session = await store.load_session(session.thread_id, session.owner_user_id)
-    current_session.collection_snapshot = _collection_snapshot_from_data(data)
+    revision = current_session.active_material_revision
+    current_session.collection_snapshot = _collection_snapshot_from_data(
+        data, revision.revision_id if revision is not None else None
+    )
     await store.save_session(current_session, expected_sequence=current_session.sequence_number)
     return current_session
 
@@ -130,7 +241,7 @@ async def ingest_materials_node(state: ReportState, config: RunnableConfig) -> d
     store = _build_lifecycle_store(runtime_config)
     cfg = _configurable(runtime_config)
     user_text = str(state.get("user_text") or cfg.get("user_text") or _last_user_text(state.get("messages")) or "")
-    material_sources = collect_report_material_sources(dict(state))
+    latest_message_sources, material_sources = _ordered_material_sources(state)
     source_file_descriptors = normalized_file_descriptors_from_sources(material_sources)
     source_resolved_files = resolved_files_from_sources(material_sources)
     explicit_file_list = source_file_descriptors or list(state.get("file_list") or cfg.get("file_list") or [])
@@ -154,10 +265,55 @@ async def ingest_materials_node(state: ReportState, config: RunnableConfig) -> d
         "current_files": file_resolution.current_files,
         "resolved_files": file_resolution.resolved_files,
     }
-    text_chunks = _message_text_chunks(user_text, runtime_state, cfg)
-    prompts = _structured_prompts(state, cfg) if text_chunks else []
+    try:
+        latest_declares_file_set = _latest_message_declares_file_set(state.get("messages"))
+    except ValueError as exc:
+        message = f"附件清单格式无效，材料版本未更新：{exc}"
+        await _emit_content(message, config)
+        return {
+            "service_result": ServiceResult(
+                status="failed",
+                error_code=ErrorCode.TOOL_EXECUTION_FAILED,
+                message=str(exc),
+                error_details={"stage": "attachment_manifest"},
+            ),
+            "lifecycle_status": "failed",
+            "messages": [AIMessage(content=message)],
+        }
+    if "active_material_file_ids" in cfg:
+        active_uploaded_refs = {str(item) for item in cfg.get("active_material_file_ids") or []}
+    elif latest_message_sources or latest_declares_file_set:
+        active_uploaded_refs = {material_source_ref(source) for source in latest_message_sources}
+    elif session.active_material_revision is not None:
+        active_uploaded_refs = set(session.active_material_revision.active_uploaded_refs)
+    else:
+        active_uploaded_refs = {
+            source.source_ref
+            for source in (TextSource.model_validate(item) for item in state.get("material_text_sources") or [])
+            if source.source_type == "uploaded_file"
+        } | {
+            material_source_ref(file_info)
+            for file_info in file_resolution.current_files
+            if isinstance(file_info, dict)
+        }
+    text_sources = _material_text_sources(
+        user_text,
+        file_resolution.resolved_files,
+        user_message_ref=cfg.get("user_message_id") or _last_message_id(state.get("messages")),
+        supersedes_by_ref=dict(cfg.get("material_source_supersedes") or {}),
+        previous_sources=list(state.get("material_text_sources") or []),
+        active_uploaded_refs=active_uploaded_refs,
+    )
+    active_current_files = [
+        item for item in file_resolution.current_files if material_source_ref(item) in active_uploaded_refs
+    ]
+    active_file_list = [item for item in file_resolution.file_list if material_source_ref(item) in active_uploaded_refs]
+    extraction_enabled = cfg.get("structured_extract_enabled") is not False
     require_structured_extraction = _intent_from_state(state).intent == IntentKind.MANAGE_MATERIALS
-    if require_structured_extraction and file_resolution.current_files and not any(
+    explicit_empty_revision = _is_explicit_empty_attachment_revision(
+        latest_declares_file_set, active_uploaded_refs
+    )
+    if require_structured_extraction and not explicit_empty_revision and file_resolution.current_files and not any(
         _extract_resolved_file_text(file_info).strip() for file_info in file_resolution.resolved_files
     ):
         message = "附件正文读取失败，无法进行结构化信息提取。请确认上传文件已完成文本解析，且文件接口返回 data.content。"
@@ -181,7 +337,7 @@ async def ingest_materials_node(state: ReportState, config: RunnableConfig) -> d
             "lifecycle_status": "failed",
             "messages": [AIMessage(content=message)],
         }
-    if require_structured_extraction and not text_chunks:
+    if require_structured_extraction and not text_sources and not explicit_empty_revision:
         message = "结构化信息提取未启动，未进入数据收集系统：没有收到可用于提取的材料正文。"
         await _emit_content(message, config)
         return {
@@ -202,7 +358,7 @@ async def ingest_materials_node(state: ReportState, config: RunnableConfig) -> d
             "lifecycle_status": "failed",
             "messages": [AIMessage(content=message)],
         }
-    if require_structured_extraction and not prompts:
+    if require_structured_extraction and not extraction_enabled and not explicit_empty_revision:
         message = "结构化信息提取未启动，未进入数据收集系统：结构化抽取提示未启用。"
         await _emit_content(message, config)
         return {
@@ -212,13 +368,13 @@ async def ingest_materials_node(state: ReportState, config: RunnableConfig) -> d
                     QualityGateResult(
                         gate="evidence",
                         passed=False,
-                        message="structured extraction prompts are disabled",
+                        message="structured extraction is disabled",
                         error_code=ErrorCode.TOOL_EXECUTION_FAILED,
                         error_details={"stage": "structured_extract"},
                     )
                 ],
                 error_code=ErrorCode.TOOL_EXECUTION_FAILED,
-                message="structured extraction prompts are disabled",
+                message="structured extraction is disabled",
             ),
             "lifecycle_status": "failed",
             "messages": [AIMessage(content=message)],
@@ -228,24 +384,25 @@ async def ingest_materials_node(state: ReportState, config: RunnableConfig) -> d
 
     payload = MaterialIngestionInput(
         messages=list(state.get("messages") or []),
-        existing_files=file_resolution.file_list,
-        current_files=file_resolution.current_files,
+        existing_files=active_file_list,
+        current_files=active_current_files,
         attachment_parse_errors=[str(issue.get("message") or issue) for issue in file_resolution.issues],
         resolved_files=file_resolution.resolved_files,
         existing_vector_uris=list(state.get("file_vector_uri") or cfg.get("existing_vector_uris") or []),
         data_dir=cfg.get("data_dir") or state.get("data_dir"),
         user_text=user_text,
-        text_chunks=text_chunks,
-        prompts=prompts,
-        conflict_resolution=bool(cfg.get("conflict_resolution", state.get("conflict_resolution", True))),
-        structured_max_prompts_per_call=int(cfg.get("structured_max_prompts_per_call") or 1),
+        text_sources=text_sources,
+        structured_extraction_enabled=extraction_enabled,
+        extraction_config=dict(cfg.get("material_extraction_config") or {}),
         require_structured_extraction=require_structured_extraction,
+        allow_empty_revision=explicit_empty_revision,
+        active_uploaded_refs=sorted(active_uploaded_refs),
         context_state=dict(runtime_state),
         progress_callback=progress,
     )
     async with _fold_process_logs(config):
-        if text_chunks and prompts:
-            await _emit_content("正在提取并合并结构化信息...\n", config)
+        if text_sources:
+            await _emit_content("正在检索证据并提取结构化信息...\n", config)
         result = await MaterialIngestionService(lifecycle_store=store).ingest(session, payload)
     if result.status != "succeeded":
         reason = str(result.message or "").strip()
@@ -268,15 +425,23 @@ async def ingest_materials_node(state: ReportState, config: RunnableConfig) -> d
     updates = {
         "service_result": result,
         "material_ingestion_result": data,
+        "report_session": session,
+        "material_text_sources": [source.model_dump(mode="json") for source in text_sources],
         "file_list": data.get("file_list", []),
         "current_files": data.get("current_files", []),
+        "resolved_files": [
+            item for item in file_resolution.resolved_files if material_source_ref(item) in active_uploaded_refs
+        ],
         "file_vector_uri": data.get("file_vector_uri", []),
         "material_corpus_id": data.get("material_corpus_id"),
+        "material_extraction_corpus_id": data.get("material_extraction_corpus_id"),
+        "material_revision_id": data.get("material_revision_id"),
         "material_evidence_ids": data.get("material_evidence_ids", []),
         "key_info": data.get("key_info", {}),
         "core_info": data.get("core_info", {}),
         "system_key_info_chapter2": data.get("system_key_info_chapter2", {}),
         "assessment_object_registry": data.get("assessment_object_registry", {}),
+        "extraction_quality_report": data.get("quality_report") or {},
     }
     return updates
 

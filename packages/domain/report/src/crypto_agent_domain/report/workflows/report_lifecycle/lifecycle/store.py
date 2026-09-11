@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import platform
 import asyncio
+import shutil
 from pathlib import Path
 from typing import Protocol
 
@@ -16,6 +17,7 @@ from .types import (
     ArtifactStatus,
     ErrorCode,
     EvidenceItem,
+    MaterialRevision,
     OperationStatus,
     Permission,
     QualityGateResult,
@@ -23,6 +25,7 @@ from .types import (
     ReportOperation,
     ReportSession,
     ServiceResult,
+    StructuredInfoSnapshot,
     utc_now_iso,
 )
 
@@ -34,13 +37,28 @@ class ReportLifecycleStoreProtocol(Protocol):
     async def save_session(self, session: ReportSession, expected_sequence: int) -> None:
         raise NotImplementedError
 
-    async def save_artifact_index(self, thread_id: str, artifact: ReportArtifact) -> None:
+    async def save_artifact_index(
+        self, thread_id: str, owner_user_id: str, artifact: ReportArtifact
+    ) -> None:
         raise NotImplementedError
 
-    async def load_artifact_index(self, thread_id: str, report_id: str, version_id: str) -> ReportArtifact:
+    async def load_artifact_index(
+        self, thread_id: str, owner_user_id: str, report_id: str, version_id: str
+    ) -> ReportArtifact:
         raise NotImplementedError
 
-    async def save_evidence(self, thread_id: str, evidence: EvidenceItem) -> None:
+    async def load_structured_snapshot(
+        self, thread_id: str, owner_user_id: str, snapshot_id: str
+    ) -> StructuredInfoSnapshot:
+        raise NotImplementedError
+
+    async def atomic_upsert_evidence_batch(
+        self,
+        session: ReportSession,
+        revision: MaterialRevision,
+        evidence_items: list[EvidenceItem],
+        structured_snapshot: StructuredInfoSnapshot | None = None,
+    ) -> tuple[list[str], list[str], ReportSession]:
         raise NotImplementedError
 
     async def atomic_publish(
@@ -94,50 +112,133 @@ class FileReportLifecycleStore:
                     self._assert_sequence(current_session.sequence_number, expected_sequence)
                 elif expected_sequence != 0:
                     raise LifecycleError(ErrorCode.PUBLISH_CONFLICT, "session sequence does not match.")
-                await self.session_store.save(self._session_key(session.thread_id), session.model_dump(mode="json"))
+                next_session = session.model_copy(deep=True)
+                next_session.sequence_number = (current_session.sequence_number if current else 0) + 1
+                next_session.updated_at = utc_now_iso()
+                await self.session_store.save(
+                    self._session_key(session.thread_id), next_session.model_dump(mode="json")
+                )
 
-    async def save_artifact_index(self, thread_id: str, artifact: ReportArtifact) -> None:
-        validate_thread_id(thread_id)
+    async def save_artifact_index(
+        self, thread_id: str, owner_user_id: str, artifact: ReportArtifact
+    ) -> None:
+        await self.load_session(thread_id, owner_user_id)
         await self.session_store.save(self._artifact_key(thread_id, artifact.report_id, artifact.version_id), artifact.model_dump(mode="json"))
 
-    async def load_artifact_index(self, thread_id: str, report_id: str, version_id: str) -> ReportArtifact:
-        validate_thread_id(thread_id)
-        payload = await self.session_store.load(self._artifact_key(thread_id, report_id, version_id))
-        if not payload:
+    async def load_artifact_index(
+        self, thread_id: str, owner_user_id: str, report_id: str, version_id: str
+    ) -> ReportArtifact:
+        session = await self.load_session(thread_id, owner_user_id)
+        artifact = session.report_index.get(version_id)
+        if artifact is None or artifact.report_id != report_id:
             raise LifecycleError(ErrorCode.MISSING_ACTIVE_VERSION, "artifact version was not found.")
-        return ReportArtifact.model_validate(payload)
+        return artifact
 
-    async def save_evidence(self, thread_id: str, evidence: EvidenceItem) -> None:
-        validate_thread_id(thread_id)
-        await self.session_store.save(self._evidence_key(thread_id, evidence.evidence_id), evidence.model_dump(mode="json"))
+    async def load_structured_snapshot(
+        self, thread_id: str, owner_user_id: str, snapshot_id: str
+    ) -> StructuredInfoSnapshot:
+        session = await self.load_session(thread_id, owner_user_id)
+        revision = session.active_material_revision
+        if revision is None or revision.structured_snapshot_id != snapshot_id:
+            raise LifecycleError(ErrorCode.EVIDENCE_NOT_FOUND, "structured extraction snapshot is not active.")
+        payload = await self.session_store.load(self._material_revision_key(thread_id, revision.revision_id))
+        snapshot_payload = payload.get("structured_snapshot") if payload else None
+        if not isinstance(snapshot_payload, dict):
+            raise LifecycleError(ErrorCode.EVIDENCE_NOT_FOUND, "structured extraction snapshot was not found.")
+        return StructuredInfoSnapshot.model_validate(snapshot_payload)
 
-    async def upsert_evidence(
+    async def atomic_upsert_evidence_batch(
         self,
         session: ReportSession,
-        evidence: EvidenceItem,
-    ) -> tuple[str, bool, ReportSession]:
+        revision: MaterialRevision,
+        evidence_items: list[EvidenceItem],
+        structured_snapshot: StructuredInfoSnapshot | None = None,
+    ) -> tuple[list[str], list[str], ReportSession]:
+        """Persist a batch of evidence artifacts before activating them in one session write."""
         thread_key = self._thread_key(session.thread_id)
         async with self._process_lock:
             with self.lock.acquire(thread_key):
                 payload = await self.session_store.load(self._session_key(session.thread_id))
                 current_session = ReportSession.model_validate(payload) if payload else session
                 self.check_permission(current_session, session.owner_user_id, Permission.INGEST_EVIDENCE)
-                for existing_id, existing in current_session.evidence_index.items():
-                    if existing.content_hash == evidence.content_hash:
-                        return existing_id, True, current_session
+                self._assert_sequence(current_session.sequence_number, session.sequence_number)
+                if revision.evidence_ids != [item.evidence_id for item in evidence_items]:
+                    raise ValueError("material revision evidence_ids do not match the evidence batch")
+                if revision.structured_snapshot_id != (
+                    structured_snapshot.snapshot_id if structured_snapshot is not None else None
+                ):
+                    raise ValueError("material revision structured snapshot does not match the batch")
+                if (
+                    current_session.active_material_revision is not None
+                    and current_session.active_material_revision.revision_id == revision.revision_id
+                ):
+                    stored = await self.session_store.load(
+                        self._material_revision_key(session.thread_id, revision.revision_id)
+                    )
+                    if _material_bundle_identity_from_payload(stored) != _material_bundle_identity(
+                        revision, evidence_items, structured_snapshot
+                    ):
+                        raise ValueError("duplicate material revision ID has different content")
+                    return [], list(revision.evidence_ids), current_session
 
-                current_session.evidence_index[evidence.evidence_id] = evidence
-                current_session.updated_at = utc_now_iso()
-                await self.session_store.save(self._evidence_key(session.thread_id, evidence.evidence_id), evidence.model_dump(mode="json"))
-                await self.session_store.save(self._session_key(session.thread_id), current_session.model_dump(mode="json"))
-                return evidence.evidence_id, False, current_session
+                next_session = current_session.model_copy(deep=True)
+                identity_to_id = {
+                    self._evidence_identity(existing): existing_id
+                    for existing_id, existing in sorted(next_session.evidence_index.items())
+                }
+                known_ids = dict(next_session.evidence_index)
+                new_ids: list[str] = []
+                duplicate_ids: list[str] = []
+                pending: list[EvidenceItem] = []
 
-    async def load_evidence(self, thread_id: str, evidence_id: str) -> EvidenceItem:
-        validate_thread_id(thread_id)
-        payload = await self.session_store.load(self._evidence_key(thread_id, evidence_id))
-        if not payload:
+                for evidence in evidence_items:
+                    identity = self._evidence_identity(evidence)
+                    existing_id = identity_to_id.get(identity)
+                    if existing_id is not None:
+                        if existing_id != evidence.evidence_id:
+                            raise ValueError(
+                                "evidence identity must use its deterministic evidence_id"
+                            )
+                        duplicate_ids.append(existing_id)
+                        continue
+                    colliding = known_ids.get(evidence.evidence_id)
+                    if colliding is not None:
+                        raise ValueError(
+                            f"evidence_id already belongs to a different source identity: {evidence.evidence_id}"
+                        )
+                    identity_to_id[identity] = evidence.evidence_id
+                    known_ids[evidence.evidence_id] = evidence
+                    pending.append(evidence)
+                    new_ids.append(evidence.evidence_id)
+
+                revision_payload = {
+                    "revision": revision.model_dump(mode="json"),
+                    "evidence": [item.model_dump(mode="json") for item in evidence_items],
+                    "structured_snapshot": (
+                        structured_snapshot.model_dump(mode="json") if structured_snapshot is not None else None
+                    ),
+                }
+                await self.session_store.save(
+                    self._material_revision_key(session.thread_id, revision.revision_id),
+                    revision_payload,
+                )
+
+                next_session.evidence_index = known_ids
+                next_session.active_material_revision = revision
+                next_session.sequence_number = current_session.sequence_number + 1
+                next_session.updated_at = utc_now_iso()
+                await self.session_store.save(
+                    self._session_key(session.thread_id),
+                    next_session.model_dump(mode="json"),
+                )
+                return new_ids, duplicate_ids, next_session
+
+    async def load_evidence(self, thread_id: str, owner_user_id: str, evidence_id: str) -> EvidenceItem:
+        session = await self.load_session(thread_id, owner_user_id)
+        evidence = session.evidence_index.get(evidence_id)
+        if evidence is None:
             raise LifecycleError(ErrorCode.EVIDENCE_NOT_FOUND, "evidence was not found.")
-        return EvidenceItem.model_validate(payload)
+        return evidence
 
     async def atomic_publish(
         self,
@@ -157,33 +258,42 @@ class FileReportLifecycleStore:
                     self.validate_version_chain(current_session, artifact)
 
                     next_sequence = current_session.sequence_number + 1
-                    operation.session_sequence = next_sequence
-                    operation.status = OperationStatus.SUCCEEDED
-                    operation.target_report_id = artifact.report_id
-                    operation.target_version_id = artifact.version_id
-                    operation.result_ref = self._artifact_key(session.thread_id, artifact.report_id, artifact.version_id)
-                    operation.finished_at = utc_now_iso()
-
-                    published_artifact = artifact.model_copy(update={"status": ArtifactStatus.PUBLISHED})
-                    await self.session_store.save(
-                        self._artifact_key(session.thread_id, published_artifact.report_id, published_artifact.version_id),
-                        published_artifact.model_dump(mode="json"),
+                    published_artifact = self._snapshot_artifact_files(
+                        session.thread_id,
+                        artifact.model_copy(update={"status": ArtifactStatus.PUBLISHED}),
                     )
-                    await self.session_store.save(
-                        self._operation_key(session.thread_id, operation.operation_id),
-                        operation.model_dump(mode="json"),
+                    published_operation = operation.model_copy(
+                        update={
+                            "session_sequence": next_sequence,
+                            "status": OperationStatus.SUCCEEDED,
+                            "target_report_id": artifact.report_id,
+                            "target_version_id": artifact.version_id,
+                            "result_ref": self._artifact_key(
+                                session.thread_id, artifact.report_id, artifact.version_id
+                            ),
+                            "finished_at": utc_now_iso(),
+                        },
+                        deep=True,
                     )
-
-                    current_session.active_report_id = published_artifact.report_id
-                    current_session.active_version_id = published_artifact.version_id
-                    current_session.report_index[published_artifact.version_id] = published_artifact
-                    current_session.operation_count += 1
-                    current_session.sequence_number = next_sequence
-                    current_session.updated_at = utc_now_iso()
-                    current_session.operation_log_tail = [*current_session.operation_log_tail, operation][
+                    next_session = current_session.model_copy(deep=True)
+                    next_session.active_report_id = published_artifact.report_id
+                    next_session.active_version_id = published_artifact.version_id
+                    next_session.report_index[published_artifact.version_id] = published_artifact
+                    next_session.operation_index[published_operation.operation_id] = published_operation
+                    next_session.operation_count += 1
+                    next_session.sequence_number = next_sequence
+                    next_session.updated_at = utc_now_iso()
+                    next_session.operation_log_tail = [*next_session.operation_log_tail, published_operation][
                         -self.operation_log_tail_limit :
                     ]
-                    await self.session_store.save(self._session_key(session.thread_id), current_session.model_dump(mode="json"))
+                    # The session embeds both records; this is the sole publication commit.
+                    try:
+                        await self.session_store.save(
+                            self._session_key(session.thread_id), next_session.model_dump(mode="json")
+                        )
+                    except Exception:
+                        self._remove_artifact_snapshot(published_artifact)
+                        raise
                     return ServiceResult(
                         status="succeeded",
                         data={
@@ -279,9 +389,126 @@ class FileReportLifecycleStore:
     def _evidence_key(self, thread_id: str, evidence_id: str) -> str:
         return f"{REPORT_LIFECYCLE_ROOT_KEY}/{self._thread_key(thread_id)}/evidence/{escape_key_component(evidence_id)}"
 
+    def _snapshot_artifact_files(self, thread_id: str, artifact: ReportArtifact) -> ReportArtifact:
+        root_dir = getattr(self.session_store, "root_dir", None)
+        if root_dir is None:
+            return artifact
+        target_dir = (
+            Path(root_dir)
+            / REPORT_LIFECYCLE_ROOT_KEY
+            / self._thread_key(thread_id)
+            / "version_files"
+            / escape_key_component(artifact.report_id)
+            / escape_key_component(artifact.version_id)
+        )
+        updates: dict[str, object] = {}
+        for field_name in (
+            "writer_artifact_ref",
+            "generated_data_path",
+            "report_draft_path",
+            "final_report_path",
+            "retrieval_manifest_ref",
+        ):
+            source_value = getattr(artifact, field_name)
+            if not source_value:
+                continue
+            # URI references are owned by an external artifact service and are
+            # already immutable outside this file store. Local paths must be
+            # snapshotted; silently retaining a missing path would make the
+            # published version depend on mutable working output.
+            if "://" in str(source_value):
+                continue
+            source = Path(source_value).expanduser().resolve()
+            if not source.is_file():
+                raise FileNotFoundError(
+                    f"published artifact source does not exist: {source}"
+                )
+            target_dir.mkdir(parents=True, exist_ok=True)
+            target = target_dir / f"{field_name}{source.suffix}"
+            temporary = target.with_name(f".{target.name}.tmp")
+            shutil.copyfile(source, temporary)
+            temporary.replace(target)
+            updates[field_name] = str(target)
+        if "final_report_path" in updates:
+            updates["download_ref"] = None
+        return artifact.model_copy(update=updates)
+
+    def _remove_artifact_snapshot(self, artifact: ReportArtifact) -> None:
+        for value in (
+            artifact.writer_artifact_ref,
+            artifact.generated_data_path,
+            artifact.report_draft_path,
+            artifact.final_report_path,
+            artifact.retrieval_manifest_ref,
+        ):
+            if not value or "://" in str(value):
+                continue
+            path = Path(value)
+            if REPORT_LIFECYCLE_ROOT_KEY not in path.parts or "version_files" not in path.parts:
+                continue
+            path.unlink(missing_ok=True)
+
+    def _structured_snapshot_key(self, thread_id: str, snapshot_id: str) -> str:
+        return (
+            f"{REPORT_LIFECYCLE_ROOT_KEY}/{self._thread_key(thread_id)}/structured_snapshots/"
+            f"{escape_key_component(snapshot_id)}"
+        )
+
+    def _material_revision_key(self, thread_id: str, revision_id: str) -> str:
+        return (
+            f"{REPORT_LIFECYCLE_ROOT_KEY}/{self._thread_key(thread_id)}/material_revisions/"
+            f"{escape_key_component(revision_id)}"
+        )
+
+    @staticmethod
+    def _evidence_identity(evidence: EvidenceItem) -> tuple[str, str, str, str | None]:
+        source_type = (
+            evidence.source_type.value
+            if hasattr(evidence.source_type, "value")
+            else str(evidence.source_type)
+        )
+        return source_type, evidence.source_ref, evidence.content_hash, evidence.corpus_id
+
     @staticmethod
     def _build_default_lock(session_store: ToolSessionStore) -> LifecycleLock:
         root_dir = getattr(session_store, "root_dir", None)
         if root_dir is None:
             raise TypeError("FileReportLifecycleStore requires an explicit LifecycleLock for non-file stores.")
         return PosixFileLifecycleLock(Path(root_dir) / ".locks")
+
+
+def _material_bundle_identity(
+    revision: MaterialRevision,
+    evidence_items: list[EvidenceItem],
+    structured_snapshot: StructuredInfoSnapshot | None,
+) -> dict[str, object]:
+    return {
+        "revision": revision.model_dump(mode="json", exclude={"created_at"}),
+        "evidence": [item.model_dump(mode="json", exclude={"created_at"}) for item in evidence_items],
+        "structured_snapshot": (
+            structured_snapshot.model_dump(mode="json", exclude={"created_at"})
+            if structured_snapshot is not None
+            else None
+        ),
+    }
+
+
+def _material_bundle_identity_from_payload(payload: object) -> dict[str, object] | None:
+    if not isinstance(payload, dict):
+        return None
+    revision_payload = payload.get("revision")
+    evidence_payload = payload.get("evidence")
+    snapshot_payload = payload.get("structured_snapshot")
+    if not isinstance(revision_payload, dict) or not isinstance(evidence_payload, list):
+        return None
+    try:
+        revision = MaterialRevision.model_validate(revision_payload)
+        evidence = [EvidenceItem.model_validate(item) for item in evidence_payload]
+        snapshot = (
+            StructuredInfoSnapshot.model_validate(snapshot_payload)
+            if isinstance(snapshot_payload, dict)
+            else None
+        )
+    except Exception:
+        return None
+    return _material_bundle_identity(revision, evidence, snapshot)

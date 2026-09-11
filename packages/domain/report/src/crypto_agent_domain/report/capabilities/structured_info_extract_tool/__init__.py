@@ -6,6 +6,7 @@ from .tool import (
     strip_markdown_json,
 )
 from .types import (
+    ExtractionRuntimeConfig,
     StructuredInfoExtractInput,
     StructuredInfoExtractOutput,
     StructuredInfoIssue,
@@ -20,6 +21,7 @@ __all__ = [
     "StructuredInfoExtractToolImpl",
     "StructuredInfoIssue",
     "StructuredPromptSpec",
+    "ExtractionRuntimeConfig",
     "parse_json_object",
     "strip_markdown_json",
 ]

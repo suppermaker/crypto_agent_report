@@ -19,7 +19,12 @@ from crypto_agent_domain.report.tools.agent_tools.image_agent_tool.utils import 
 from crypto_agent_domain.report.tools.sessions import build_report_image_session_store
 
 
-def get_file_bytes(file_info: dict[str, Any], http_client: ReportHttpClient | None = None) -> bytes:
+def get_file_bytes(
+    file_info: dict[str, Any],
+    http_client: ReportHttpClient | None = None,
+    *,
+    allowed_roots: list[str] | None = None,
+) -> bytes:
     """Compatibility entrypoint backed by the single image attachment resolver."""
     return _get_file_bytes(
         file_info,
@@ -27,6 +32,7 @@ def get_file_bytes(file_info: dict[str, Any], http_client: ReportHttpClient | No
         openwebui_base_url=OPENWEBUI_BASE_URL or OPENWEBUI_BASE_API,
         openwebui_api_key=OPENWEBUI_API_KEY,
         agent_secret=CRYPTO_AGENT_SECRET,
+        allowed_roots=allowed_roots,
     )
 
 
@@ -71,6 +77,7 @@ async def vision_node(state: dict[str, Any], config: RunnableConfig) -> dict[str
         ),
         session_store=build_report_image_session_store(),
         http_client=build_default_report_client_provider().http,
+        allowed_roots=[str(root) for root in config.get("configurable", {}).get("allowed_roots", [])],
     )
     if output.visible_count:
         await adispatch_custom_event(

@@ -1,15 +1,16 @@
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any, Callable, Awaitable
 
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_core.utils.json import parse_json_markdown
 
 from crypto_agent_domain.report.tools import ToolExecutionContext
 from crypto_agent_domain.report.domain.report_prompt_loader import load_prompt
-from crypto_agent_domain.report.integrations import retry_model_request
+from crypto_agent_domain.report.integrations import request_structured_output
 from crypto_agent_domain.report.domain.report_retrieval import ChapterEvidenceBundle
+from crypto_agent_domain.report.domain.report_schema import validate_prompt_output
 
 from ..lifecycle import ReportSession
 from ..services.planning import require_chapter_schema
@@ -77,7 +78,17 @@ class LLMChapterGenerator:
                 HumanMessage(content=context_text),
             ]
 
-            async def on_retry(attempt: int, exc: BaseException, delay: float) -> None:
+            async def invoke(request_messages: list[Any]) -> str:
+                response = await writer_llm.ainvoke(request_messages, config={"callbacks": []})
+                return str(response.content)
+
+            def validate(raw: str) -> dict[str, Any]:
+                parsed = json.loads(raw)
+                if not isinstance(parsed, dict):
+                    raise ValueError("writer response must be a JSON object")
+                return validate_prompt_output(prompt_name, parsed)
+
+            async def on_transport_retry(attempt: int, exc: BaseException, delay: float) -> None:
                 await self.notify(
                     progress_callback,
                     (
@@ -87,14 +98,26 @@ class LLMChapterGenerator:
                     frontend=True,
                 )
 
-            response = await retry_model_request(
-                lambda: writer_llm.ainvoke(messages, config={"callbacks": []}),
-                operation_name=f"chapter_writer:{chapter_id}:{prompt_name}",
-                logger=LOGGER,
-                on_retry=on_retry,
-            )
+            async def on_validation_retry(attempt: int, exc: BaseException) -> None:
+                await self.notify(
+                    progress_callback,
+                    (
+                        f"章节“{chapter_title}”模型响应未通过 JSON 契约，正在重新生成"
+                        f"（第 {attempt} 次失败，{exc.__class__.__name__}）：{prompt_name}"
+                    ),
+                    frontend=True,
+                )
+
             try:
-                parsed = parse_json_markdown(str(response.content).strip())
+                parsed = await request_structured_output(
+                    invoke,
+                    messages,
+                    validate,
+                    operation_name=f"chapter_writer:{chapter_id}:{prompt_name}",
+                    logger=LOGGER,
+                    on_transport_retry=on_transport_retry,
+                    on_validation_retry=on_validation_retry,
+                )
             except Exception as exc:
                 raise ChapterWritingError(
                     chapter_id,
@@ -102,13 +125,6 @@ class LLMChapterGenerator:
                     chapter_title=chapter_title,
                     prompt_name=prompt_name,
                 ) from exc
-            if not isinstance(parsed, dict):
-                raise ChapterWritingError(
-                    chapter_id,
-                    "writer response must be a JSON object.",
-                    chapter_title=chapter_title,
-                    prompt_name=prompt_name,
-                )
             chapter_payload.update(parsed)
             chapter_payload = self.post_processor(chapter_id, chapter_payload, all_data)
         return chapter_payload

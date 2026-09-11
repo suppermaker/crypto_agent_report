@@ -63,7 +63,12 @@ class ImageAgentToolImpl(BaseTool[ImageAgentInput, ImageAgentOutput]):
         """使用上下文中的 session store 执行图片 runtime。"""
         session_store = context.session_store or build_report_image_session_store()
         runtime = context.runtime or build_default_report_client_provider()
-        output = await run_image_agent(args, session_store=session_store, http_client=runtime.http)
+        output = await run_image_agent(
+            args,
+            session_store=session_store,
+            http_client=runtime.http,
+            allowed_roots=context.allowed_roots,
+        )
         return ToolResult(data=output)
 
     async def call(
@@ -75,7 +80,13 @@ class ImageAgentToolImpl(BaseTool[ImageAgentInput, ImageAgentOutput]):
         typed_context = ToolExecutionContext.from_mapping(context)
         session_store = typed_context.session_store or build_report_image_session_store()
         runtime = typed_context.runtime or build_default_report_client_provider()
-        output = await run_image_agent(args, on_progress=on_progress, session_store=session_store, http_client=runtime.http)
+        output = await run_image_agent(
+            args,
+            on_progress=on_progress,
+            session_store=session_store,
+            http_client=runtime.http,
+            allowed_roots=typed_context.allowed_roots,
+        )
         return ToolResult(data=output)
 
     def format_result(
