@@ -5,6 +5,7 @@ import logging
 from typing import Any, Awaitable, Callable, NamedTuple
 
 from crypto_agent_domain.report.tools import ToolExecutionContext
+from crypto_agent_domain.report.integrations.usage import ModelBudgetExceeded, ModelUsageBudget
 from crypto_agent_domain.report.domain.report_retrieval import ChapterEvidenceBundle
 
 from ..lifecycle import ReportSession
@@ -64,8 +65,10 @@ class WriterScheduler:
         state: dict[str, Any],
         generation_mode: str,
         writer_llm: Any,
+        writer_llm_routes: dict[str, Any],
         tool_context: ToolExecutionContext,
         progress_callback: Any,
+        usage_budget: ModelUsageBudget,
     ) -> WriterBatchResult:
         written_ids: list[str] = []
         skipped_ids: list[str] = []
@@ -132,13 +135,14 @@ class WriterScheduler:
                         state=state,
                         all_data=generated_data,
                         generation_mode=generation_mode,
-                        writer_llm=writer_llm,
+                        writer_llm=writer_llm_routes.get(chapter_id, writer_llm),
                         dependency_context_cache=dependency_context_cache,
                         semaphore=semaphore,
                         tool_context=tool_context,
                         chapter_title=chapter_titles.get(chapter_id, chapter_id),
                         progress_callback=progress_callback,
                         evidence_bundle=evidence_bundles.get(chapter_id),
+                        usage_budget=usage_budget,
                     )
                     for chapter_id in executable_batch
                 ],
@@ -147,6 +151,8 @@ class WriterScheduler:
             batch_changed = False
             failed_chapters: list[dict[str, Any]] = []
             for item in results:
+                if isinstance(item, ModelBudgetExceeded):
+                    raise item
                 if isinstance(item, BaseException):
                     detail = chapter_failure_detail(item, chapter_titles)
                     failed_chapters.append(detail)
@@ -211,6 +217,7 @@ class WriterScheduler:
         chapter_title: str,
         progress_callback: Any,
         evidence_bundle: ChapterEvidenceBundle | None = None,
+        usage_budget: ModelUsageBudget,
     ) -> ChapterWriteOutcome:
         async with semaphore:
             await self.notify(progress_callback, f"正在生成章节：{chapter_title}")
@@ -244,6 +251,7 @@ class WriterScheduler:
                 chapter_title=chapter_title,
                 progress_callback=progress_callback,
                 evidence_bundle=evidence_bundle,
+                usage_budget=usage_budget,
             )
             await self.notify(progress_callback, f"已完成章节：{chapter_title}")
             return ChapterWriteOutcome(

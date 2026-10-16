@@ -188,3 +188,55 @@ def test_report_auditing_service_accepts_situation_only_overall_text(tmp_path: P
 
     assert result.status == "succeeded"
     assert result.data["audit_result"]["passed"] is True
+
+
+def test_report_auditing_service_blocks_missing_required_evidence(tmp_path: Path) -> None:
+    report_path = tmp_path / "report.docx"
+    _write_docx(report_path, "\u7cfb\u7edfA \u5bc6\u7801\u5e94\u7528\u6d4b\u8bc4\u7ed3\u8bba\uff1a\u7b26\u5408")
+
+    result = ReportAuditingService().audit(
+        ReportAuditingInput(
+            report_draft_path=str(report_path),
+            report_draft_roots=[str(tmp_path)],
+            key_info={"system_name": "\u7cfb\u7edfA"},
+            evidence_quality_reports={
+                "section_4_1": {
+                    "missing_required_count": 1,
+                    "status": "generated_with_insufficient_material",
+                }
+            },
+        )
+    )
+
+    audit_result = result.data["audit_result"]
+    assert audit_result["passed"] is False
+    assert audit_result["evidence_passed"] is False
+    assert audit_result["issues"] == [
+        {
+            "code": "evidence_coverage",
+            "message": (
+                "chapter section_4_1 has insufficient required evidence: "
+                "missing_required_count=1, status=generated_with_insufficient_material"
+            ),
+            "section_id": "section_4_1",
+            "evidence_ref": None,
+        }
+    ]
+
+
+
+def test_report_auditing_service_blocks_missing_evidence_quality_report(tmp_path: Path) -> None:
+    report_path = tmp_path / "report.docx"
+    _write_docx(report_path, "\u7cfb\u7edfA \u5bc6\u7801\u5e94\u7528\u6d4b\u8bc4\u7ed3\u8bba\uff1a\u7b26\u5408")
+    result = ReportAuditingService().audit(
+        ReportAuditingInput(
+            report_draft_path=str(report_path),
+            report_draft_roots=[str(tmp_path)],
+            key_info={"system_name": "\u7cfb\u7edfA"},
+            required_evidence_chapter_ids=["section_4_1"],
+        )
+    )
+    audit = result.data["audit_result"]
+    assert audit["passed"] is False
+    assert audit["evidence_passed"] is False
+    assert audit["issues"][0]["code"] == "evidence_report_missing"

@@ -34,12 +34,16 @@ class ChapterWritingInput(BaseModel):
     generated_data_path: str | None = None
     writer_output_dir: str | None = None
     force_clear: bool = True
+    target_chapter_ids: list[str] | None = None
     generation_mode: Literal["deterministic_only", "with_llm"] = "deterministic_only"
     max_concurrency: int = Field(default=4, ge=1)
     writer_llm: Any = Field(default=None, exclude=True)
+    writer_llm_routes: dict[str, Any] = Field(default_factory=dict, exclude=True)
     session_store: Any = Field(default=None, exclude=True)
     retrieval_runtime: Any = Field(default=None, exclude=True)
     progress_callback: Any = Field(default=None, exclude=True)
+    max_model_calls: int | None = Field(default=None, ge=1)
+    max_total_tokens: int | None = Field(default=None, ge=1)
 
 
 class ChapterWritingResult(BaseModel):
@@ -55,6 +59,9 @@ class ChapterWritingResult(BaseModel):
     retrieval_manifest_path: str
     chapter_evidence_bundles: dict[str, dict[str, Any]] = Field(default_factory=dict)
     evidence_quality_reports: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    model_usage: list[dict[str, Any]] = Field(default_factory=list)
+    model_calls: int = 0
+    accounted_tokens: int = 0
 
 
 class ChapterWritingService:

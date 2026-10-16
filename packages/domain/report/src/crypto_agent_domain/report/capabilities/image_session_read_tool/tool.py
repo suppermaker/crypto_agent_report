@@ -11,7 +11,7 @@ from crypto_agent_domain.report.tools.sessions import (
     FileSessionStore,
     ToolSessionStore,
     default_report_image_session_dir,
-    image_session_key,
+    scoped_image_session_key,
 )
 from .types import ImageSessionReadInput, ImageSessionReadOutput
 
@@ -35,7 +35,11 @@ class ImageSessionReadToolImpl(BaseTool[ImageSessionReadInput, ImageSessionReadO
     ) -> ToolResult[ImageSessionReadOutput, ToolExecutionContext]:
         """通过 ToolSessionStore 读取图片 session 并渲染上下文。"""
         store = context.session_store or FileSessionStore(default_image_session_dir())
-        session_data = await store.load(session_key(args.thread_id))
+        if not context.tenant_id or not context.user_id or not context.thread_id:
+            raise ValueError("trusted tenant_id, user_id and thread_id are required for image session access")
+        if args.thread_id != context.thread_id:
+            raise ValueError("thread_id must match the trusted execution context")
+        session_data = await store.load(scoped_image_session_key(context.tenant_id, context.user_id, context.thread_id))
         context_text, matched_vars = build_pictures_context_from_session(session_data, args.picture_vars)
         return ToolResult(data=ImageSessionReadOutput(context_text=context_text, matched_vars=matched_vars))
 
@@ -52,13 +56,13 @@ class ImageSessionReadToolImpl(BaseTool[ImageSessionReadInput, ImageSessionReadO
 
 
 def default_image_session_dir() -> Path:
-    """返回 image/nodes/sessions_data 兼容目录。"""
+    """Return the runtime-owned image session directory."""
     return default_report_image_session_dir()
 
 
 def session_key(thread_id: str) -> str:
     """把 thread_id 映射为 FileSessionStore 逻辑 key。"""
-    return image_session_key(thread_id)
+    raise ValueError("session_key requires trusted tenant/user identity; use scoped_image_session_key")
 
 
 def build_pictures_context_from_session(

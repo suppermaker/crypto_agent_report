@@ -57,9 +57,14 @@ def _file_records(value: Any) -> list[dict[str, Any]]:
 
 async def vision_node(state: dict[str, Any], config: RunnableConfig) -> dict[str, Any]:
     """Adapt the image subgraph state to the canonical image-agent runtime."""
-    thread_id = str(config.get("configurable", {}).get("thread_id") or "").strip()
+    configurable = config.get("configurable", {})
+    thread_id = str(configurable.get("logical_thread_id") or configurable.get("thread_id") or "").strip()
+    tenant_id = str(configurable.get("tenant_id") or "").strip()
+    user_id = str(configurable.get("user_id") or configurable.get("owner_user_id") or "").strip()
     if not thread_id or thread_id in {"default_user", "default_thread"}:
         raise ValueError("a non-placeholder thread_id is required for image workflow session isolation")
+    if not tenant_id or not user_id:
+        raise ValueError("tenant_id and user_id are required for image workflow session isolation")
 
     message, message_content = _last_message(state)
     output = await run_image_agent(
@@ -78,6 +83,8 @@ async def vision_node(state: dict[str, Any], config: RunnableConfig) -> dict[str
         session_store=build_report_image_session_store(),
         http_client=build_default_report_client_provider().http,
         allowed_roots=[str(root) for root in config.get("configurable", {}).get("allowed_roots", [])],
+        tenant_id=tenant_id,
+        user_id=user_id,
     )
     if output.visible_count:
         await adispatch_custom_event(

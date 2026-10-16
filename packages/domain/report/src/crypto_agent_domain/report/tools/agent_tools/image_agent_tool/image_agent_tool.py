@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from ...base import PermissionResult, ToolResult, ValidationResult
@@ -30,17 +31,23 @@ class ImageAgentToolImpl(BaseTool[ImageAgentInput, ImageAgentOutput]):
         context: ToolExecutionContext | dict[str, Any],
     ) -> ValidationResult:
         """校验会话隔离所需的 thread_id 参数。"""
-        _ = context
-        if not args.thread_id or not str(args.thread_id).strip():
+        typed_context = ToolExecutionContext.from_mapping(context)
+        if not typed_context.thread_id or not str(typed_context.thread_id).strip():
             return ValidationResult(
                 ok=False,
                 message="`thread_id` is required and cannot be empty.",
                 error_code="VALIDATION_FAILED",
             )
-        if args.thread_id in {"default_user", "default_thread"}:
+        if typed_context.thread_id in {"default_user", "default_thread"}:
             return ValidationResult(
                 ok=False,
                 message="`thread_id` cannot be a placeholder (default_user/default_thread). Please pass the real chat thread id.",
+                error_code="VALIDATION_FAILED",
+            )
+        if not typed_context.tenant_id or not typed_context.user_id:
+            return ValidationResult(
+                ok=False,
+                message="trusted tenant_id and user_id are required for image session isolation.",
                 error_code="VALIDATION_FAILED",
             )
         return ValidationResult(ok=True)
@@ -63,11 +70,14 @@ class ImageAgentToolImpl(BaseTool[ImageAgentInput, ImageAgentOutput]):
         """使用上下文中的 session store 执行图片 runtime。"""
         session_store = context.session_store or build_report_image_session_store()
         runtime = context.runtime or build_default_report_client_provider()
+        trusted_args = replace(args, thread_id=context.thread_id)
         output = await run_image_agent(
-            args,
+            trusted_args,
             session_store=session_store,
             http_client=runtime.http,
             allowed_roots=context.allowed_roots,
+            tenant_id=context.tenant_id,
+            user_id=context.user_id,
         )
         return ToolResult(data=output)
 
@@ -80,12 +90,15 @@ class ImageAgentToolImpl(BaseTool[ImageAgentInput, ImageAgentOutput]):
         typed_context = ToolExecutionContext.from_mapping(context)
         session_store = typed_context.session_store or build_report_image_session_store()
         runtime = typed_context.runtime or build_default_report_client_provider()
+        trusted_args = replace(args, thread_id=typed_context.thread_id)
         output = await run_image_agent(
-            args,
+            trusted_args,
             on_progress=on_progress,
             session_store=session_store,
             http_client=runtime.http,
             allowed_roots=typed_context.allowed_roots,
+            tenant_id=typed_context.tenant_id,
+            user_id=typed_context.user_id,
         )
         return ToolResult(data=output)
 

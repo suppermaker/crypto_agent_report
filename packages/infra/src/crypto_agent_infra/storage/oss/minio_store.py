@@ -97,19 +97,19 @@ class MinioStore(OSSBase):
             logger.error(f" MinIO 初始化失败: {str(e)}")
             raise
 
-    def bucket_exists(self, bucket: str) -> bool:
+    def bucket_exists(self, bucket_name: str) -> bool:
         """
         检查桶是否存在
         """
         try:
             buckets = self.client.list_buckets()
-            for bucket in buckets:
-                if bucket.name == bucket:
+            for bucket_info in buckets:
+                if bucket_info.name == bucket_name:
                     return True
             return False
-        except Exception as e:
-            logger.warning(f"列出存储桶失败 (可能是权限不足或网络拦截): {e}")
-            return False
+        except Exception as exc:
+            logger.exception("列出存储桶失败: %s", exc)
+            raise
 
     def create_bucket(self, bucket: str):
         """
@@ -250,7 +250,7 @@ class MinioStore(OSSBase):
     @contextmanager
     def get_object_stream(
         self, object_name: str
-    ) -> Generator[Optional[BinaryIO], None, None]:
+    ) -> Generator[BinaryIO, None, None]:
         """
         【推荐下载方式】获取对象流的上下文管理器。
         使用 with 语句自动处理连接关闭，防止泄漏。
@@ -263,9 +263,9 @@ class MinioStore(OSSBase):
             # 获取流
             response = self.client.get_object(target_bucket, object_name)
             yield response
-        except Exception as e:
-            logger.error(f"流式读取出错 [{target_bucket}/{object_name}]: {e}")
-            yield None
+        except Exception as exc:
+            logger.exception("流式读取出错 [%s/%s]: %s", target_bucket, object_name, exc)
+            raise
         finally:
             # 自动关闭连接
             if response:
@@ -274,7 +274,7 @@ class MinioStore(OSSBase):
                 logger.debug(f"连接已关闭: {object_name}")
 
     @retry_on_network_error()
-    def get_object_data(self, object_name: str) -> Optional[bytes]:
+    def get_object_data(self, object_name: str) -> bytes:
         """
         【小文件下载】直接将对象内容读取到内存 (bytes)。
 
@@ -287,9 +287,9 @@ class MinioStore(OSSBase):
             response = self.client.get_object(target_bucket, object_name)
             data = response.read()
             return data
-        except Exception as e:
-            logger.error(f"读取对象数据失败 [{target_bucket}/{object_name}]: {e}")
-            return None
+        except Exception as exc:
+            logger.exception("读取对象数据失败 [%s/%s]: %s", target_bucket, object_name, exc)
+            raise
         finally:
             if response:
                 response.close()
@@ -369,9 +369,9 @@ class MinioStore(OSSBase):
                 response_headers=response_headers,  # 关键参数
             )
             return url
-        except S3Error as e:
-            logger.error(f" 生成预签名链接失败: {e}")
-            return ""
+        except Exception as exc:
+            logger.exception("生成预签名链接失败 [%s/%s]: %s", target_bucket, object_name, exc)
+            raise
 
     # ==========================================
     #               其他辅助方法
@@ -391,9 +391,9 @@ class MinioStore(OSSBase):
                 if obj.object_name == object_name:
                     return True
             return False
-        except Exception as e:
-            logger.error(f"绕过head的检查也失败了: {e}")
-            return False
+        except Exception as exc:
+            logger.exception("检查对象存在性失败 [%s/%s]: %s", target_bucket, object_name, exc)
+            raise
 
     def delete_object(self, object_name: str) -> bool:
         """
@@ -404,9 +404,9 @@ class MinioStore(OSSBase):
             self.client.remove_object(target_bucket, object_name)
             logger.info(f"删除成功: {target_bucket}/{object_name}")
             return True
-        except S3Error as e:
-            logger.error(f"删除对象失败: {e}")
-            return False
+        except Exception as exc:
+            logger.exception("删除对象失败 [%s/%s]: %s", target_bucket, object_name, exc)
+            raise
 
     def list_objects(self, prefix: str = "") -> list:
         """
@@ -418,9 +418,9 @@ class MinioStore(OSSBase):
                 target_bucket, prefix=prefix, recursive=True
             )
             return [obj.object_name for obj in objects]
-        except S3Error as e:
-            logger.error(f"列出对象失败: {e}")
-            return []
+        except Exception as exc:
+            logger.exception("列出对象失败 [%s prefix=%s]: %s", target_bucket, prefix, exc)
+            raise
 
     def get_object_info(self, object_name: str) -> Optional[dict]:
         """
@@ -440,9 +440,9 @@ class MinioStore(OSSBase):
                         "last_modified": obj.last_modified,
                     }
             return None
-        except Exception as ex:
-            logger.error(f"获取元数据失败: {ex}")
-            return None
+        except Exception as exc:
+            logger.exception("获取对象元数据失败 [%s/%s]: %s", target_bucket, object_name, exc)
+            raise
 
     def __enter__(self):
         return self

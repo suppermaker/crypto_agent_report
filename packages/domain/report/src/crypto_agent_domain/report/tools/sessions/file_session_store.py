@@ -41,7 +41,7 @@ class FileSessionStore(ToolSessionStore):
 
     async def save(self, key: str, data: dict[str, Any]) -> None:
         path = self.path_for(key)
-        await asyncio.to_thread(self._write_json_atomic, path, data)
+        await asyncio.to_thread(self._write_json_locked, path, data)
 
     async def update(
         self,
@@ -51,12 +51,55 @@ class FileSessionStore(ToolSessionStore):
         path = self.path_for(key)
         return await asyncio.to_thread(self._update_json_atomic, path, updater)
 
+    async def append_event(self, namespace_id: str, event_id: str, data: dict[str, Any]) -> str:
+        if not namespace_id or not event_id:
+            raise ValueError("namespace_id and event_id are required")
+        key = f"report_memory/{namespace_id}/events/{event_id}"
+        def append(existing: dict[str, Any]) -> dict[str, Any]:
+            if existing and existing != data:
+                raise ValueError(f"event_id already exists with different content: {event_id}")
+            return data
+
+        await self.update(key, append)
+        return key
+
+    async def save_memory_record(self, namespace_id: str, memory_id: str, data: dict[str, Any]) -> None:
+        """Persist one authoritative memory record under a namespace."""
+        if not namespace_id or not memory_id:
+            raise ValueError("namespace_id and memory_id are required")
+        await self.save(f"report_memory/{namespace_id}/memories/{memory_id}", data)
+
+    async def load_memory_record(self, namespace_id: str, memory_id: str) -> dict[str, Any]:
+        """Load one authoritative memory record and fail when it is absent."""
+        if not namespace_id or not memory_id:
+            raise ValueError("namespace_id and memory_id are required")
+        payload = await self.load(f"report_memory/{namespace_id}/memories/{memory_id}")
+        if not payload:
+            raise FileNotFoundError(f"memory record not found: {namespace_id}/{memory_id}")
+        return payload
+
+    async def save_memory_revision(self, namespace_id: str, revision_id: str, data: dict[str, Any]) -> None:
+        if not namespace_id or not revision_id:
+            raise ValueError("namespace_id and revision_id are required")
+        await self.save(f"report_memory/{namespace_id}/revisions/{revision_id}", data)
+
     async def exists(self, key: str) -> bool:
         return self.path_for(key).exists()
 
     @staticmethod
     def _read_json(path: Path) -> dict[str, Any]:
         return json.loads(path.read_text(encoding="utf-8"))
+
+    @classmethod
+    def _write_json_locked(cls, path: Path, data: dict[str, Any]) -> None:
+        lock_path = path.with_suffix(path.suffix + ".lock")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        with lock_path.open("a+") as lock_handle:
+            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
+            try:
+                cls._write_json_atomic(path, data)
+            finally:
+                fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
 
     @staticmethod
     def _write_json_atomic(path: Path, data: dict[str, Any]) -> None:
@@ -66,7 +109,14 @@ class FileSessionStore(ToolSessionStore):
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 json.dump(data, handle, ensure_ascii=False, indent=2)
+                handle.flush()
+                os.fsync(handle.fileno())
             Path(tmp_name).replace(path)
+            directory_fd = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
         finally:
             tmp_path = Path(tmp_name)
             if tmp_path.exists():

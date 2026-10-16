@@ -46,6 +46,7 @@ class ReportPublishingInput(BaseModel):
     generated_data_roots: list[str] = Field(default_factory=list)
     material_corpus_id: str | None = None
     section_evidence_map: dict[str, list[str]] = Field(default_factory=dict)
+    section_dependency_map: dict[str, list[str]] = Field(default_factory=dict)
     retrieval_manifest_path: str | None = None
 
 
@@ -100,6 +101,11 @@ class ReportPublishingService:
             )
 
     def _build_artifact(self, session: ReportSession, payload: ReportPublishingInput) -> ReportArtifact:
+        if payload.audit_result is None:
+            raise ValueError("a passed audit result is required before publication")
+        audit_result = self._coerce_audit_result(payload.audit_result)
+        if not audit_result.passed:
+            raise ValueError("report audit must pass before publication")
         referenced_evidence_ids = {
             evidence_id for evidence_ids in payload.section_evidence_map.values() for evidence_id in evidence_ids
         }
@@ -115,11 +121,10 @@ class ReportPublishingService:
             {
                 "final_report_sha256": compute_content_hash(final_report_path.read_bytes()),
                 "generated_data": generated_data,
-                "audit_result": self._coerce_audit_result(payload.audit_result).model_dump(mode="json")
-                if payload.audit_result is not None
-                else None,
+                "audit_result": audit_result.model_dump(mode="json"),
                 "material_corpus_id": payload.material_corpus_id,
                 "section_evidence_map": payload.section_evidence_map,
+                "section_dependency_map": payload.section_dependency_map,
             }
         )
         report_id = payload.report_id or session.active_report_id or generate_report_id("report")
@@ -146,8 +151,9 @@ class ReportPublishingService:
                 generated_data,
                 payload.section_titles,
                 payload.section_evidence_map,
+                payload.section_dependency_map,
             ),
-            audit_result=self._coerce_audit_result(payload.audit_result) if payload.audit_result is not None else None,
+            audit_result=audit_result,
             material_corpus_id=payload.material_corpus_id,
             retrieval_manifest_ref=str(
                 _resolve_existing_file(
@@ -194,6 +200,7 @@ class ReportPublishingService:
         generated_data: dict[str, Any],
         section_titles: dict[str, str],
         section_evidence_map: dict[str, list[str]],
+        section_dependency_map: dict[str, list[str]],
     ) -> dict[str, SectionState]:
         section_index: dict[str, SectionState] = {}
         for section_id, section_payload in generated_data.items():
@@ -203,6 +210,7 @@ class ReportPublishingService:
                 content_ref=f"writer_artifact/{section_id}",
                 content_hash=compute_content_hash({"payload": section_payload}),
                 evidence_ids=list(section_evidence_map.get(str(section_id), [])),
+                dependency_section_ids=list(section_dependency_map.get(str(section_id), [])),
             )
         return section_index
 

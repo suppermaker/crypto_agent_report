@@ -443,6 +443,7 @@ def test_second_ingestion_activates_corpus_scoped_evidence_for_writer(tmp_path: 
             state={
                 "material_corpus_id": second.data["material_corpus_id"],
                 "material_evidence_ids": second.data["material_evidence_ids"],
+                "chapter_retrieval_mode": "vector",
             },
             tool_context=ToolExecutionContext(runtime=FakeWriterProvider()),
         )

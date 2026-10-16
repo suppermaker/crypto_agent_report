@@ -6,7 +6,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from crypto_agent_domain.report.tools.sessions import FileSessionStore
-from crypto_agent_domain.report.workflows.report_lifecycle.lifecycle import MaterialRevision, ReportSession, ServiceResult
+from crypto_agent_domain.report.workflows.report_lifecycle.lifecycle import (
+    ArtifactStatus,
+    MaterialRevision,
+    ReportArtifact,
+    ReportSession,
+    SectionState,
+    ServiceResult,
+)
 from crypto_agent_domain.report.workflows.report_lifecycle.lifecycle import EvidenceItem, EvidenceSourceType
 from crypto_agent_domain.report.workflows.report_lifecycle.services import (
     ChapterWritingInput,
@@ -691,6 +698,7 @@ def test_chapter_writing_service_injects_material_evidence_and_tracks_source(tmp
                 context_state={
                     "material_corpus_id": "corpus-products",
                     "material_evidence_ids": ["ev-products"],
+                    "chapter_retrieval_mode": "vector",
                     "key_info_chapter": {"section_2_4_3": {"系统名称": "测试系统"}},
                 },
                 generation_mode="with_llm",
@@ -749,7 +757,7 @@ def test_chapter_writing_service_fails_when_required_material_evidence_is_missin
             session,
             ChapterWritingInput(
                 report_plan=[{"id": "section_2_4_3", "title": "2.4.3 密码产品"}],
-                context_state={"material_corpus_id": "corpus-empty", "material_evidence_ids": ["ev-empty"]},
+                context_state={"material_corpus_id": "corpus-empty", "material_evidence_ids": ["ev-empty"], "chapter_retrieval_mode": "vector"},
                 generation_mode="with_llm",
                 writer_llm=FakeWriterLLM("{}"),
                 retrieval_runtime=FakeProvider(),
@@ -761,5 +769,169 @@ def test_chapter_writing_service_fails_when_required_material_evidence_is_missin
         quality = result.data["evidence_quality_reports"]["section_2_4_3"]
         assert quality["material_coverage"] == 0.0
         assert quality["status"] == "generated_with_insufficient_material"
+
+    asyncio.run(run())
+
+
+def test_incremental_writer_regenerates_only_targets_and_preserves_other_sections(tmp_path: Path) -> None:
+    async def run() -> None:
+        generated_path = tmp_path / "existing.json"
+        generated_path.write_text(
+            json.dumps(
+                {
+                    "appendix_a_5": {"var_appendix_a_5": {"status": "old-5"}},
+                    "appendix_a_6": {"var_appendix_a_6": {"status": "old-6"}},
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        artifact = ReportArtifact(
+            report_id="report-1",
+            version_id="version-1",
+            status=ArtifactStatus.REVIEWED,
+            generated_data_path=str(generated_path),
+            section_index={
+                "appendix_a_5": SectionState(section_id="appendix_a_5", title="A.5", evidence_ids=["e5"]),
+                "appendix_a_6": SectionState(section_id="appendix_a_6", title="A.6", evidence_ids=["e6"]),
+            },
+        )
+        session = ReportSession(
+            thread_id="thread:incremental",
+            owner_user_id="user:incremental",
+            active_report_id="report-1",
+            active_version_id="version-1",
+            report_index={"version-1": artifact},
+        )
+        llm = FakeWriterLLM('{"var_appendix_a_5": {"status": "new-5"}}')
+        result = await ChapterWritingService().write(
+            session,
+            ChapterWritingInput(
+                report_plan=[
+                    {"id": "appendix_a_5", "title": "A.5"},
+                    {"id": "appendix_a_6", "title": "A.6"},
+                ],
+                context_state=_cached_evidence_context(
+                    {"appendix_a_5": {"管理制度": "updated"}, "appendix_a_6": {"人员管理": "unchanged"}}
+                ),
+                generation_mode="with_llm",
+                writer_llm=llm,
+                generated_data_path=str(generated_path),
+                writer_output_dir=str(tmp_path),
+                force_clear=False,
+                target_chapter_ids=["appendix_a_5"],
+                session_store=FileSessionStore(tmp_path / "sessions"),
+            ),
+        )
+        assert result.status == "succeeded"
+        assert llm.calls == 1
+        assert result.data["writer_batches"] == [["appendix_a_5"]]
+        assert result.data["generated_data"]["appendix_a_5"]["var_appendix_a_5"]["status"] == "new-5"
+        assert result.data["generated_data"]["appendix_a_6"]["var_appendix_a_6"]["status"] == "old-6"
+        assert result.data["section_evidence_map"]["appendix_a_6"] == ["e6"]
+        assert json.loads(generated_path.read_text(encoding="utf-8"))["appendix_a_5"]["var_appendix_a_5"]["status"] == "old-5"
+        assert Path(result.data["generated_data_path"]).resolve() != generated_path.resolve()
+
+    asyncio.run(run())
+
+
+
+def test_model_usage_budget_records_provider_usage_and_blocks_extra_calls() -> None:
+    from crypto_agent_domain.report.integrations.usage import ModelUsageBudget
+
+    async def run() -> None:
+        budget = ModelUsageBudget(max_calls=1, max_total_tokens=20)
+        await budget.reserve_call(estimated_input_tokens=5)
+        await budget.record(
+            operation="writer:test",
+            model="test-model",
+            elapsed_seconds=0.1,
+            response=SimpleNamespace(
+                content="{}",
+                usage_metadata={"input_tokens": 7, "output_tokens": 3, "total_tokens": 10},
+            ),
+            estimated_input_tokens=100,
+        )
+        assert budget.calls == 1
+        assert budget.total_tokens == 10
+        assert budget.events[0]["usage_source"] == "provider"
+        assert budget.events[0]["total_tokens"] == 10
+        try:
+            await budget.reserve_call(estimated_input_tokens=5)
+        except RuntimeError as exc:
+            assert "model call budget exceeded" in str(exc)
+        else:
+            raise AssertionError("call budget must be checked before model invocation")
+
+    asyncio.run(run())
+
+
+def test_chapter_writing_service_uses_explicit_chapter_model_route(tmp_path: Path) -> None:
+    class NamedLLM:
+        def __init__(self, name: str) -> None:
+            self.model_name = name
+            self.calls = 0
+
+        async def ainvoke(self, messages, config=None):  # noqa: ANN001
+            _ = messages, config
+            self.calls += 1
+            return SimpleNamespace(
+                content='{"var_appendix_a_5": {"status": "ok"}}',
+                usage_metadata={"input_tokens": 5, "output_tokens": 2, "total_tokens": 7},
+            )
+
+    async def run() -> None:
+        default = NamedLLM("default-model")
+        routed = NamedLLM("low-cost-model")
+        result = await ChapterWritingService().write(
+            ReportSession(thread_id="thread:model-route", owner_user_id="user:model-route"),
+            ChapterWritingInput(
+                report_plan=[{"id": "appendix_a_5", "title": "A.5"}],
+                context_state=_cached_evidence_context(),
+                generation_mode="with_llm",
+                writer_llm=default,
+                writer_llm_routes={"appendix_a_5": routed},
+                writer_output_dir=str(tmp_path),
+                max_model_calls=1,
+                max_total_tokens=5000,
+            ),
+        )
+        assert result.status == "succeeded"
+        assert default.calls == 0
+        assert routed.calls == 1
+        assert result.data["model_calls"] == 1
+        assert result.data["accounted_tokens"] == 7
+        assert result.data["model_usage"][0]["model"] == "low-cost-model"
+        assert result.data["model_usage"][0]["usage_source"] == "provider"
+
+    asyncio.run(run())
+
+
+
+def test_chapter_writer_token_budget_blocks_before_model_invocation(tmp_path: Path) -> None:
+    class CountingLLM:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def ainvoke(self, messages, config=None):  # noqa: ANN001
+            self.calls += 1
+            return SimpleNamespace(content='{"var_appendix_a_5": {"status": "ok"}}')
+
+    async def run() -> None:
+        llm = CountingLLM()
+        result = await ChapterWritingService().write(
+            ReportSession(thread_id="thread:budget", owner_user_id="user:budget"),
+            ChapterWritingInput(
+                report_plan=[{"id": "appendix_a_5", "title": "A.5"}],
+                context_state=_cached_evidence_context(),
+                generation_mode="with_llm",
+                writer_llm=llm,
+                writer_output_dir=str(tmp_path),
+                max_total_tokens=1,
+            ),
+        )
+        assert result.status == "failed"
+        assert llm.calls == 0
+        assert result.error_details["error_class"] == "ModelBudgetExceeded"
 
     asyncio.run(run())

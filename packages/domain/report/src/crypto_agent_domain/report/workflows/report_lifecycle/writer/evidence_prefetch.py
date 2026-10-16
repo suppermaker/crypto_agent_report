@@ -94,6 +94,7 @@ class WriterEvidencePrefetcher:
                 source_ref=evidence.source_ref,
                 source_name=evidence.source_name,
                 vector_ref=evidence.vector_ref,
+                corpus_id=evidence.corpus_id,
             ).model_dump(mode="json")
             for evidence in session.evidence_index.values()
             if (
@@ -104,7 +105,13 @@ class WriterEvidencePrefetcher:
         ]
         result = await self.tool_executor.execute(
             ChapterEvidenceRetrievalTool.name,
-            {"corpus_id": corpus_id, "chapters": chapters, "sources": sources},
+            {
+                "corpus_id": corpus_id,
+                "chapters": chapters,
+                "sources": sources,
+                "retrieval_mode": str(state.get("chapter_retrieval_mode") or "hybrid"),
+                "use_reranker": bool(state.get("chapter_retrieval_use_reranker", False)),
+            },
             tool_context,
         )
         bundles.update(result.result.data.bundles)

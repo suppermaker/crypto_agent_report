@@ -6,14 +6,25 @@ from pathlib import Path
 from typing import Dict, List, Optional, Union
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from crypto_agent_backend.api.auth import AuthenticatedPrincipal, authenticated_principal
 from crypto_agent_core.runtime.services.chat import chat_service
-from crypto_agent_domain.report.capabilities.writer_artifact_store_tool import default_writer_output_dir
+from crypto_agent_core.runtime.context import global_checkpointer
+from crypto_agent_domain.report.domain.report_memory import (
+    MemoryNamespace,
+    ReportMemoryDeletionCoordinator,
+    ReportMemoryService,
+)
+from crypto_agent_domain.report.workflows.report_lifecycle.downloads import ReportDownloadRegistry
+from crypto_agent_domain.report.workflows.report_lifecycle.runtime_config import (
+    DEFAULT_RUNTIME_ROOT,
+    _build_lifecycle_store,
+    _build_memory_artifact_object_store,
+)
 
-REPORT_DOWNLOAD_ROOTS_ENV = "REPORT_DOWNLOAD_ROOTS"
 REPORT_RUNTIME_ROOT_ENV = "CRYPTO_AGENT_REPORT_RUNTIME_ROOT"
 DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 REPORT_DOWNLOAD_REDIRECT_HOSTS_ENV = "REPORT_DOWNLOAD_REDIRECT_HOSTS"
@@ -105,24 +116,9 @@ def _request_configurable(request: ChatCompletionRequest) -> dict[str, str]:
     return configurable
 
 
-def _download_allowed_roots() -> list[Path]:
-    writer_root = default_writer_output_dir().resolve()
-    roots = [writer_root, writer_root.parent / "render"]
-    runtime_root = os.environ.get(REPORT_RUNTIME_ROOT_ENV)
-    if runtime_root:
-        roots.append(Path(runtime_root).expanduser().resolve())
-    extra_roots = os.environ.get(REPORT_DOWNLOAD_ROOTS_ENV)
-    if extra_roots:
-        roots.extend(Path(root).expanduser().resolve() for root in extra_roots.split(os.pathsep) if root.strip())
-    return roots
-
-
-def _is_relative_to(path: Path, root: Path) -> bool:
-    try:
-        path.relative_to(root)
-        return True
-    except ValueError:
-        return False
+def _download_registry() -> ReportDownloadRegistry:
+    root = Path(os.environ.get(REPORT_RUNTIME_ROOT_ENV, str(DEFAULT_RUNTIME_ROOT))).expanduser().resolve()
+    return ReportDownloadRegistry(root)
 
 
 def _allowed_redirect_hosts() -> set[str]:
@@ -145,30 +141,42 @@ def _resolve_download_redirect_url(url: str) -> str:
     return url
 
 
-def _resolve_download_file(path: str) -> Path:
-    target = Path(path).expanduser().resolve()
+def _validate_registered_file(path: str, expected_sha256: str | None) -> Path:
+    target = Path(path).resolve()
     if target.suffix.lower() != ".docx":
         raise HTTPException(status_code=400, detail="only .docx report files can be downloaded")
-    if not any(_is_relative_to(target, root) for root in _download_allowed_roots()):
-        raise HTTPException(status_code=403, detail="report path is outside allowed output roots")
     if not target.is_file():
         raise HTTPException(status_code=404, detail="report file not found")
+    if not expected_sha256:
+        raise HTTPException(status_code=500, detail="report artifact digest is missing")
+    actual = hashlib.sha256(target.read_bytes()).hexdigest()
+    if actual != expected_sha256:
+        raise HTTPException(status_code=409, detail="report artifact integrity check failed")
     return target
 
 
 @router.post("/chat/completions")
-async def chat_completions(request: ChatCompletionRequest):
+async def chat_completions(
+    request: ChatCompletionRequest,
+    principal: AuthenticatedPrincipal = Depends(authenticated_principal),
+):
     request.model = "密测智能体"
     """
     OpenAI 兼容的聊天补全接口
     """
     chat_id = request.metadata.chat_id if request.metadata else None
-    user_id = request.metadata.user_id if request.metadata else None
+    asserted_user_id = request.metadata.user_id if request.metadata else None
     if not chat_id:
         raise HTTPException(status_code=400, detail="chat_id is required in metadata")
-    if not user_id:
-        raise HTTPException(status_code=400, detail="user_id is required in metadata")
+    if asserted_user_id and asserted_user_id != principal.user_id:
+        raise HTTPException(status_code=403, detail="metadata user_id does not match authenticated principal")
+    user_id = principal.user_id
+    if request.metadata is None:
+        request.metadata = ChatCompletionMetadata()
+    request.metadata.user_id = principal.user_id
     configurable = _request_configurable(request)
+    configurable["tenant_id"] = principal.tenant_id
+    configurable["user_id"] = principal.user_id
 
     # 转换消息格式
     agent_messages = chat_service.convert_messages(
@@ -245,18 +253,69 @@ async def chat_completions(request: ChatCompletionRequest):
 
 
 @router.get("/report/download")
-async def download_report(path: str = Query(..., description="Absolute report .docx path under report output root")):
-    target = _resolve_download_file(path)
+async def download_report(
+    artifact_id: str = Query(..., description="Opaque published report artifact id"),
+    principal: AuthenticatedPrincipal = Depends(authenticated_principal),
+):
+    try:
+        artifact = await _download_registry().load_for_owner(
+            artifact_id,
+            tenant_id=principal.tenant_id,
+            owner_user_id=principal.user_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    if artifact.kind == "url":
+        return RedirectResponse(_resolve_download_redirect_url(artifact.target), status_code=307)
+    target = _validate_registered_file(artifact.target, artifact.sha256)
     return FileResponse(
         path=target,
-        filename=target.name,
+        filename=artifact.filename,
         media_type=DOCX_MEDIA_TYPE,
     )
 
 
-@router.get("/report/download-url")
-async def download_report_url(url: str = Query(..., description="Signed https report download URL")):
-    return RedirectResponse(_resolve_download_redirect_url(url), status_code=307)
+@router.delete("/report/memory")
+async def delete_report_memory(
+    thread_id: str = Query(..., min_length=1, description="Logical conversation thread id"),
+    principal: AuthenticatedPrincipal = Depends(authenticated_principal),
+):
+    runtime_root = Path(os.environ.get(REPORT_RUNTIME_ROOT_ENV) or DEFAULT_RUNTIME_ROOT).expanduser().resolve()
+    lifecycle_root = runtime_root / "lifecycle"
+    configurable = {
+        "tenant_id": principal.tenant_id,
+        "user_id": principal.user_id,
+        "thread_id": thread_id,
+        "lifecycle_root": str(lifecycle_root),
+        "lifecycle_root_roots": [str(runtime_root)],
+        "lifecycle_physical_namespace": True,
+    }
+    lifecycle_store = _build_lifecycle_store({"configurable": configurable})
+    namespace = MemoryNamespace(
+        tenant_id=principal.tenant_id,
+        owner_user_id=principal.user_id,
+        thread_id=thread_id,
+    )
+    memory_artifact_store = _build_memory_artifact_object_store(configurable)
+    coordinator = ReportMemoryDeletionCoordinator(
+        memory_service=ReportMemoryService(lifecycle_store.session_store),
+        store=lifecycle_store.session_store,
+        lifecycle_root=lifecycle_root,
+        vector_root=lifecycle_store.session_store.root_dir / "vectors" / "memory",
+        object_store=memory_artifact_store,
+        artifact_cleanup_enabled=memory_artifact_store is not None,
+        checkpoint_saver=global_checkpointer,
+    )
+    journal = await coordinator.delete(namespace)
+    return {
+        "namespace_id": namespace.namespace_id,
+        "status": journal["status"],
+        "completed_stages": journal["completed_stages"],
+    }
 
 
 @router.get("/models")

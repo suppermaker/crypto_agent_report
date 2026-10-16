@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import json
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ from crypto_agent_domain.report.domain.assessment_objects.validation import (
     AssessmentObjectConsistencyError,
     validate_assessment_object_consistency,
 )
+from crypto_agent_domain.report.integrations.usage import ModelUsageBudget
 from crypto_agent_domain.report.domain.report_retrieval import (
     ChapterEvidenceBundle,
     build_chapter_evidence_quality_report,
@@ -87,22 +89,39 @@ class ChapterWritingServiceFacade:
         chapter_titles = {item["id"]: item["title"] for item in report_plan}
         await notify(payload.progress_callback, f"已加载报告章节计划，共 {len(report_plan)} 个章节。")
         dependency_map = payload.dependency_map or plan_result.data["dependency_map"]
+        generated_data_path = payload.generated_data_path
+        initial_generated_data = dict(payload.initial_generated_data)
+        active_artifact = None
+        if generated_data_path is not None:
+            if payload.target_chapter_ids is None or not session.active_version_id:
+                raise ValueError("generated_data_path is accepted only for an incremental active-version rewrite")
+            active_artifact = session.report_index.get(session.active_version_id)
+            if active_artifact is None or not active_artifact.generated_data_path:
+                raise ValueError("incremental writer requires an authoritative active artifact")
+            requested = Path(generated_data_path).expanduser().resolve()
+            authoritative = Path(active_artifact.generated_data_path).expanduser().resolve()
+            if requested != authoritative:
+                raise PermissionError("generated_data_path does not match the authoritative active artifact")
+            loaded = json.loads(authoritative.read_text(encoding="utf-8"))
+            if not isinstance(loaded, dict):
+                raise ValueError("authoritative generated_data_path must contain a JSON object")
+            targets = set(payload.target_chapter_ids)
+            target_overrides = {
+                chapter_id: chapter_payload
+                for chapter_id, chapter_payload in initial_generated_data.items()
+                if chapter_id in targets
+            }
+            initial_generated_data = {**loaded, **target_overrides}
+            # Never mutate the immutable published-version snapshot in place.
+            generated_data_path = None
         context = ToolExecutionContext(
+            tenant_id=str(payload.context_state.get("tenant_id") or "crypto_agent").strip(),
             thread_id=session.thread_id,
             user_id=session.owner_user_id,
             state=payload.context_state,
             session_store=payload.session_store,
             runtime=payload.retrieval_runtime,
-            allowed_roots=[
-                root
-                for root in (
-                    payload.writer_output_dir,
-                    str(Path(payload.generated_data_path).expanduser().resolve().parent)
-                    if payload.generated_data_path
-                    else None,
-                )
-                if root
-            ],
+            allowed_roots=[payload.writer_output_dir] if payload.writer_output_dir else [],
         )
         batches_result = await self.tool_executor.execute(
             DependencyContextTool.name,
@@ -114,14 +133,26 @@ class ChapterWritingServiceFacade:
             context,
         )
         writer_batches = batches_result.result.data.batches
+        if payload.target_chapter_ids is not None:
+            targets = set(payload.target_chapter_ids)
+            unknown_targets = targets.difference(chapter_titles)
+            if unknown_targets:
+                raise ValueError(f"incremental writer targets are outside the report plan: {sorted(unknown_targets)}")
+            writer_batches = [
+                [chapter_id for chapter_id in batch if chapter_id in targets]
+                for batch in writer_batches
+            ]
+            writer_batches = [batch for batch in writer_batches if batch]
+            if not writer_batches:
+                raise ValueError("incremental writer has no impacted chapters")
         await notify(payload.progress_callback, f"已计算章节依赖批次，共 {len(writer_batches)} 批。")
         await notify(payload.progress_callback, "正在初始化报告写作产物...")
         generated_data_path, generated_data = await self.artifacts.initialize(
             session=session,
-            generated_data_path=payload.generated_data_path,
+            generated_data_path=generated_data_path,
             writer_output_dir=payload.writer_output_dir,
             force_clear=payload.force_clear,
-            initial_generated_data=payload.initial_generated_data,
+            initial_generated_data=initial_generated_data,
             context=context,
         )
         await notify(payload.progress_callback, f"报告写作产物已初始化：{generated_data_path}")
@@ -129,6 +160,10 @@ class ChapterWritingServiceFacade:
         async def save_artifact(data: dict[str, Any]) -> None:
             await self.artifacts.save(path=generated_data_path, payload=data, context=context)
 
+        usage_budget = ModelUsageBudget(
+            max_calls=payload.max_model_calls,
+            max_total_tokens=payload.max_total_tokens,
+        )
         scheduler = WriterScheduler(
             deterministic_writer=self.deterministic_writer,
             llm_generator=self.llm_generator,
@@ -147,9 +182,34 @@ class ChapterWritingServiceFacade:
             state=payload.context_state,
             generation_mode=payload.generation_mode,
             writer_llm=payload.writer_llm,
+            writer_llm_routes=payload.writer_llm_routes,
             tool_context=context,
             progress_callback=payload.progress_callback,
+            usage_budget=usage_budget,
         )
+        inherited_section_evidence = {}
+        inherited_evidence_bundles: dict[str, dict[str, Any]] = {}
+        if payload.target_chapter_ids is not None and session.active_version_id:
+            active_artifact = session.report_index.get(session.active_version_id)
+            if active_artifact is None:
+                raise ValueError("incremental writer requires the active report artifact")
+            inherited_section_evidence = {
+                chapter_id: list(section.evidence_ids)
+                for chapter_id, section in active_artifact.section_index.items()
+                if chapter_id not in set(payload.target_chapter_ids)
+            }
+            if active_artifact.retrieval_manifest_ref:
+                manifest_path = Path(active_artifact.retrieval_manifest_ref).expanduser().resolve()
+                manifest_payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if not isinstance(manifest_payload, dict):
+                    raise ValueError("active retrieval manifest must contain a JSON object")
+                inherited_evidence_bundles = {
+                    chapter_id: bundle
+                    for chapter_id, bundle in manifest_payload.items()
+                    if chapter_id not in set(payload.target_chapter_ids)
+                }
+        complete_section_evidence = {**inherited_section_evidence, **scheduled.section_evidence_map}
+        complete_evidence_bundles = {**inherited_evidence_bundles, **scheduled.chapter_evidence_bundles}
 
         if scheduled.failed_chapters:
             await notify(
@@ -164,7 +224,7 @@ class ChapterWritingServiceFacade:
         retrieval_manifest_path = str(Path(generated_data_path).with_suffix(".evidence.json"))
         await self.artifacts.save(
             path=retrieval_manifest_path,
-            payload=scheduled.chapter_evidence_bundles,
+            payload=complete_evidence_bundles,
             context=context,
         )
 
@@ -177,15 +237,18 @@ class ChapterWritingServiceFacade:
             skipped_chapter_ids=scheduled.skipped_ids,
             blocked_chapter_ids=scheduled.blocked_ids,
             failed_chapters=scheduled.failed_chapters,
-            section_evidence_map=scheduled.section_evidence_map,
+            section_evidence_map=complete_section_evidence,
             retrieval_manifest_path=retrieval_manifest_path,
-            chapter_evidence_bundles=scheduled.chapter_evidence_bundles,
+            chapter_evidence_bundles=complete_evidence_bundles,
             evidence_quality_reports={
                 chapter_id: build_chapter_evidence_quality_report(
                     ChapterEvidenceBundle.model_validate(bundle)
                 ).model_dump(mode="json")
-                for chapter_id, bundle in scheduled.chapter_evidence_bundles.items()
+                for chapter_id, bundle in complete_evidence_bundles.items()
             },
+            model_usage=usage_budget.events,
+            model_calls=usage_budget.calls,
+            accounted_tokens=usage_budget.total_tokens,
         )
         if scheduled.failed_chapters:
             return ServiceResult(

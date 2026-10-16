@@ -1,4 +1,8 @@
+import hashlib
+import json
+import os
 import uuid
+from pathlib import Path
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -9,10 +13,16 @@ from langgraph.checkpoint.base import (
     copy_checkpoint,
     empty_checkpoint,
 )
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.config import get_config
 
-global_checkpointer = MemorySaver()
+from .file_checkpointer import FileBackedCheckpointSaver, IdentityIsolatingCheckpointSaver
+
+checkpoint_root = Path(
+    os.environ.get("CRYPTO_AGENT_CHECKPOINT_ROOT") or Path.cwd() / "output" / "checkpoints"
+)
+global_checkpointer = IdentityIsolatingCheckpointSaver(
+    FileBackedCheckpointSaver(checkpoint_root)
+)
 
 
 class ThreadStateContext:
@@ -21,7 +31,7 @@ class ThreadStateContext:
     def __init__(
         self, checkpointer: BaseCheckpointSaver = None, thread_id: Optional[str] = None
     ):
-        self.checkpointer = checkpointer or global_checkpointer
+        self.checkpointer = global_checkpointer if checkpointer is None else checkpointer
         self._thread_id = thread_id
 
     def _get_config(self) -> RunnableConfig:
@@ -31,11 +41,25 @@ class ThreadStateContext:
             try:
                 current_config = get_config()
                 thread_id = current_config["configurable"]["thread_id"]
-            except (RuntimeError, KeyError):
-                thread_id = "default_thread"
+            except (RuntimeError, KeyError) as exc:
+                raise RuntimeError("a real configurable.thread_id is required") from exc
+        if not str(thread_id).strip() or str(thread_id).lower() in {"default_thread", "unknown_thread"}:
+            raise ValueError("a real configurable.thread_id is required")
 
+        try:
+            current_config = get_config()
+            configurable = dict(current_config.get("configurable", {}))
+        except (RuntimeError, KeyError):
+            configurable = {}
+        tenant_id = str(configurable.get("tenant_id") or os.environ.get("CRYPTO_AGENT_TENANT_ID") or "crypto_agent")
+        user_id = str(configurable.get("user_id") or configurable.get("owner_user_id") or "")
+        if not user_id:
+            raise RuntimeError("a real configurable.user_id is required for checkpoint isolation")
+        checkpoint_ns = hashlib.sha256(
+            json.dumps([tenant_id, user_id], ensure_ascii=False).encode("utf-8")
+        ).hexdigest()[:32]
         return RunnableConfig(
-            configurable={"thread_id": thread_id, "checkpoint_ns": ""}
+            configurable={"thread_id": thread_id, "checkpoint_ns": checkpoint_ns, "tenant_id": tenant_id, "user_id": user_id}
         )
 
     def get(self, key: str, default=None) -> Any:
@@ -85,12 +109,8 @@ class ThreadStateContext:
 
         checkpoint["ts"] = datetime.now(timezone.utc).isoformat()
 
-        try:
-            self.checkpointer.put(config, checkpoint, metadata, new_versions)
-            return True
-        except Exception as e:
-            print(f"Failed to update checkpoint: {e}")
-            return False
+        self.checkpointer.put(config, checkpoint, metadata, new_versions)
+        return True
 
     def set(self, key: str, value: Any) -> bool:
         return self.update({key: value})

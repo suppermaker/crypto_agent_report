@@ -14,6 +14,8 @@ from crypto_agent_domain.report.workflows.report_lifecycle.lifecycle import (
     ReportSession,
 )
 from crypto_agent_domain.report.workflows.report_lifecycle.nodes import publish_nodes
+from crypto_agent_domain.report.domain.report_memory import MemoryNamespace, ReportMemoryService
+from crypto_agent_domain.report.workflows.report_lifecycle.runtime_config import _build_lifecycle_store
 from crypto_agent_domain.report.workflows.report_lifecycle.services import (
     ReportPublishingInput,
     ReportPublishingService,
@@ -149,6 +151,11 @@ def test_publish_report_node_emits_download_ref_like_revise_prompt_4a(tmp_path: 
                 "generated_data_path": str(generated_data_path),
                 "report_draft_path": str(final_report_path),
                 "final_report_path": str(final_report_path),
+                "audit_result": {
+                    "passed": True,
+                    "integrity_passed": True,
+                    "consistency_passed": True,
+                },
             },
             {
                 "configurable": {
@@ -160,8 +167,8 @@ def test_publish_report_node_emits_download_ref_like_revise_prompt_4a(tmp_path: 
             },
         )
 
-        assert result["download_ref"].startswith("/v1/report/download?path=")
-        assert "📥 **下载链接**: /v1/report/download?path=" in result["final_message"]
+        assert result["download_ref"].startswith("/v1/report/download?artifact_id=rpt_")
+        assert "📥 **下载链接**: /v1/report/download?artifact_id=rpt_" in result["final_message"]
         assert emitted == ["正在发布报告版本...\n", result["final_message"]]
         assert emitted[-1] == result["final_message"]
 
@@ -199,6 +206,11 @@ def test_publish_report_node_does_not_emit_thinking_events_around_atomic_publish
                 "generated_data_path": str(generated_data_path),
                 "report_draft_path": str(final_report_path),
                 "final_report_path": str(final_report_path),
+                "audit_result": {
+                    "passed": True,
+                    "integrity_passed": True,
+                    "consistency_passed": True,
+                },
                 "process_logs_fold_open": True,
             },
             {
@@ -214,5 +226,94 @@ def test_publish_report_node_does_not_emit_thinking_events_around_atomic_publish
         assert result["process_logs_fold_open"] is False
         assert events[0] == "content:正在发布报告版本...\n"
         assert events[1] == f"content:{result['final_message']}"
+
+    asyncio.run(run())
+
+
+def test_publish_gate_reads_physical_memory_scope(tmp_path: Path) -> None:
+    async def run() -> None:
+        runtime_root = tmp_path / "output"
+        lifecycle_root = runtime_root / "lifecycle"
+        config = {
+            "configurable": {
+                "report_runtime_root": str(runtime_root),
+                "lifecycle_root": str(lifecycle_root),
+                "lifecycle_root_roots": [str(runtime_root), str(lifecycle_root)],
+                "lifecycle_physical_namespace": True,
+                "tenant_id": "tenant",
+                "user_id": "user",
+                "thread_id": "thread",
+            }
+        }
+        namespace = MemoryNamespace(
+            tenant_id="tenant", owner_user_id="user", thread_id="thread", report_id="report",
+        )
+        service = ReportMemoryService(_build_lifecycle_store(config).session_store)
+        await service.write(
+            namespace, memory_id="m1", memory_type="fact", subject="s", predicate="p",
+            value="a", content="a", evidence_ids=["e1"], report_id="report",
+        )
+        await service.write(
+            namespace, memory_id="m2", memory_type="fact", subject="s", predicate="p",
+            value="b", content="b", evidence_ids=["e2"], report_id="report",
+        )
+
+        try:
+            await publish_nodes.publish_report_node(
+                {
+                    "tenant_id": "tenant",
+                    "owner_user_id": "user",
+                    "thread_id": "thread",
+                    "report_session": ReportSession(thread_id="thread", owner_user_id="user"),
+                    "user_intent": {
+                        "intent": "generate_report", "confidence_score": 1.0,
+                        "confidence_reason": "test",
+                    },
+                    "report_id": "report",
+                },
+                config,
+            )
+        except ValueError as exc:
+            assert "unresolved memories" in str(exc)
+        else:
+            raise AssertionError("publish must reject disputed memory in the physical scope")
+
+    asyncio.run(run())
+
+
+def test_report_publishing_service_requires_passed_audit(tmp_path: Path) -> None:
+    async def run() -> None:
+        store = FileReportLifecycleStore.from_root(tmp_path / "lifecycle")
+        session = await store.load_session("thread-audit-gate", "user-audit-gate")
+        final_report_path = tmp_path / "report.docx"
+        _write_docx(final_report_path, "\u7cfb\u7edfA \u7b26\u5408")
+
+        missing = await ReportPublishingService(lifecycle_store=store).publish(
+            session,
+            ReportPublishingInput(
+                report_id="report-audit-gate",
+                final_report_path=str(final_report_path),
+                final_report_roots=[str(tmp_path)],
+            ),
+        )
+        assert missing.status == "failed"
+        assert missing.error_details == {"error_class": "ValueError", "gate": "publish"}
+
+        failed = await ReportPublishingService(lifecycle_store=store).publish(
+            session,
+            ReportPublishingInput(
+                report_id="report-audit-gate",
+                final_report_path=str(final_report_path),
+                final_report_roots=[str(tmp_path)],
+                audit_result=AuditResult(
+                    passed=False,
+                    integrity_passed=True,
+                    consistency_passed=True,
+                    evidence_passed=False,
+                ),
+            ),
+        )
+        assert failed.status == "failed"
+        assert failed.error_details == {"error_class": "ValueError", "gate": "publish"}
 
     asyncio.run(run())

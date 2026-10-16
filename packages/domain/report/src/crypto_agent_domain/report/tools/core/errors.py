@@ -25,5 +25,13 @@ class ToolExecutionError(ToolSystemError):
     """Raised when a tool execution fails."""
 
 
+class ToolTimeoutError(ToolExecutionError):
+    """Raised when a tool exceeds its explicit execution deadline."""
+
+
+class ToolBudgetExceededError(ToolExecutionError):
+    """Raised when an execution context exceeds its tool-call budget."""
+
+
 class ToolFormattingError(ToolSystemError):
     """Raised when formatting a successful structured result fails."""

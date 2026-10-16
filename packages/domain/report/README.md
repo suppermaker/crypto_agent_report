@@ -46,6 +46,14 @@ embedding 或 reranker 失败时会返回明确错误，不会静默切换检索
 
 报告生命周期唯一入口是 `workflows/report_lifecycle`。领域实现、工具能力和外部集成分别从 `domain`、`capabilities` 和 `integrations` 导入，不再保留旧路径 re-export 包。
 
+## Runtime Controls
+
+- Publication requires a passed integrity, consistency, and evidence-coverage audit. Missing required chapter evidence blocks publication.
+- Chapter evidence retrieval defaults to `hybrid` and requires v2 indexes whose manifest contains immutable segment text. `vector` is an explicit compatibility/test mode; no automatic fallback is performed.
+- `ToolExecutionContext` supports `tool_timeout_seconds`, `max_tool_calls`, and optional `idempotency_key`. Read-only calls are deduplicated per executor and identity/version scope; side effects are deduplicated only when a caller supplies an idempotency key.
+- Context budgeting uses the documented `utf8-bytes-ceil-div-3/v1` conservative estimator when provider tokenization is unavailable. Configure `report_context_window_tokens` and `report_output_reserve_tokens`; memory facts are selected as complete records and are never partially truncated; omitted records are declared in the prompt.
+- Writer usage events record model, status, latency, provider usage when present, and explicit estimates otherwise. Configure `report_max_model_calls`, `report_max_total_tokens`, and optional `writer_llm_routes`; budget excess fails explicitly and never triggers silent model switching.
+
 ## Development
 
 ```bash

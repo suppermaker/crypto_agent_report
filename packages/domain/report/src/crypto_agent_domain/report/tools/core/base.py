@@ -94,7 +94,7 @@ class BaseTool(ABC, Generic[InputT, OutputT]):
         _ = context
         data = result.data
         if isinstance(data, BaseModel):
-            return data.model_dump_json(ensure_ascii=False)
+            return json.dumps(data.model_dump(mode="json"), ensure_ascii=False)
         if dataclasses.is_dataclass(data):
             return json.dumps(dataclasses.asdict(data), ensure_ascii=False)
         return str(data)

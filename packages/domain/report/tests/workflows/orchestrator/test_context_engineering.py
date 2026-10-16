@@ -4,8 +4,9 @@ import asyncio
 from pathlib import Path
 from typing import Annotated, TypedDict
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
+from langgraph.graph.message import add_messages
 
 from crypto_agent_domain.report.tools.core import DefaultOrchestratorContextProvider
 from crypto_agent_domain.report.tools.sessions import FileSessionStore
@@ -25,6 +26,7 @@ from crypto_agent_domain.report.workflows.report_lifecycle.context.ctx_builder i
 )
 from crypto_agent_domain.report.workflows.report_lifecycle.nodes.base import (
     WINDOW_SIZE,
+    _append_memory_context,
     prepare_context_state,
     run_context_aware_agent,
 )
@@ -309,5 +311,136 @@ def test_context_aware_agent_offloads_large_tool_messages(tmp_path: Path) -> Non
         assert result["ctx_artifacts"]["tool-call-1"]["inline"] is False
         saved = await FileSessionStore(tmp_path).load("ctx_artifacts/thread-a/tool-call-1")
         assert saved["raw"] == "x" * 4096
+
+    asyncio.run(run())
+
+
+def test_context_aware_agent_compacts_only_after_summary_commit(tmp_path: Path) -> None:
+    class StructuredModel:
+        async def ainvoke(self, prompt):
+            assert "新增归档事件" in prompt
+            return {"confirmed_facts": ["fact"]}
+
+    class SummaryModel:
+        def with_structured_output(self, schema):
+            _ = schema
+            return StructuredModel()
+
+    class FakeAgent:
+        async def ainvoke(self, state, config=None):
+            _ = config
+            return {"messages": [*state["messages"], AIMessage(id="answer", content="done")]}
+
+    async def run() -> None:
+        messages = [HumanMessage(id=f"m{index}", content=str(index)) for index in range(3)]
+        scoped_cfg = {
+            "lifecycle_root": str(tmp_path),
+            "lifecycle_root_roots": [str(tmp_path)],
+            "lifecycle_physical_namespace": True,
+            "tenant_id": "tenant",
+            "user_id": "user",
+            "thread_id": "thread",
+            "conversation_summary_model": SummaryModel(),
+            "conversation_summary_min_events": 4,
+            "conversation_summary_retain_messages": 1,
+        }
+        result = await run_context_aware_agent(
+            {
+                "tenant_id": "tenant",
+                "owner_user_id": "user",
+                "thread_id": "thread",
+                "messages": messages,
+                "section_task": {"chapter_id": "chapter_1", "prompt": "work"},
+            },
+            {"configurable": scoped_cfg},
+            runtime_agent=FakeAgent(),
+        )
+        removals = [item for item in result["messages"] if isinstance(item, RemoveMessage)]
+        assert [item.id for item in removals] == ["m0", "m1", "m2"]
+        assert isinstance(result["messages"][0], AIMessage)
+
+        # Validate the actual LangGraph reducer outcome, not only update order.
+        reduced = add_messages(messages, result["messages"])
+        assert [item.id for item in reduced] == ["answer"]
+
+        from crypto_agent_domain.report.domain.report_memory import MemoryNamespace
+        from crypto_agent_domain.report.workflows.report_lifecycle.runtime_config import _build_lifecycle_store
+
+        namespace = MemoryNamespace(tenant_id="tenant", owner_user_id="user", thread_id="thread")
+        archive_key = f"report_memory/{namespace.namespace_id}/message_archive/state"
+        assert await _build_lifecycle_store({"configurable": scoped_cfg}).session_store.load(archive_key)
+        assert await FileSessionStore(tmp_path).load(archive_key) == {}
+
+    asyncio.run(run())
+
+
+def test_memory_context_uses_physical_lifecycle_scope(tmp_path: Path) -> None:
+    async def run() -> None:
+        scoped_cfg = {
+            "lifecycle_root": str(tmp_path / "lifecycle"),
+            "lifecycle_root_roots": [str(tmp_path)],
+            "lifecycle_physical_namespace": True,
+            "tenant_id": "tenant",
+            "user_id": "user",
+            "thread_id": "thread",
+        }
+        from crypto_agent_domain.report.domain.report_memory import MemoryNamespace, ReportMemoryService
+        from crypto_agent_domain.report.workflows.report_lifecycle.runtime_config import _build_lifecycle_store
+
+        namespace = MemoryNamespace(tenant_id="tenant", owner_user_id="user", thread_id="thread")
+        service = ReportMemoryService(_build_lifecycle_store({"configurable": scoped_cfg}).session_store)
+        await service.write(
+            namespace,
+            memory_id="scoped-memory",
+            memory_type="fact",
+            subject="scope",
+            predicate="value",
+            value="ok",
+            content="scope value ok",
+            evidence_ids=["e1"],
+        )
+        result = await _append_memory_context(
+            {"tenant_id": "tenant", "owner_user_id": "user", "thread_id": "thread"},
+            {"configurable": scoped_cfg},
+            "ctx",
+        )
+        assert "scoped-memory" in result
+
+    asyncio.run(run())
+
+def test_context_aware_agent_model_failure_emits_no_compaction(tmp_path: Path) -> None:
+    class FailingStructuredModel:
+        async def ainvoke(self, prompt):
+            _ = prompt
+            raise RuntimeError("summary failed")
+
+    class SummaryModel:
+        def with_structured_output(self, schema):
+            _ = schema
+            return FailingStructuredModel()
+
+    class FakeAgent:
+        async def ainvoke(self, state, config=None):
+            _ = config
+            return {"messages": [*state["messages"], AIMessage(id="answer", content="done")]}
+
+    async def run() -> None:
+        messages = [HumanMessage(id=f"m{index}", content=str(index)) for index in range(2)]
+        try:
+            await run_context_aware_agent(
+                {"tenant_id": "tenant", "owner_user_id": "user", "thread_id": "thread", "messages": messages},
+                {"configurable": {
+                    "lifecycle_root": str(tmp_path),
+                    "lifecycle_root_roots": [str(tmp_path)],
+                    "conversation_summary_model": SummaryModel(),
+                    "conversation_summary_min_events": 3,
+                    "conversation_summary_retain_messages": 0,
+                }},
+                runtime_agent=FakeAgent(),
+            )
+        except RuntimeError as exc:
+            assert str(exc) == "summary failed"
+        else:
+            raise AssertionError("summary failure must propagate")
 
     asyncio.run(run())

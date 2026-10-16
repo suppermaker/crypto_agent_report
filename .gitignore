@@ -168,6 +168,10 @@ test/
 tests/
 !packages/domain/report/tests/
 !packages/domain/report/tests/**
+!apps/backend/tests/
+apps/backend/tests/*
+!apps/backend/tests/test_gateway_auth.py
+!apps/backend/tests/test_report_download_endpoint.py
 playground/
 scripts/env/
 scripts/plot/

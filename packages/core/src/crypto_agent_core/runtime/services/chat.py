@@ -5,6 +5,7 @@ from langgraph.errors import GraphInterrupt
 from langgraph.types import Command
 
 from crypto_agent_core import agent
+import os
 from crypto_agent_core.runtime.registry.registry import get_agent_registry
 from crypto_agent_core.tools.nodes import user_friendly_output_node
 
@@ -56,10 +57,21 @@ class AgentChatService:
         agent_instance = self._get_or_create_agent(model, chat_id)
 
         # 处理中断恢复逻辑
+        tenant_id = str(
+            (configurable or {}).get("tenant_id")
+            or os.environ.get("CRYPTO_AGENT_TENANT_ID")
+            or ""
+        ).strip()
+        if not tenant_id or not str(user_id).strip() or not str(chat_id).strip():
+            raise ValueError("tenant_id, authenticated user_id and chat_id are required")
         runtime_configurable = {
             **dict(configurable or {}),
             "thread_id": chat_id,
             "user_id": user_id,
+            "tenant_id": tenant_id,
+            "logical_thread_id": chat_id,
+            "checkpoint_ns": "",
+            "lifecycle_physical_namespace": True,
         }
         prev_state = agent_instance.get_state({"configurable": runtime_configurable})
 

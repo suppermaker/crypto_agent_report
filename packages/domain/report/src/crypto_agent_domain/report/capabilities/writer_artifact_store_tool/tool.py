@@ -10,7 +10,7 @@ from crypto_agent_domain.report.tools.base import ToolResult
 from crypto_agent_domain.report.tools.core.base import BaseTool
 from crypto_agent_domain.report.tools.core.context import ToolExecutionContext
 from crypto_agent_domain.report.tools.core.enums import ToolExposure
-from crypto_agent_domain.report.tools.sessions import image_session_key
+from crypto_agent_domain.report.tools.sessions import physical_session_key
 from .types import WriterArtifactStoreInput, WriterArtifactStoreOutput
 
 
@@ -33,8 +33,18 @@ class WriterArtifactStoreToolImpl(BaseTool[WriterArtifactStoreInput, WriterArtif
     ) -> ToolResult[WriterArtifactStoreOutput, ToolExecutionContext]:
         """按 action 执行 writer artifact 操作。"""
         if args.action == "init":
+            if not context.tenant_id or not context.user_id or not context.thread_id:
+                raise ValueError("trusted tenant_id, user_id and thread_id are required for writer artifact initialization")
+            if args.thread_id != context.thread_id:
+                raise ValueError("thread_id must match the trusted execution context")
             _require_allowed_path(args.output_dir or str(default_writer_output_dir()), context)
-            path = init_writer_artifact(args.thread_id or "", args.output_dir, args.force_clear)
+            path = init_writer_artifact(
+                context.thread_id,
+                args.output_dir,
+                args.force_clear,
+                tenant_id=context.tenant_id,
+                user_id=context.user_id,
+            )
             payload = load_writer_artifact(path)
             return ToolResult(data=WriterArtifactStoreOutput(path=path, payload=payload))
         if args.action == "load":
@@ -60,21 +70,23 @@ class WriterArtifactStoreToolImpl(BaseTool[WriterArtifactStoreInput, WriterArtif
 
 
 def default_writer_output_dir() -> Path:
-    """返回 orchestrator writer 中间产物默认目录。"""
-    return (
-        Path(__file__).resolve().parents[2]
-        / "workflows"
-        / "report_lifecycle"
-        / "output"
-        / "writer"
-    ).resolve()
+    """Return a runtime-owned writer output directory, never the source tree."""
+    configured = os.getenv("CRYPTO_AGENT_WRITER_OUTPUT_ROOT")
+    return Path(configured).expanduser().resolve() if configured else (Path.cwd() / "output" / "writer").resolve()
 
 
-def init_writer_artifact(thread_id: str, output_dir: str | None = None, force_clear: bool = False) -> str:
+def init_writer_artifact(
+    thread_id: str,
+    output_dir: str | None = None,
+    force_clear: bool = False,
+    *,
+    tenant_id: str,
+    user_id: str,
+) -> str:
     """为 thread_id 初始化 writer 中间产物 JSON 文件。"""
     base_dir = Path(output_dir).expanduser().resolve() if output_dir else default_writer_output_dir()
     base_dir.mkdir(parents=True, exist_ok=True)
-    safe_thread_id = image_session_key(thread_id)
+    safe_thread_id = physical_session_key("writer", tenant_id, user_id, thread_id)
     path = base_dir / f"data_{safe_thread_id}.json"
     if force_clear or not path.exists():
         save_writer_artifact(str(path), {})

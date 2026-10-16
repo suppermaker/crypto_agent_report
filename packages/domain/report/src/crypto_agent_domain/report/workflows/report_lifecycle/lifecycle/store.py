@@ -4,6 +4,7 @@ import os
 import platform
 import asyncio
 import shutil
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
 
@@ -17,6 +18,7 @@ from .types import (
     ArtifactStatus,
     ErrorCode,
     EvidenceItem,
+    MemorySyncJournalEntry,
     MaterialRevision,
     OperationStatus,
     Permission,
@@ -58,6 +60,9 @@ class ReportLifecycleStoreProtocol(Protocol):
         revision: MaterialRevision,
         evidence_items: list[EvidenceItem],
         structured_snapshot: StructuredInfoSnapshot | None = None,
+        *,
+        expected_memory_ids: list[str] | None = None,
+        memory_sync_scope: dict[str, str | None] | None = None,
     ) -> tuple[list[str], list[str], ReportSession]:
         raise NotImplementedError
 
@@ -122,8 +127,29 @@ class FileReportLifecycleStore:
     async def save_artifact_index(
         self, thread_id: str, owner_user_id: str, artifact: ReportArtifact
     ) -> None:
-        await self.load_session(thread_id, owner_user_id)
-        await self.session_store.save(self._artifact_key(thread_id, artifact.report_id, artifact.version_id), artifact.model_dump(mode="json"))
+        thread_key = self._thread_key(thread_id)
+        async with self._process_lock:
+            with self.lock.acquire(thread_key):
+                payload = await self.session_store.load(self._session_key(thread_id))
+                if not payload:
+                    raise LifecycleError(
+                        ErrorCode.MISSING_ACTIVE_REPORT,
+                        "session does not exist for artifact index update.",
+                    )
+                session = ReportSession.model_validate(payload)
+                self.check_permission(session, owner_user_id, Permission.WRITE_ARTIFACT)
+                existing = session.report_index.get(artifact.version_id)
+                if existing is not None and existing != artifact:
+                    raise LifecycleError(
+                        ErrorCode.VERSION_CHAIN_INVALID,
+                        "artifact version already exists with different content.",
+                    )
+                session.report_index[artifact.version_id] = artifact
+                session.sequence_number += 1
+                session.updated_at = utc_now_iso()
+                await self.session_store.save(
+                    self._session_key(thread_id), session.model_dump(mode="json")
+                )
 
     async def load_artifact_index(
         self, thread_id: str, owner_user_id: str, report_id: str, version_id: str
@@ -153,6 +179,9 @@ class FileReportLifecycleStore:
         revision: MaterialRevision,
         evidence_items: list[EvidenceItem],
         structured_snapshot: StructuredInfoSnapshot | None = None,
+        *,
+        expected_memory_ids: list[str] | None = None,
+        memory_sync_scope: dict[str, str | None] | None = None,
     ) -> tuple[list[str], list[str], ReportSession]:
         """Persist a batch of evidence artifacts before activating them in one session write."""
         thread_key = self._thread_key(session.thread_id)
@@ -179,6 +208,28 @@ class FileReportLifecycleStore:
                         revision, evidence_items, structured_snapshot
                     ):
                         raise ValueError("duplicate material revision ID has different content")
+                    journal_id = f"memory-sync-{revision.revision_id}"
+                    planned_ids = list(expected_memory_ids or [])
+                    if journal_id not in current_session.memory_sync_journal:
+                        current_session.memory_sync_journal[journal_id] = MemorySyncJournalEntry(
+                            journal_id=journal_id,
+                            material_revision_id=revision.revision_id,
+                            status="pending",
+                            expected_memory_ids=planned_ids,
+                            **dict(memory_sync_scope or {}),
+                        )
+                        current_session.sequence_number += 1
+                        current_session.updated_at = utc_now_iso()
+                        await self.session_store.save(
+                            self._session_key(session.thread_id),
+                            current_session.model_dump(mode="json"),
+                        )
+                    elif (
+                        expected_memory_ids is not None
+                        and current_session.memory_sync_journal[journal_id].expected_memory_ids
+                        != planned_ids
+                    ):
+                        raise ValueError("duplicate material revision has different expected memory IDs")
                     return [], list(revision.evidence_ids), current_session
 
                 next_session = current_session.model_copy(deep=True)
@@ -225,6 +276,23 @@ class FileReportLifecycleStore:
 
                 next_session.evidence_index = known_ids
                 next_session.active_material_revision = revision
+                journal_id = f"memory-sync-{revision.revision_id}"
+                existing_journal = next_session.memory_sync_journal.get(journal_id)
+                if existing_journal is None:
+                    next_session.memory_sync_journal[journal_id] = MemorySyncJournalEntry(
+                        journal_id=journal_id,
+                        material_revision_id=revision.revision_id,
+                        status="pending",
+                        expected_memory_ids=list(expected_memory_ids or []),
+                        **dict(memory_sync_scope or {}),
+                    )
+                elif existing_journal.material_revision_id != revision.revision_id:
+                    raise ValueError("memory sync journal ID belongs to another revision")
+                elif (
+                    expected_memory_ids is not None
+                    and existing_journal.expected_memory_ids != list(expected_memory_ids)
+                ):
+                    raise ValueError("memory sync journal expected IDs do not match")
                 next_session.sequence_number = current_session.sequence_number + 1
                 next_session.updated_at = utc_now_iso()
                 await self.session_store.save(
@@ -239,6 +307,218 @@ class FileReportLifecycleStore:
         if evidence is None:
             raise LifecycleError(ErrorCode.EVIDENCE_NOT_FOUND, "evidence was not found.")
         return evidence
+
+    async def load_material_revision_bundle(
+        self,
+        thread_id: str,
+        owner_user_id: str,
+        revision_id: str,
+    ) -> dict[str, object]:
+        session = await self.load_session(thread_id, owner_user_id)
+        if revision_id not in {
+            entry.material_revision_id for entry in session.memory_sync_journal.values()
+        }:
+            raise LifecycleError(
+                ErrorCode.EVIDENCE_NOT_FOUND,
+                "material revision is not referenced by the session journal",
+            )
+        payload = await self.session_store.load(
+            self._material_revision_key(thread_id, revision_id)
+        )
+        if not payload:
+            raise LifecycleError(
+                ErrorCode.EVIDENCE_NOT_FOUND,
+                "material revision bundle was not found",
+            )
+        MaterialRevision.model_validate(payload.get("revision"))
+        return payload
+
+    async def pending_memory_sync_journals(
+        self, thread_id: str, owner_user_id: str
+    ) -> list[MemorySyncJournalEntry]:
+        session = await self.load_session(thread_id, owner_user_id)
+        return [
+            entry
+            for entry in session.memory_sync_journal.values()
+            if entry.status != "completed"
+        ]
+
+    async def claim_memory_sync_journal(
+        self,
+        thread_id: str,
+        owner_user_id: str,
+        journal_id: str,
+        *,
+        lease_id: str,
+        lease_seconds: int = 120,
+    ) -> MemorySyncJournalEntry | None:
+        if not lease_id.strip():
+            raise ValueError("lease_id is required")
+        if lease_seconds < 1:
+            raise ValueError("lease_seconds must be positive")
+        thread_key = self._thread_key(thread_id)
+        now = datetime.now(UTC)
+        async with self._process_lock:
+            with self.lock.acquire(thread_key):
+                payload = await self.session_store.load(self._session_key(thread_id))
+                if not payload:
+                    raise LifecycleError(ErrorCode.MISSING_ACTIVE_REPORT, "session was not found")
+                session = ReportSession.model_validate(payload)
+                self.check_permission(session, owner_user_id, Permission.WRITE_SESSION)
+                entry = session.memory_sync_journal.get(journal_id)
+                if entry is None:
+                    raise LifecycleError(ErrorCode.EVIDENCE_NOT_FOUND, "memory sync journal was not found")
+                if entry.status == "completed":
+                    return None
+                if bool(entry.lease_id) != bool(entry.lease_expires_at):
+                    raise ValueError("memory sync lease ID and expiry must be set together")
+                if entry.lease_id and entry.lease_id != lease_id:
+                    expires_at = self._parse_memory_sync_lease_expiry(entry.lease_expires_at)
+                    if expires_at > now:
+                        return None
+                claimed = entry.model_copy(update={
+                    "lease_id": lease_id,
+                    "lease_expires_at": (now + timedelta(seconds=lease_seconds)).isoformat(),
+                    "updated_at": utc_now_iso(),
+                })
+                session.memory_sync_journal[journal_id] = claimed
+                session.sequence_number += 1
+                session.updated_at = utc_now_iso()
+                await self.session_store.save(
+                    self._session_key(thread_id), session.model_dump(mode="json")
+                )
+                return claimed
+
+    async def renew_memory_sync_journal_lease(
+        self,
+        thread_id: str,
+        owner_user_id: str,
+        journal_id: str,
+        *,
+        lease_id: str,
+        lease_seconds: int = 120,
+    ) -> MemorySyncJournalEntry:
+        """Extend an unexpired lease while preserving lease fencing semantics."""
+        if not lease_id.strip():
+            raise ValueError("lease_id is required")
+        if lease_seconds < 1:
+            raise ValueError("lease_seconds must be positive")
+        thread_key = self._thread_key(thread_id)
+        now = datetime.now(UTC)
+        async with self._process_lock:
+            with self.lock.acquire(thread_key):
+                payload = await self.session_store.load(self._session_key(thread_id))
+                if not payload:
+                    raise LifecycleError(ErrorCode.MISSING_ACTIVE_REPORT, "session was not found")
+                session = ReportSession.model_validate(payload)
+                self.check_permission(session, owner_user_id, Permission.WRITE_SESSION)
+                entry = session.memory_sync_journal.get(journal_id)
+                if entry is None:
+                    raise LifecycleError(ErrorCode.EVIDENCE_NOT_FOUND, "memory sync journal was not found")
+                if entry.status == "completed":
+                    raise LifecycleError(ErrorCode.PUBLISH_CONFLICT, "completed memory sync cannot renew a lease")
+                if entry.lease_id != lease_id:
+                    raise LifecycleError(ErrorCode.PUBLISH_CONFLICT, "memory sync lease is not owned by caller")
+                expires_at = self._parse_memory_sync_lease_expiry(entry.lease_expires_at)
+                if expires_at <= now:
+                    raise LifecycleError(ErrorCode.PUBLISH_CONFLICT, "memory sync lease has expired")
+                renewed = entry.model_copy(update={
+                    "lease_expires_at": (now + timedelta(seconds=lease_seconds)).isoformat(),
+                    "updated_at": utc_now_iso(),
+                })
+                session.memory_sync_journal[journal_id] = renewed
+                session.sequence_number += 1
+                session.updated_at = utc_now_iso()
+                await self.session_store.save(
+                    self._session_key(thread_id), session.model_dump(mode="json")
+                )
+                return renewed
+
+    async def update_memory_sync_journal(
+        self,
+        thread_id: str,
+        owner_user_id: str,
+        journal_id: str,
+        *,
+        status: str,
+        expected_memory_ids: list[str],
+        stale_memory_ids: list[str] | None = None,
+        memory_sequence: int | None = None,
+        indexed_sequence: int | None = None,
+        vector_uri: str | None = None,
+        last_error: str | None = None,
+        lease_id: str | None = None,
+    ) -> ReportSession:
+        allowed = {
+            "pending": {"pending"},
+            "failed": {"pending", "failed", "memory_committed", "indexed"},
+            "memory_committed": {"pending", "failed", "memory_committed"},
+            "indexed": {"memory_committed", "indexed"},
+            "completed": {"indexed", "completed"},
+        }
+        if status not in allowed:
+            raise ValueError(f"invalid memory sync status: {status}")
+        thread_key = self._thread_key(thread_id)
+        async with self._process_lock:
+            with self.lock.acquire(thread_key):
+                payload = await self.session_store.load(self._session_key(thread_id))
+                if not payload:
+                    raise LifecycleError(ErrorCode.MISSING_ACTIVE_REPORT, "session was not found")
+                session = ReportSession.model_validate(payload)
+                self.check_permission(session, owner_user_id, Permission.WRITE_SESSION)
+                entry = session.memory_sync_journal.get(journal_id)
+                if entry is None:
+                    raise LifecycleError(ErrorCode.EVIDENCE_NOT_FOUND, "memory sync journal was not found")
+                if lease_id is not None and entry.lease_id != lease_id:
+                    raise LifecycleError(ErrorCode.PUBLISH_CONFLICT, "memory sync lease is not owned by caller")
+                if lease_id is not None:
+                    expires_at = self._parse_memory_sync_lease_expiry(entry.lease_expires_at)
+                    if expires_at <= datetime.now(UTC):
+                        raise LifecycleError(ErrorCode.PUBLISH_CONFLICT, "memory sync lease has expired")
+                if list(expected_memory_ids) != entry.expected_memory_ids:
+                    raise LifecycleError(
+                        ErrorCode.SCHEMA_MISMATCH,
+                        "memory sync expected IDs are immutable",
+                    )
+                if entry.status not in allowed[status]:
+                    raise LifecycleError(
+                        ErrorCode.SCHEMA_MISMATCH,
+                        f"invalid memory sync transition: {entry.status} -> {status}",
+                    )
+                session.memory_sync_journal[journal_id] = entry.model_copy(
+                    update={
+                        "status": status,
+                        "expected_memory_ids": list(expected_memory_ids),
+                        "stale_memory_ids": (
+                            list(stale_memory_ids)
+                            if stale_memory_ids is not None
+                            else entry.stale_memory_ids
+                        ),
+                        "memory_sequence": memory_sequence,
+                        "indexed_sequence": indexed_sequence,
+                        "vector_uri": vector_uri,
+                        "last_error": last_error,
+                        "lease_id": None if status in {"completed", "failed"} else entry.lease_id,
+                        "lease_expires_at": None if status in {"completed", "failed"} else entry.lease_expires_at,
+                        "attempts": entry.attempts + 1,
+                        "updated_at": utc_now_iso(),
+                    }
+                )
+                session.sequence_number += 1
+                session.updated_at = utc_now_iso()
+                await self.session_store.save(
+                    self._session_key(thread_id), session.model_dump(mode="json")
+                )
+                return session
+
+    @staticmethod
+    def _parse_memory_sync_lease_expiry(value: str | None) -> datetime:
+        if value is None:
+            raise ValueError("memory sync lease expiry is required")
+        expires_at = datetime.fromisoformat(value)
+        if expires_at.tzinfo is None:
+            raise ValueError("memory sync lease timestamp must be timezone-aware")
+        return expires_at.astimezone(UTC)
 
     async def atomic_publish(
         self,
@@ -286,8 +566,15 @@ class FileReportLifecycleStore:
                     next_session.operation_log_tail = [*next_session.operation_log_tail, published_operation][
                         -self.operation_log_tail_limit :
                     ]
-                    # The session embeds both records; this is the sole publication commit.
                     try:
+                        await self.session_store.save(
+                            self._artifact_key(
+                                session.thread_id,
+                                published_artifact.report_id,
+                                published_artifact.version_id,
+                            ),
+                            published_artifact.model_dump(mode="json"),
+                        )
                         await self.session_store.save(
                             self._session_key(session.thread_id), next_session.model_dump(mode="json")
                         )

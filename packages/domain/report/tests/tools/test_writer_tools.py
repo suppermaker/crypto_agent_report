@@ -19,7 +19,7 @@ from langchain_core.documents import Document
 from crypto_agent_domain.report.capabilities.image_session_read_tool import default_image_session_dir
 from crypto_agent_domain.report.capabilities.writer_artifact_store_tool import default_writer_output_dir
 from crypto_agent_domain.report.tools.core import ToolExecutionContext
-from crypto_agent_domain.report.tools.sessions import FileSessionStore, image_session_key
+from crypto_agent_domain.report.tools.sessions import FileSessionStore, scoped_image_session_key
 from crypto_agent_domain.report.workflows.report_lifecycle.writer.runtime_helpers import build_pictures_context
 from crypto_agent_domain.report.workflows.report_lifecycle.writer.evidence_prefetch import WriterEvidencePrefetcher
 from crypto_agent_domain.report.workflows.report_lifecycle.writer.llm_generator import EVIDENCE_SECURITY_POLICY
@@ -40,10 +40,10 @@ def test_writer_artifact_store_init_load_save(tmp_path: Path) -> None:
                 "output_dir": str(tmp_path),
                 "force_clear": True,
             },
-            ToolExecutionContext(allowed_roots=[str(tmp_path)]),
+            ToolExecutionContext(tenant_id="tenant-a", user_id="user-a", thread_id="thread:1", allowed_roots=[str(tmp_path)]),
         )
         path = init_result.result.data.path
-        assert Path(path).name.startswith("data_thread_1--")
+        assert Path(path).name.startswith("data_writer--")
 
         await executor.execute(
             WriterArtifactStoreTool.name,
@@ -99,7 +99,7 @@ def test_writer_artifact_store_rejects_paths_outside_allowed_roots(tmp_path: Pat
 
 
 def test_writer_artifact_store_default_dir_points_to_writer_output() -> None:
-    assert default_writer_output_dir().as_posix().endswith("/report/workflows/report_lifecycle/output/writer")
+    assert default_writer_output_dir().as_posix().endswith("/output/writer")
 
 
 def test_dependency_context_tool_builds_batches_from_explicit_map() -> None:
@@ -169,7 +169,7 @@ def test_image_session_read_tool_reads_context_from_session_store(tmp_path: Path
     async def run() -> None:
         store = FileSessionStore(tmp_path)
         await store.save(
-            image_session_key("thread:1"),
+            scoped_image_session_key("tenant-a", "user-a", "thread:1"),
             {
                 "var_A_1_images": [
                     {"display_title": "图A.1-1 机房门禁"},
@@ -185,7 +185,7 @@ def test_image_session_read_tool_reads_context_from_session_store(tmp_path: Path
         result = await executor.execute(
             ImageSessionReadTool.name,
             {"thread_id": "thread:1", "picture_vars": ["var_A_1_images", "var_A_2_images"]},
-            ToolExecutionContext(session_store=store),
+            ToolExecutionContext(tenant_id="tenant-a", user_id="user-a", thread_id="thread:1", session_store=store),
         )
 
         assert result.result.data.matched_vars == ["var_A_1_images"]
@@ -199,7 +199,7 @@ def test_writer_picture_context_uses_session_store(tmp_path: Path) -> None:
     async def prepare() -> FileSessionStore:
         store = FileSessionStore(tmp_path)
         await store.save(
-            image_session_key("thread:legacy"),
+            scoped_image_session_key("tenant-a", "user-a", "thread:legacy"),
             {
                 "var_A_1_images": [
                     {"display_title": "图A.1-1 机房门禁"},
@@ -215,6 +215,8 @@ def test_writer_picture_context_uses_session_store(tmp_path: Path) -> None:
         "thread:legacy",
         ["var_A_1_images", "var_A_2_images"],
         session_store=store,
+        tenant_id="tenant-a",
+        user_id="user-a",
     )
 
     assert "图A.1-1 机房门禁" in context
@@ -222,7 +224,7 @@ def test_writer_picture_context_uses_session_store(tmp_path: Path) -> None:
 
 
 def test_image_session_default_dir_points_to_image_node_sessions() -> None:
-    assert default_image_session_dir().as_posix().endswith("/report/workflows/image/nodes/sessions_data")
+    assert default_image_session_dir().as_posix().endswith("/output/image_sessions")
 
 
 def test_score_summary_tool_calculates_section_7() -> None:
@@ -305,6 +307,7 @@ def test_chapter_evidence_retrieval_returns_typed_source_evidence() -> None:
             "chapter_evidence_retrieval",
             {
                 "corpus_id": "corpus-products",
+                "retrieval_mode": "vector",
                 "chapters": [
                     {
                         "chapter_id": "section_2_4_3",

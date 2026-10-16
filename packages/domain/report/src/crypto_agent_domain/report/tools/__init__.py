@@ -66,6 +66,14 @@ _CAPABILITY_EXPORTS = {
     "WriterArtifactStoreOutput",
     "WriterArtifactStoreTool",
     "WriterArtifactStoreToolClass",
+    "MemoryReadInput",
+    "MemoryRecordOutput",
+    "MemorySearchInput",
+    "MemorySearchOutput",
+    "MemoryWriteInput",
+    "MemoryReadTool",
+    "MemorySearchTool",
+    "MemoryWriteTool",
 }
 _INTEGRATION_EXPORTS = {
     "ChatModelSpec",
@@ -88,6 +96,7 @@ _REGISTRY_EXPORTS = {
     "build_material_tool_registry",
     "build_orchestrator_public_tool_registry",
     "build_writer_tool_registry",
+    "build_memory_tool_registry",
 }
 _AGENT_TOOL_EXPORTS = {"ImageAgentInput", "ImageAgentOutput", "ImageAgentTool", "ImageAgentToolClass"}
 _FILE_TOOL_EXPORTS = {"FileReadInput", "FileReadOutput", "FileReadTool", "FileReadToolClass"}

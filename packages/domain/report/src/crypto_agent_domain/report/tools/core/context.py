@@ -38,7 +38,10 @@ class ToolExecutionContext(BaseModel):
 
     model_config = ConfigDict(arbitrary_types_allowed=True, extra="allow")
 
+    tenant_id: str | None = None
     thread_id: str | None = None
+    report_id: str | None = None
+    version_id: str | None = None
     user_id: str | None = None
     allowed_roots: list[str] = Field(default_factory=list)
     message_content: Any = None
@@ -50,6 +53,9 @@ class ToolExecutionContext(BaseModel):
     session_store: Any = None
     runtime: Any = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+    tool_timeout_seconds: float | None = Field(default=None, gt=0)
+    max_tool_calls: int | None = Field(default=None, ge=1)
+    idempotency_key: str | None = None
 
     @classmethod
     def from_mapping(cls, value: dict[str, Any] | "ToolExecutionContext" | None) -> "ToolExecutionContext":

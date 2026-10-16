@@ -5,6 +5,7 @@ from pathlib import Path
 from crypto_agent_domain.report.agent import REPORTAgent
 from crypto_agent_domain.report.domain.report_prompt_loader import PROMPTS_DIR, load_prompt
 from crypto_agent_domain.report.tools.registries import (
+    build_memory_tool_registry,
     build_default_tool_registry,
     build_material_tool_registry,
     build_writer_tool_registry,
@@ -92,6 +93,9 @@ def test_registry_tool_names_are_unchanged() -> None:
         "file_read",
         "image_agent_tool",
         "image_session_read",
+        "memory_read",
+        "memory_search",
+        "memory_write",
         "score_summary",
         "structured_info_extract",
         "writer_artifact_store",
@@ -108,6 +112,12 @@ def test_registry_tool_names_are_unchanged() -> None:
         "image_session_read",
         "score_summary",
         "writer_artifact_store",
+    ]
+    assert sorted(build_memory_tool_registry()._tools) == [
+        "artifact_read",
+        "memory_read",
+        "memory_search",
+        "memory_write",
     ]
 
 

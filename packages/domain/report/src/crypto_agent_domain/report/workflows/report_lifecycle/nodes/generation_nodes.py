@@ -7,9 +7,13 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
 
 from crypto_agent_domain.report.tools import build_default_report_client_provider
+from crypto_agent_domain.report.domain.report_memory import MemoryNamespace, ReportMemoryService
+from crypto_agent_domain.report.tools.sessions import FileSessionStore
+from ..services.invalidation import compute_impacted_chapters
+from ..services.planning import require_chapter_schema
 
 from ..context import ReportState
-from ..runtime_config import _configurable, _lifecycle_runtime_config, _writer_max_concurrency
+from ..runtime_config import _build_lifecycle_store, _configurable, _lifecycle_runtime_config, _writer_max_concurrency
 from ..services import (
     ChapterWritingInput,
     ChapterWritingService,
@@ -163,6 +167,31 @@ async def write_chapters_node(state: ReportState, config: RunnableConfig) -> dic
     if generation_mode == "with_llm" and writer_llm is None:
         writer_llm = build_default_report_client_provider().build_writer_llm()
     await _emit_content("开始生成报告正文...\n", config)
+    target_chapter_ids = None
+    stale_ids = list(state.get("stale_memory_ids") or [])
+    if stale_ids:
+        namespace = MemoryNamespace(
+            tenant_id=str(state.get("tenant_id") or cfg.get("tenant_id") or "").strip(),
+            owner_user_id=str(state.get("owner_user_id") or cfg.get("user_id") or "").strip(),
+            thread_id=str(state.get("thread_id") or cfg.get("thread_id") or "").strip(),
+            report_id=state.get("active_report_id"), version_id=state.get("active_version_id"),
+        )
+        memory_service = ReportMemoryService(_build_lifecycle_store(_lifecycle_runtime_config(state, config)).session_store)
+        memory_state = await memory_service.load_state(namespace)
+        missing_stale_ids = sorted(set(stale_ids).difference(memory_state.records))
+        if missing_stale_ids:
+            raise ValueError(f"stale memory IDs are missing from authority: {missing_stale_ids}")
+        stale_records = [memory_state.records[memory_id] for memory_id in stale_ids]
+        current_artifact = session.report_index.get(session.active_version_id or "")
+        section_index = current_artifact.section_index if current_artifact else {}
+        target_chapter_ids = compute_impacted_chapters(
+            stale_records=stale_records,
+            section_index=section_index,
+            dependency_map=dict(state.get("dependency_map") or {}),
+        )
+        if not target_chapter_ids:
+            raise ValueError("stale material did not map to any report chapter")
+        await _emit_content(f"检测到材料变更，仅重写受影响章节：{', '.join(target_chapter_ids)}\n", config)
     result = await ChapterWritingService().write(
         session,
         ChapterWritingInput(
@@ -172,11 +201,20 @@ async def write_chapters_node(state: ReportState, config: RunnableConfig) -> dic
             initial_generated_data=dict(state.get("initial_generated_data") or cfg.get("initial_generated_data") or {}),
             writer_output_dir=cfg.get("writer_output_dir") or state.get("writer_output_dir"),
             generation_mode=generation_mode,
+            target_chapter_ids=target_chapter_ids,
+            generated_data_path=(
+                state.get("generated_data_path")
+                or (current_artifact.generated_data_path if target_chapter_ids and current_artifact else None)
+            ),
+            force_clear=target_chapter_ids is None,
             max_concurrency=_writer_max_concurrency(state, cfg),
             writer_llm=writer_llm,
+            writer_llm_routes=dict(cfg.get("writer_llm_routes") or {}),
             session_store=cfg.get("image_session_store"),
             retrieval_runtime=cfg.get("retrieval_runtime"),
             progress_callback=progress,
+            max_model_calls=cfg.get("report_max_model_calls"),
+            max_total_tokens=cfg.get("report_max_total_tokens"),
         ),
     )
     if result.status != "succeeded":
@@ -195,10 +233,14 @@ async def write_chapters_node(state: ReportState, config: RunnableConfig) -> dic
         "generated_data_path": result.data["generated_data_path"],
         "generated_content": result.data["generated_data"],
         "writer_batches": result.data["writer_batches"],
+        "section_dependency_map": dict(state.get("dependency_map") or {}),
         "section_evidence_map": result.data.get("section_evidence_map", {}),
         "retrieval_manifest_path": result.data.get("retrieval_manifest_path"),
         "chapter_evidence_bundles": result.data.get("chapter_evidence_bundles", {}),
         "evidence_quality_reports": result.data.get("evidence_quality_reports", {}),
+        "model_usage": result.data.get("model_usage", []),
+        "model_calls": result.data.get("model_calls", 0),
+        "accounted_tokens": result.data.get("accounted_tokens", 0),
         "process_logs_fold_open": True,
     }
 
@@ -243,6 +285,12 @@ async def audit_report_node(state: ReportState, config: RunnableConfig) -> dict[
                 **dict(state.get("key_info") or cfg.get("key_info") or {}),
                 **dict(state.get("generated_content") or {}),
             },
+            evidence_quality_reports=dict(state.get("evidence_quality_reports") or {}),
+            required_evidence_chapter_ids=sorted(
+                chapter_id
+                for chapter_id in dict(state.get("generated_content") or {})
+                if require_chapter_schema(chapter_id).evidence_requirements
+            ),
         )
     )
     if result.status != "succeeded":

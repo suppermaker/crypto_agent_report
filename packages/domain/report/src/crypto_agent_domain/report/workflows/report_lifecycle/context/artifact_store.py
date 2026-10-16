@@ -1,9 +1,15 @@
 from __future__ import annotations
 
 import json
+import asyncio
+import re
 from typing import Any
 
 from crypto_agent_domain.report.tools.sessions import ToolSessionStore
+from crypto_agent_domain.report.domain.report_memory import (
+    MemoryNamespace,
+    ReportMemoryArtifactStore,
+)
 
 OFFLOAD_THRESHOLD_BYTES = 2048
 MAX_SUMMARY_CHARS = 500
@@ -17,8 +23,17 @@ async def store_tool_result(
     thread_id: str,
     session_store: ToolSessionStore,
     chapter_summary_schemas: dict[str, dict[str, Any]] | None = None,
+    namespace: MemoryNamespace | None = None,
+    object_store: Any = None,
+    manifest_store: ToolSessionStore | None = None,
 ) -> dict[str, Any]:
     """保存单次工具调用结果，返回可写入 state.ctx_artifacts 的条目。"""
+    if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,200}", tool_call_id):
+        raise ValueError("tool_call_id must be a safe opaque identifier")
+    if (namespace is None) != (object_store is None):
+        raise ValueError("namespace and object_store must be configured together")
+    if object_store is not None and manifest_store is None:
+        raise ValueError("authoritative manifest_store is required for remote artifacts")
     entry = {
         "tool_call_id": tool_call_id,
         "tool_name": tool_name,
@@ -30,6 +45,20 @@ async def store_tool_result(
     if len(raw_result.encode("utf-8")) >= OFFLOAD_THRESHOLD_BYTES:
         key = f"ctx_artifacts/{thread_id}/{tool_call_id}"
         await session_store.save(key, {"raw": raw_result, "tool_name": tool_name, "chapter_id": chapter_id})
+        if namespace is not None and object_store is not None:
+            artifact_store = ReportMemoryArtifactStore(object_store)
+            artifact = await asyncio.to_thread(
+                artifact_store.put_json,
+                namespace,
+                "tool-results",
+                {"raw": raw_result, "tool_name": tool_name, "chapter_id": chapter_id},
+            )
+            manifest = artifact_store.build_manifest(namespace, "tool-results", artifact)
+            await manifest_store.save(
+                f"report_memory/{namespace.namespace_id}/artifacts/{manifest.artifact_id}",
+                manifest.to_dict(),
+            )
+            entry["artifact_id"] = manifest.artifact_id
         entry["path"] = key
         entry["inline"] = False
     return entry

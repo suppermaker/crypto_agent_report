@@ -59,7 +59,6 @@ class DefaultOrchestratorContextProvider(ContextProvider):
             )
         )
         thread_id = self._first_present(
-            runtime_params.get("thread_id"),
             configurable.get("thread_id"),
             runtime_state.get("thread_id"),
         )
@@ -82,8 +81,11 @@ class DefaultOrchestratorContextProvider(ContextProvider):
         if ctx_buffer:
             context_snapshot["ctx_buffer"] = ctx_buffer
         return ToolExecutionContext(
+            tenant_id=self._first_present(configurable.get("tenant_id"), runtime_state.get("tenant_id")),
             thread_id=thread_id,
-            user_id=self._first_present(configurable.get("user_id"), runtime_state.get("user_id")),
+            report_id=self._first_present(configurable.get("report_id"), runtime_state.get("active_report_id"), runtime_state.get("report_id")),
+            version_id=self._first_present(configurable.get("version_id"), runtime_state.get("active_version_id")),
+            user_id=self._first_present(configurable.get("user_id"), runtime_state.get("owner_user_id"), runtime_state.get("user_id")),
             allowed_roots=[os.getcwd()],
             message_content=message_content,
             file_list=file_list,
@@ -101,7 +103,7 @@ class DefaultOrchestratorContextProvider(ContextProvider):
         """
         args = dict(raw_args)
         if tool_name == "image_agent_tool":
-            args["thread_id"] = args.get("thread_id") or context.thread_id
+            args["thread_id"] = context.thread_id
             args["message_content"] = args.get("message_content", context.message_content)
             args["file_list"] = args.get("file_list") or [item.model_dump(mode="python") for item in context.file_list]
             args["file_content"] = args.get("file_content") or [

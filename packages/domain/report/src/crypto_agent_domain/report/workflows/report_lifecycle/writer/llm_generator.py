@@ -9,6 +9,14 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from crypto_agent_domain.report.tools import ToolExecutionContext
 from crypto_agent_domain.report.domain.report_prompt_loader import load_prompt
 from crypto_agent_domain.report.integrations import request_structured_output
+from crypto_agent_domain.report.integrations.usage import (
+    ModelBudgetExceeded,
+    ModelUsageBudget,
+    elapsed_since,
+    model_name,
+    started_at,
+)
+from crypto_agent_domain.report.token_budget import estimate_tokens
 from crypto_agent_domain.report.domain.report_retrieval import ChapterEvidenceBundle
 from crypto_agent_domain.report.domain.report_schema import validate_prompt_output
 
@@ -56,6 +64,7 @@ class LLMChapterGenerator:
         chapter_title: str,
         progress_callback: Any,
         evidence_bundle: ChapterEvidenceBundle | None = None,
+        usage_budget: ModelUsageBudget,
     ) -> dict[str, Any]:
         schema = require_chapter_schema(chapter_id)
         if not schema.prompts:
@@ -79,7 +88,28 @@ class LLMChapterGenerator:
             ]
 
             async def invoke(request_messages: list[Any]) -> str:
-                response = await writer_llm.ainvoke(request_messages, config={"callbacks": []})
+                estimated_input_tokens = sum(estimate_tokens(str(item.content)) for item in request_messages)
+                await usage_budget.reserve_call(estimated_input_tokens=estimated_input_tokens)
+                start = started_at()
+                response = None
+                try:
+                    response = await writer_llm.ainvoke(request_messages, config={"callbacks": []})
+                except Exception as exc:
+                    await usage_budget.record(
+                        operation=f"chapter_writer:{chapter_id}:{prompt_name}",
+                        model=model_name(writer_llm),
+                        elapsed_seconds=elapsed_since(start),
+                        error=exc,
+                        estimated_input_tokens=estimated_input_tokens,
+                    )
+                    raise
+                await usage_budget.record(
+                    operation=f"chapter_writer:{chapter_id}:{prompt_name}",
+                    model=model_name(writer_llm),
+                    elapsed_seconds=elapsed_since(start),
+                    response=response,
+                    estimated_input_tokens=estimated_input_tokens,
+                )
                 return str(response.content)
 
             def validate(raw: str) -> dict[str, Any]:
@@ -118,6 +148,8 @@ class LLMChapterGenerator:
                     on_transport_retry=on_transport_retry,
                     on_validation_retry=on_validation_retry,
                 )
+            except ModelBudgetExceeded:
+                raise
             except Exception as exc:
                 raise ChapterWritingError(
                     chapter_id,

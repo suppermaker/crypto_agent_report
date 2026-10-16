@@ -14,6 +14,7 @@ class ReportState(TypedDict, total=False):
     """Canonical state contract shared by the report root graph and all subgraphs."""
 
     messages: Annotated[list[Any], add_messages]
+    tenant_id: str
     thread_id: str
     owner_user_id: str
     user_input: str
@@ -44,6 +45,7 @@ class ReportState(TypedDict, total=False):
     material_text_sources: Annotated[list[Any], replace]
     material_evidence_ids: Annotated[list[str], replace]
     material_ingestion_result: Annotated[dict[str, Any], replace]
+    stale_memory_ids: Annotated[list[str], replace]
     structured_extract_enabled: Annotated[bool, replace]
 
     key_info: Annotated[dict[str, Any], replace]
@@ -74,9 +76,13 @@ class ReportState(TypedDict, total=False):
     initial_generated_data: Annotated[dict[str, Any], replace]
     chapter_ids: Annotated[list[str], replace]
     section_evidence_map: Annotated[dict[str, list[str]], replace]
+    section_dependency_map: Annotated[dict[str, list[str]], replace]
     retrieval_manifest_path: Annotated[str, replace]
     chapter_evidence_bundles: Annotated[dict[str, Any], replace]
     evidence_quality_reports: Annotated[dict[str, Any], replace]
+    model_usage: Annotated[list[dict[str, Any]], replace]
+    model_calls: Annotated[int, replace]
+    accounted_tokens: Annotated[int, replace]
     extraction_quality_report: Annotated[dict[str, Any], replace]
     audit_result: Annotated[Any, replace]
     report_context: Annotated[dict[str, Any], replace]

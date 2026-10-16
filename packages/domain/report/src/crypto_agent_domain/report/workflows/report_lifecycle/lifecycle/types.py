@@ -182,6 +182,7 @@ class AuditResult(BaseModel):
     passed: bool
     integrity_passed: bool
     consistency_passed: bool
+    evidence_passed: bool = True
     issues: list[AuditIssue] = Field(default_factory=list)
     audit_ref: str | None = None
 
@@ -221,6 +222,29 @@ class ReportOperation(BaseModel):
     finished_at: str | None = None
 
 
+class MemorySyncJournalEntry(BaseModel):
+    journal_id: str
+    tenant_id: str = ""
+    owner_user_id: str = ""
+    thread_id: str = ""
+    report_id: str | None = None
+    version_id: str | None = None
+    planner_version: str = "material-facts-v1"
+    material_revision_id: str
+    status: Literal["pending", "failed", "memory_committed", "indexed", "completed"] = "pending"
+    expected_memory_ids: list[str] = Field(default_factory=list)
+    stale_memory_ids: list[str] = Field(default_factory=list)
+    memory_sequence: int | None = None
+    indexed_sequence: int | None = None
+    vector_uri: str | None = None
+    attempts: int = 0
+    last_error: str | None = None
+    lease_id: str | None = None
+    lease_expires_at: str | None = None
+    created_at: str = Field(default_factory=utc_now_iso)
+    updated_at: str = Field(default_factory=utc_now_iso)
+
+
 class ReportSession(BaseModel):
     thread_id: str
     owner_user_id: str
@@ -232,6 +256,7 @@ class ReportSession(BaseModel):
     active_material_revision: MaterialRevision | None = None
     operation_log_tail: list[ReportOperation] = Field(default_factory=list)
     operation_index: dict[str, ReportOperation] = Field(default_factory=dict)
+    memory_sync_journal: dict[str, MemorySyncJournalEntry] = Field(default_factory=dict)
     operation_count: int = 0
     sequence_number: int = 0
     updated_at: str = Field(default_factory=utc_now_iso)

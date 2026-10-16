@@ -5,7 +5,7 @@ import re
 from typing import Any
 
 from crypto_agent_domain.report.integrations import ReportHttpClient, build_default_report_client_provider
-from ...sessions import ToolSessionStore, image_session_key
+from ...sessions import ToolSessionStore, scoped_image_session_key
 from .clients import call_qwen_vl, extract_all_images_from_message, extract_images_from_stream
 from .constants import (
     CRYPTO_AGENT_SECRET,
@@ -23,9 +23,9 @@ from .utils import (
 )
 
 
-def _session_key(thread_id: str) -> str:
-    """把运行时 thread_id 映射为 ToolSessionStore 使用的稳定逻辑 key。"""
-    return image_session_key(thread_id)
+def _session_key(tenant_id: str, user_id: str, thread_id: str) -> str:
+    """Map trusted execution identity to the physical session key."""
+    return scoped_image_session_key(tenant_id, user_id, thread_id)
 
 
 def _get_or_init_list(storage: dict[str, Any], var_name: str) -> list[dict[str, Any]]:
@@ -156,6 +156,8 @@ async def run_image_agent(
     http_client: ReportHttpClient | None = None,
     on_progress=None,
     allowed_roots: list[str] | None = None,
+    tenant_id: str | None = None,
+    user_id: str | None = None,
 ) -> ImageAgentOutput:
     """主流程：收集图片、去重、分析、落盘并生成摘要。"""
     client = http_client or build_default_report_client_provider().http
@@ -170,7 +172,7 @@ async def run_image_agent(
             "force_extract_mode": args.force_extract_mode,
         },
     )
-    session_key = _session_key(args.thread_id)
+    session_key = _session_key(tenant_id or "", user_id or "", args.thread_id or "")
     session_file = session_store.path_for(session_key)
     storage = await session_store.load(session_key)
     init_complex_vars(storage)

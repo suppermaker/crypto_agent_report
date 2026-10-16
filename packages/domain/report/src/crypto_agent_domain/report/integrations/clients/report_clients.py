@@ -97,6 +97,10 @@ DASHSCOPE_OPENAI_CLIENT = OpenAICompatibleSpec(
 )
 DASHSCOPE_EMBEDDING_MODEL = EmbeddingModelSpec(model="text-embedding-v3")
 REPORT_MILVUS_VECTOR_STORE = MilvusVectorStoreSpec()
+REPORT_MEMORY_MILVUS_VECTOR_STORE = MilvusVectorStoreSpec(
+    collection_name="report_memory",
+    schema_version="report-memory-v1",
+)
 
 
 def report_vector_index_version(
@@ -239,6 +243,10 @@ class ReportVectorStoreRuntime:
         manifest_path = Path(f"{target}.manifest.json")
         expected_manifest = {
             "segment_ids": sorted(metadata["segment_id"] for metadata in metadatas),
+            "segments": sorted(
+                ({"metadata": metadata, "text": text} for metadata, text in zip(metadatas, texts, strict=True)),
+                key=lambda item: item["metadata"]["segment_id"],
+            ),
             "index_fingerprint": hashlib.sha256(
                 json.dumps(
                     sorted(
@@ -421,6 +429,9 @@ class ReportClientProvider:
 
     def build_document_vector_store_runtime(self) -> ReportVectorStoreRuntime:
         return self.build_vector_store_runtime(REPORT_MILVUS_VECTOR_STORE)
+
+    def build_memory_vector_store_runtime(self) -> ReportVectorStoreRuntime:
+        return self.build_vector_store_runtime(REPORT_MEMORY_MILVUS_VECTOR_STORE)
 
 
 def build_default_report_client_provider() -> ReportClientProvider:

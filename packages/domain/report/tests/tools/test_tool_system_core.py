@@ -22,6 +22,7 @@ from crypto_agent_domain.report.tools.sessions import (
     image_session_key,
     load_report_image_session,
     report_image_session_path,
+    scoped_image_session_key,
     save_report_image_session,
 )
 
@@ -135,7 +136,9 @@ def test_report_image_session_key_rejects_missing_or_placeholder_thread_id() -> 
 
 
 def test_report_image_session_cleanup_uses_store_root(tmp_path: Path) -> None:
-    old_file = tmp_path / "old.json"
+    nested = tmp_path / "tenant" / "user"
+    nested.mkdir(parents=True)
+    old_file = nested / "old.json"
     old_file.write_text("{}", encoding="utf-8")
     old_time = time.time() - 10_000
     os.utime(old_file, (old_time, old_time))
@@ -148,3 +151,114 @@ def test_report_image_session_cleanup_uses_store_root(tmp_path: Path) -> None:
     assert deleted_count == 1
     assert not old_file.exists()
     assert recent_file.exists()
+
+
+def test_scoped_image_session_key_isolates_tenant_and_user() -> None:
+    baseline = scoped_image_session_key("tenant-a", "user-a", "thread-a")
+    assert baseline != scoped_image_session_key("tenant-b", "user-a", "thread-a")
+    assert baseline != scoped_image_session_key("tenant-a", "user-b", "thread-a")
+    assert baseline != scoped_image_session_key("tenant-a", "user-a", "thread-b")
+
+
+
+def test_executor_enforces_deadline_and_call_budget() -> None:
+    from pydantic import BaseModel
+
+    from crypto_agent_domain.report.tools.base import ToolResult
+    from crypto_agent_domain.report.tools.core import BaseTool, ToolBudgetExceededError, ToolTimeoutError
+    from crypto_agent_domain.report.tools.core.registry import ToolRegistry
+
+    class Input(BaseModel):
+        value: int
+
+    class Output(BaseModel):
+        value: int
+
+    class SlowReadTool(BaseTool[Input, Output]):
+        name = "slow_read"
+        input_model = Input
+        output_model = Output
+        is_read_only = True
+        is_concurrency_safe = True
+
+        async def execute(self, args, context):
+            await asyncio.sleep(0.05)
+            return ToolResult(data=Output(value=args.value))
+
+    async def run() -> None:
+        registry = ToolRegistry()
+        registry.register(SlowReadTool())
+        executor = ToolExecutor(registry)
+        with pytest.raises(ToolTimeoutError):
+            await executor.execute(
+                "slow_read",
+                {"value": 1},
+                ToolExecutionContext(thread_id="thread", tool_timeout_seconds=0.001),
+            )
+        with pytest.raises(ToolBudgetExceededError):
+            await executor.execute(
+                "slow_read",
+                {"value": 2},
+                ToolExecutionContext(thread_id="thread", max_tool_calls=1),
+            )
+
+    asyncio.run(run())
+
+
+def test_executor_deduplicates_read_only_and_idempotent_write_calls() -> None:
+    from pydantic import BaseModel
+
+    from crypto_agent_domain.report.tools.base import ToolResult
+    from crypto_agent_domain.report.tools.core import BaseTool
+    from crypto_agent_domain.report.tools.core.registry import ToolRegistry
+
+    class Input(BaseModel):
+        value: int
+
+    class Output(BaseModel):
+        executions: int
+
+    class CountingTool(BaseTool[Input, Output]):
+        name = "counting"
+        input_model = Input
+        output_model = Output
+        is_read_only = True
+        is_concurrency_safe = True
+
+        def __init__(self) -> None:
+            self.executions = 0
+
+        async def execute(self, args, context):
+            self.executions += 1
+            return ToolResult(data=Output(executions=self.executions))
+
+    class WriteTool(CountingTool):
+        name = "write_counting"
+        is_read_only = False
+
+    async def run() -> None:
+        registry = ToolRegistry()
+        read = CountingTool()
+        write = WriteTool()
+        registry.register(read)
+        registry.register(write)
+        executor = ToolExecutor(registry)
+        context = ToolExecutionContext(tenant_id="tenant", user_id="user", thread_id="thread", version_id="v1")
+
+        first = await executor.execute("counting", {"value": 1}, context)
+        second = await executor.execute("counting", {"value": 1}, context)
+        assert read.executions == 1
+        assert first.metadata["cache_hit"] is False
+        assert second.metadata["cache_hit"] is True
+
+        await executor.execute("write_counting", {"value": 1}, context)
+        await executor.execute("write_counting", {"value": 1}, context)
+        assert write.executions == 2
+
+        idempotent = context.model_copy(update={"idempotency_key": "operation-1"})
+        await executor.execute("write_counting", {"value": 2}, idempotent)
+        cached = await executor.execute("write_counting", {"value": 2}, idempotent)
+        assert write.executions == 3
+        assert cached.metadata["cache_hit"] is True
+
+    asyncio.run(run())

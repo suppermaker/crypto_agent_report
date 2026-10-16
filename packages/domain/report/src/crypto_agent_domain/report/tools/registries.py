@@ -5,11 +5,15 @@ from .core import ToolRegistry
 from .file_tools import FileReadTool
 from crypto_agent_domain.report.capabilities import (
     AttachmentInfoTool,
+    ArtifactReadTool,
     ChapterEvidenceRetrievalTool,
     CoreInfoChapterMapTool,
     DependencyContextTool,
     DocumentEmbeddingTool,
     ImageSessionReadTool,
+    MemoryReadTool,
+    MemorySearchTool,
+    MemoryWriteTool,
     ScoreSummaryTool,
     StructuredInfoExtractTool,
     WriterArtifactStoreTool,
@@ -29,6 +33,9 @@ def build_default_tool_registry() -> ToolRegistry:
     registry.register(WriterArtifactStoreTool)
     registry.register(ImageSessionReadTool)
     registry.register(ScoreSummaryTool)
+    registry.register(MemoryReadTool)
+    registry.register(MemorySearchTool)
+    registry.register(MemoryWriteTool)
     return registry
 
 
@@ -50,6 +57,17 @@ def build_writer_tool_registry() -> ToolRegistry:
     registry.register(WriterArtifactStoreTool)
     registry.register(ImageSessionReadTool)
     registry.register(ScoreSummaryTool)
+    return registry
+
+
+
+
+def build_memory_tool_registry() -> ToolRegistry:
+    registry = ToolRegistry()
+    registry.register(MemoryReadTool)
+    registry.register(MemorySearchTool)
+    registry.register(MemoryWriteTool)
+    registry.register(ArtifactReadTool)
     return registry
 
 

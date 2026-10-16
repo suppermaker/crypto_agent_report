@@ -17,6 +17,8 @@ from crypto_agent_domain.report.domain.material_extraction import FieldGroup, Te
 from crypto_agent_domain.report.domain.pipeline_snapshot import build_pipeline_snapshot
 from crypto_agent_domain.report.domain.material_extraction.quality import ExtractionQualityReport
 from crypto_agent_domain.report.domain.report_preprocessor import info_json
+from crypto_agent_domain.report.domain.report_memory import MemoryNamespace, ReportMemoryService
+from crypto_agent_domain.report.domain.report_memory.material_facts import derive_field_provenance, plan_material_records
 from crypto_agent_domain.report.domain.assessment_objects import build_assessment_objects
 
 from ..lifecycle import (
@@ -411,15 +413,55 @@ class MaterialIngestionService:
             quality_report=(extract_payload.quality_report if extract_payload is not None else None),
         )
         result.model_dump(mode="json")
+        memory_namespace = MemoryNamespace(
+            tenant_id=str(payload.context_state.get("tenant_id") or "crypto_agent"),
+            owner_user_id=session.owner_user_id,
+            thread_id=session.thread_id,
+            report_id=session.active_report_id,
+            version_id=session.active_version_id,
+        )
+        memory_service = ReportMemoryService(self.lifecycle_store.session_store)
+        planned_records = plan_material_records(
+            memory_service,
+            memory_namespace,
+            {
+                "key_info": key_info,
+                "core_info": core_info,
+                "system_key_info_chapter2": system_key_info_chapter2,
+                "assessment_object_registry": assessment_object_registry,
+            },
+            source_refs=sorted({source.source_ref for source in payload.text_sources}),
+            evidence_ids=[item.evidence_id for item in evidence_batch],
+            field_provenance=derive_field_provenance(
+                {
+                    "key_info": key_info,
+                    "core_info": core_info,
+                    "system_key_info_chapter2": system_key_info_chapter2,
+                    "assessment_object_registry": assessment_object_registry,
+                },
+                structured_snapshot.model_dump(mode="json") if structured_snapshot is not None else None,
+                [source.model_dump(mode="json") for source in payload.text_sources],
+                [item.model_dump(mode="json") for item in evidence_batch],
+            ),
+        )
         await _notify(payload.progress_callback, "正在原子登记材料版本...")
         evidence_ids, duplicate_ids, updated_session = await self.lifecycle_store.atomic_upsert_evidence_batch(
             session,
             revision,
             evidence_batch,
             structured_snapshot,
+            expected_memory_ids=[record.memory_id for record in planned_records],
+            memory_sync_scope={
+                "tenant_id": str(payload.context_state.get("tenant_id") or "crypto_agent"),
+                "owner_user_id": session.owner_user_id,
+                "thread_id": session.thread_id,
+                "report_id": session.active_report_id,
+                "version_id": session.active_version_id,
+            },
         )
         session.evidence_index = updated_session.evidence_index
         session.active_material_revision = updated_session.active_material_revision
+        session.memory_sync_journal = updated_session.memory_sync_journal
         session.sequence_number = updated_session.sequence_number
         session.updated_at = updated_session.updated_at
         result.evidence_ids = evidence_ids

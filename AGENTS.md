@@ -1,0 +1,36 @@
+# CryptoAgent Engineering Invariants
+
+## Report memory
+
+- LangGraph checkpoints recover execution; they are not business memory.
+- `ReportMemoryService` and lifecycle session JSON are authoritative state.
+- Milvus-Lite is a derived, rebuildable semantic index.
+- MinIO stores immutable content-addressed artifacts, never mutable session pointers.
+- Production requires real tenant, user and thread identity. Placeholder IDs are forbidden.
+- Memory writes require provenance and every generated report fact must reference evidence or a source event.
+- Memory conflicts and stale facts block publication until explicitly resolved or superseded.
+- Namespace removal must use `ReportMemoryDeletionCoordinator`; its durable journal
+  is the retry authority for memory tombstones, lifecycle files, Milvus-Lite,
+  MinIO artifacts, and identity-scoped checkpoints. Never bypass its path and
+  namespace-containment checks.
+- Material memory synchronization uses the lifecycle journal state machine:
+  `pending -> memory_committed -> indexed -> completed`.
+- Storage and model errors must propagate. Do not replace failures with empty results or local fallback.
+- File-backed authority requires Linux/POSIX and a persistent filesystem shared by all workers serving one conversation.
+- Any change to memory schema, checkpoint semantics, artifact layout or deployment assumptions must update this file and `packages/domain/report/docs/report_memory_architecture.md`.
+
+## Gateway identity and downloads
+
+- Backend chat and report download routes are fail-closed unless `CRYPTO_AGENT_AUTH_SECRET` is configured.
+- The gateway HMAC covers method, request target, timestamp, request ID, tenant, user, and the SHA-256 body digest; replay IDs are claimed atomically in `CRYPTO_AGENT_AUTH_REPLAY_ROOT`.
+- Signed tenant/user identity is authoritative. Request metadata may assert the user but cannot select or override it.
+- Published report downloads use owner-scoped opaque artifact IDs from `ReportDownloadRegistry`; callers may not submit filesystem paths or redirect URLs.
+- `CRYPTO_AGENT_REPORT_RUNTIME_ROOT` must point at the same persistent runtime root used by report publication so all backend workers see the download registry.
+
+- Report publication requires passed integrity, consistency and evidence-coverage gates; model/tool budget failures must remain explicit.
+
+## Debuggability
+
+- Preserve traceable IDs for namespace, material revision, memory revision, operation and report version.
+- Log writes, retrievals, conflicts, invalidations, index rebuilds and publication gates.
+- Never catch broad exceptions without logging and re-raising or returning an explicit failed service result.

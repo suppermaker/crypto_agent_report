@@ -1,12 +1,24 @@
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import uuid
+import json
 import os
+from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
 
 from crypto_agent_domain.report.domain.material_extraction import TextSource, content_hash
+from crypto_agent_domain.report.domain.report_memory import (
+    MemoryNamespace,
+    ReportMemoryService,
+    ReportMemoryVectorIndex,
+)
+from crypto_agent_domain.report.domain.report_memory.material_facts import derive_field_provenance, plan_material_records
+from crypto_agent_domain.report.integrations import build_default_report_client_provider
 from crypto_agent_domain.report.domain.material_source import (
     material_source_ref,
     parse_openwebui_file_manifest,
@@ -235,6 +247,254 @@ async def _persist_collection_snapshot(
     return current_session
 
 
+async def _persist_material_memories(
+    state: ReportState | dict[str, Any],
+    cfg: dict[str, Any],
+    data: dict[str, Any],
+    text_sources: list[TextSource],
+    lifecycle_store: FileReportLifecycleStore,
+    lifecycle_session: ReportSession,
+) -> tuple[list[str], list[str]]:
+    namespace = MemoryNamespace(
+        tenant_id=str(state.get("tenant_id") or cfg.get("tenant_id") or "crypto_agent"),
+        owner_user_id=str(state.get("owner_user_id") or cfg.get("user_id") or ""),
+        thread_id=str(state.get("thread_id") or cfg.get("thread_id") or ""),
+        report_id=state.get("active_report_id"),
+        version_id=state.get("active_version_id"),
+    )
+    # Reuse the physically scoped lifecycle store; rebuilding from the config
+    # root would bypass tenant/user isolation in production.
+    service = ReportMemoryService(lifecycle_store.session_store)
+    previous_sources = {
+        str(item.get("source_ref")): str(item.get("content_hash"))
+        for item in state.get("material_text_sources") or []
+        if isinstance(item, dict) and item.get("source_ref")
+    }
+    current_sources = {source.source_ref: source.content_hash for source in text_sources}
+    changed_refs = {
+        source_ref
+        for source_ref, old_hash in previous_sources.items()
+        if source_ref not in current_sources or current_sources[source_ref] != old_hash
+    }
+    stale_memory_ids: list[str] = []
+    material_revision_id = str(data.get("material_revision_id") or "material-ingestion")
+    lifecycle_journal_id = f"memory-sync-{material_revision_id}"
+    pre_sync_session = await lifecycle_store.load_session(
+        lifecycle_session.thread_id, lifecycle_session.owner_user_id
+    )
+    pre_sync_entry = pre_sync_session.memory_sync_journal.get(lifecycle_journal_id)
+    if pre_sync_entry is not None and pre_sync_entry.stale_memory_ids:
+        stale_memory_ids = list(pre_sync_entry.stale_memory_ids)
+    if changed_refs:
+        current_memory_state = await service.load_state(namespace)
+        has_matching_memory = any(
+            changed_refs.intersection(record.source_refs)
+            for record in current_memory_state.records.values()
+        )
+        if has_matching_memory and not stale_memory_ids:
+            stale_memory_ids = await service.mark_stale_by_source(
+                namespace,
+                changed_refs,
+                source_event_ids=[str(data.get("material_revision_id") or "material-change")],
+            )
+    persisted_bundle = await lifecycle_store.load_material_revision_bundle(
+        lifecycle_session.thread_id,
+        lifecycle_session.owner_user_id,
+        material_revision_id,
+    )
+    persisted_revision = persisted_bundle["revision"]
+    source_refs = sorted(
+        str(item.get("source_ref"))
+        for item in persisted_revision.get("sources") or []
+        if isinstance(item, dict) and item.get("source_ref")
+    )
+    evidence_ids = [str(item) for item in persisted_revision.get("evidence_ids") or []]
+    if not source_refs and not evidence_ids:
+        raise ValueError("material facts require source or evidence references")
+    roots = {
+        "key_info": data.get("key_info") or {},
+        "core_info": data.get("core_info") or {},
+        "system_key_info_chapter2": data.get("system_key_info_chapter2") or {},
+        "assessment_object_registry": data.get("assessment_object_registry") or {},
+    }
+    records = plan_material_records(
+        service,
+        namespace,
+        roots,
+        source_refs=source_refs,
+        evidence_ids=evidence_ids,
+        field_provenance=derive_field_provenance(
+            roots,
+            persisted_bundle.get("structured_snapshot"),
+            persisted_revision.get("sources") or [],
+            persisted_bundle.get("evidence") or [],
+        ),
+    )
+    operation_id = "memory-sync-" + hashlib.sha256(
+        f"{namespace.namespace_id}:{material_revision_id}".encode("utf-8")
+    ).hexdigest()[:24]
+    expected_ids = [record.memory_id for record in records]
+    await service.begin_sync(
+        namespace,
+        operation_id=operation_id,
+        material_revision_id=material_revision_id,
+        expected_memory_ids=expected_ids,
+    )
+    loaded_session = await lifecycle_store.load_session(
+        lifecycle_session.thread_id, lifecycle_session.owner_user_id
+    )
+    if lifecycle_journal_id not in loaded_session.memory_sync_journal:
+        raise ValueError(f"lifecycle memory sync journal is missing: {lifecycle_journal_id}")
+    lifecycle_entry = loaded_session.memory_sync_journal[lifecycle_journal_id]
+    if lifecycle_entry.status == "completed":
+        if lifecycle_entry.expected_memory_ids != expected_ids:
+            raise ValueError("completed lifecycle journal has different expected memory IDs")
+        return expected_ids, list(lifecycle_entry.stale_memory_ids)
+    lease_id = f"ingest-{uuid.uuid4().hex}"
+    claimed_entry = await lifecycle_store.claim_memory_sync_journal(
+        lifecycle_session.thread_id,
+        lifecycle_session.owner_user_id,
+        lifecycle_journal_id,
+        lease_id=lease_id,
+    )
+    if claimed_entry is None:
+        raise RuntimeError(f"memory sync journal is already being reconciled: {lifecycle_journal_id}")
+    await lifecycle_store.update_memory_sync_journal(
+        lifecycle_session.thread_id,
+        lifecycle_session.owner_user_id,
+        lifecycle_journal_id,
+        status="pending",
+        expected_memory_ids=expected_ids,
+        stale_memory_ids=stale_memory_ids,
+        lease_id=lease_id,
+    )
+    try:
+        written = await service.write_batch(
+            namespace,
+            records,
+            source_event_ids=[material_revision_id],
+        )
+        memory_state = await service.load_state(namespace)
+        await service.advance_sync(
+            namespace,
+            operation_id,
+            "memory_committed",
+            memory_sequence=memory_state.sequence_number,
+        )
+        await lifecycle_store.update_memory_sync_journal(
+            lifecycle_session.thread_id,
+            lifecycle_session.owner_user_id,
+            lifecycle_journal_id,
+            status="memory_committed",
+            expected_memory_ids=expected_ids,
+            stale_memory_ids=stale_memory_ids,
+            memory_sequence=memory_state.sequence_number,
+            lease_id=lease_id,
+        )
+        vector_runtime = cfg.get("memory_vector_runtime")
+        provider = cfg.get("report_client_provider") or build_default_report_client_provider()
+        if vector_runtime is None and provider is not None:
+            vector_runtime = provider.build_memory_vector_store_runtime()
+        if vector_runtime is None:
+            vector_runtime = provider.build_memory_vector_store_runtime()
+        vector_index = ReportMemoryVectorIndex(
+            vector_runtime,
+            Path(lifecycle_store.session_store.root_dir) / "vectors" / "memory",
+        )
+        revision_id = f"memory-seq-{memory_state.sequence_number}-{lease_id}"
+        vector_uri = await asyncio.to_thread(
+            vector_index.rebuild,
+            namespace,
+            list(memory_state.records.values()),
+            revision_id,
+        )
+        state_after_index = await service.load_state(namespace)
+        if state_after_index.sequence_number != memory_state.sequence_number:
+            raise RuntimeError("memory state changed while rebuilding vector index")
+        renewed = await lifecycle_store.claim_memory_sync_journal(
+            lifecycle_session.thread_id,
+            lifecycle_session.owner_user_id,
+            lifecycle_journal_id,
+            lease_id=lease_id,
+        )
+        if renewed is None:
+            raise RuntimeError(f"memory sync lease was lost: {lifecycle_journal_id}")
+        await service.advance_sync(
+            namespace,
+            operation_id,
+            "indexed",
+            memory_sequence=memory_state.sequence_number,
+            indexed_sequence=memory_state.sequence_number,
+            vector_uri=vector_uri,
+        )
+        await lifecycle_store.update_memory_sync_journal(
+            lifecycle_session.thread_id,
+            lifecycle_session.owner_user_id,
+            lifecycle_journal_id,
+            status="indexed",
+            expected_memory_ids=expected_ids,
+            stale_memory_ids=stale_memory_ids,
+            memory_sequence=memory_state.sequence_number,
+            indexed_sequence=memory_state.sequence_number,
+            vector_uri=vector_uri,
+            lease_id=lease_id,
+        )
+        await service.advance_sync(
+            namespace,
+            operation_id,
+            "completed",
+            memory_sequence=memory_state.sequence_number,
+            indexed_sequence=memory_state.sequence_number,
+            vector_uri=vector_uri,
+        )
+        await lifecycle_store.update_memory_sync_journal(
+            lifecycle_session.thread_id,
+            lifecycle_session.owner_user_id,
+            lifecycle_journal_id,
+            status="completed",
+            expected_memory_ids=expected_ids,
+            stale_memory_ids=stale_memory_ids,
+            memory_sequence=memory_state.sequence_number,
+            indexed_sequence=memory_state.sequence_number,
+            vector_uri=vector_uri,
+            lease_id=lease_id,
+        )
+    except Exception as exc:
+        memory_state = await service.load_state(namespace)
+        operation = memory_state.sync_operations[operation_id]
+        retained = await lifecycle_store.claim_memory_sync_journal(
+            lifecycle_session.thread_id,
+            lifecycle_session.owner_user_id,
+            lifecycle_journal_id,
+            lease_id=lease_id,
+        )
+        if retained is None:
+            raise RuntimeError(
+                f"memory sync failed after lease ownership was lost: {lifecycle_journal_id}"
+            ) from exc
+        if operation.status != "completed":
+            await service.fail_sync(namespace, operation_id, str(exc))
+        latest_session = await lifecycle_store.load_session(
+            lifecycle_session.thread_id, lifecycle_session.owner_user_id
+        )
+        latest_entry = latest_session.memory_sync_journal[lifecycle_journal_id]
+        await lifecycle_store.update_memory_sync_journal(
+            lifecycle_session.thread_id,
+            lifecycle_session.owner_user_id,
+            lifecycle_journal_id,
+            status="failed",
+            expected_memory_ids=expected_ids,
+            stale_memory_ids=stale_memory_ids,
+            memory_sequence=latest_entry.memory_sequence,
+            indexed_sequence=latest_entry.indexed_sequence,
+            vector_uri=latest_entry.vector_uri,
+            last_error=str(exc),
+            lease_id=lease_id,
+        )
+        raise
+    return [record.memory_id for record in written], stale_memory_ids
+
+
 async def ingest_materials_node(state: ReportState, config: RunnableConfig) -> dict[str, Any]:
     runtime_config = _lifecycle_runtime_config(state, config)
     session = _session_from_state(state)
@@ -422,6 +682,9 @@ async def ingest_materials_node(state: ReportState, config: RunnableConfig) -> d
             "messages": [AIMessage(content=message)],
         }
     data = dict(result.data)
+    memory_ids, stale_memory_ids = await _persist_material_memories(state, cfg, data, text_sources, store, session)
+    session = await store.load_session(session.thread_id, session.owner_user_id)
+    data["memory_ids"] = memory_ids
     updates = {
         "service_result": result,
         "material_ingestion_result": data,
@@ -437,6 +700,7 @@ async def ingest_materials_node(state: ReportState, config: RunnableConfig) -> d
         "material_extraction_corpus_id": data.get("material_extraction_corpus_id"),
         "material_revision_id": data.get("material_revision_id"),
         "material_evidence_ids": data.get("material_evidence_ids", []),
+        "stale_memory_ids": stale_memory_ids,
         "key_info": data.get("key_info", {}),
         "core_info": data.get("core_info", {}),
         "system_key_info_chapter2": data.get("system_key_info_chapter2", {}),

@@ -20,6 +20,7 @@ class EvidenceVectorSource(BaseModel):
     source_ref: str
     source_name: str | None = None
     vector_ref: str
+    corpus_id: str | None = None
 
 
 class RetrievedEvidenceChunk(BaseModel):
@@ -30,6 +31,9 @@ class RetrievedEvidenceChunk(BaseModel):
     source_name: str | None = None
     text: str
     vector_score: float
+    sparse_score: float | None = None
+    fused_score: float | None = None
+    rerank_score: float | None = None
     chunk_index: int | None = None
     segment_id: str | None = None
     source_char_start: int | None = None

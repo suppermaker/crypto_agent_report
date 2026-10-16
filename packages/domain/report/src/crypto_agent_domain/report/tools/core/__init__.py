@@ -2,12 +2,14 @@ from .base import BaseTool
 from .context import FileDescriptor, ResolvedFileContent, ToolExecutionContext
 from .enums import ToolExposure
 from .errors import (
+    ToolBudgetExceededError,
     ToolExecutionError,
     ToolFormattingError,
     ToolNotFoundError,
     ToolPermissionError,
     ToolRegistrationError,
     ToolSystemError,
+    ToolTimeoutError,
     ToolValidationError,
 )
 from .executor import ExecutedToolCall, ToolExecutor
@@ -24,6 +26,7 @@ __all__ = [
     "ToolExecutionContext",
     "ToolExecutor",
     "ToolExposure",
+    "ToolBudgetExceededError",
     "ToolExecutionError",
     "ToolFormattingError",
     "ToolNotFoundError",
@@ -31,5 +34,6 @@ __all__ = [
     "ToolRegistrationError",
     "ToolRegistry",
     "ToolSystemError",
+    "ToolTimeoutError",
     "ToolValidationError",
 ]

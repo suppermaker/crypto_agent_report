@@ -7,12 +7,22 @@ from typing import Any
 
 from langchain.agents import create_agent
 from langchain_core.callbacks.manager import adispatch_custom_event
-from langchain_core.messages import AIMessage, AnyMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, AnyMessage, RemoveMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.runnables.config import ensure_config, get_async_callback_manager_for_config
 
 from crypto_agent_infra.llm.completion.qwen import qwen3_max
 from crypto_agent_domain.report.tools.sessions import FileSessionStore
+from crypto_agent_domain.report.domain.report_memory import MemoryNamespace, ReportMemoryService
+from crypto_agent_domain.report.domain.report_memory.message_archive import (
+    CallableSummaryGenerator,
+    GeneratedConversationSummary,
+    MessageArchiveService,
+    StructuredConversationSummary,
+)
+from crypto_agent_domain.report.middleware import build_memory_context
+from crypto_agent_domain.report.domain.material_extraction import tokenize_unicode
+from crypto_agent_domain.report.token_budget import available_input_tokens, estimate_tokens
 
 from ..context import (
     DirWatchConfig,
@@ -26,9 +36,18 @@ from ..context import (
 from ..lifecycle import ReportSession, ServiceResult, UserIntent
 from ..prompts import build_system_prompt
 from ..tools import read_local_file, run_image_agent_tool
-from ..runtime_config import DEFAULT_CHAPTER_ID, LOGGER, _configurable
+from ..runtime_config import (
+    DEFAULT_CHAPTER_ID,
+    LOGGER,
+    _build_lifecycle_store,
+    _build_memory_artifact_object_store,
+    _configurable,
+    _lifecycle_runtime_config,
+)
 
 WINDOW_SIZE = 6
+SUMMARY_TRIGGER_EVENTS = 12
+SUMMARY_RETAIN_MESSAGES = 6
 
 _BASE_AGENT = create_agent(
     model=qwen3_max,
@@ -223,6 +242,30 @@ def _runtime_messages(state: ReportState | dict[str, Any], ctx_buffer: str) -> l
     return [SystemMessage(content=ctx_buffer)] + window
 
 
+async def _generate_structured_summary(
+    events: list[Any],
+    previous: StructuredConversationSummary | None,
+    model: Any,
+) -> dict[str, Any]:
+    """Invoke the configured report model through a strict structured-output boundary."""
+    if model is None:
+        raise ValueError("conversation_summary_model is required when summary compaction is enabled")
+    structured_model = model.with_structured_output(GeneratedConversationSummary)
+    history = [event.content for event in events]
+    prompt = (
+        "将以下对话归纳为结构化长期摘要。只保留明确事实、决策、偏好、约束、"
+        "未解决问题、被否定的假设和工件引用；不得臆测。系统会覆盖标识和水位字段。\n"
+        f"已有摘要：{previous.model_dump(mode='json') if previous else None}\n"
+        f"新增归档事件：{history}"
+    )
+    result = await structured_model.ainvoke(prompt)
+    if isinstance(result, (GeneratedConversationSummary, StructuredConversationSummary)):
+        return result.model_dump(mode="json")
+    if isinstance(result, dict):
+        return result
+    raise TypeError("conversation summary model returned an unsupported result")
+
+
 async def _sanitize_tool_messages(
     messages: list[AnyMessage],
     state: ReportState | dict[str, Any],
@@ -232,9 +275,27 @@ async def _sanitize_tool_messages(
     ctx_artifacts: dict[str, dict[str, Any]] = dict(state.get("ctx_artifacts") or {})
     if not messages:
         return messages, ctx_artifacts
+    if not any(isinstance(message, ToolMessage) for message in messages):
+        return messages, ctx_artifacts
 
     store = _ctx_artifact_store(state, config)
-    thread_id = str(state.get("thread_id") or _configurable(config).get("thread_id") or "unknown_thread")
+    runtime_cfg = _lifecycle_runtime_config(state, config)["configurable"]
+    thread_id = str(state.get("thread_id") or runtime_cfg.get("thread_id") or "")
+    owner_user_id = str(state.get("owner_user_id") or runtime_cfg.get("user_id") or "")
+    tenant_id = str(state.get("tenant_id") or runtime_cfg.get("tenant_id") or "")
+    object_store = _build_memory_artifact_object_store(runtime_cfg)
+    manifest_store = _build_lifecycle_store(_lifecycle_runtime_config(state, config)).session_store
+    namespace = None
+    if owner_user_id and tenant_id and thread_id:
+        namespace = MemoryNamespace(
+            tenant_id=tenant_id,
+            owner_user_id=owner_user_id,
+            thread_id=thread_id,
+            report_id=state.get("active_report_id"),
+            version_id=state.get("active_version_id"),
+        )
+    elif object_store is not None:
+        raise ValueError("tenant_id, owner_user_id and thread_id are required for remote tool artifacts")
     chapter_id = str(state.get("current_chapter_id") or DEFAULT_CHAPTER_ID)
     output: list[AnyMessage] = []
 
@@ -248,8 +309,11 @@ async def _sanitize_tool_messages(
             tool_name=message.name or "tool",
             raw_result=raw,
             chapter_id=chapter_id,
-            thread_id=thread_id,
+            thread_id=namespace.namespace_id if namespace is not None else thread_id,
             session_store=store,
+            namespace=namespace,
+            object_store=object_store,
+            manifest_store=manifest_store if object_store is not None else None,
         )
         ctx_artifacts[message.tool_call_id] = entry
         if entry["inline"]:
@@ -268,6 +332,63 @@ async def _sanitize_tool_messages(
     return output, ctx_artifacts
 
 
+async def _append_memory_context(
+    state: ReportState | dict[str, Any],
+    config: RunnableConfig | dict[str, Any] | None,
+    ctx_buffer: str,
+) -> str:
+    cfg = _lifecycle_runtime_config(state, config)["configurable"]
+    tenant_id = str(state.get("tenant_id") or cfg.get("tenant_id") or "crypto_agent").strip()
+    owner_user_id = str(state.get("owner_user_id") or cfg.get("user_id") or "").strip()
+    thread_id = str(state.get("thread_id") or cfg.get("thread_id") or "").strip()
+    if not owner_user_id or not thread_id:
+        if state.get("report_session") is not None:
+            raise ValueError("owner_user_id and thread_id are required for report memory")
+        return ctx_buffer
+    namespace = MemoryNamespace(
+        tenant_id=tenant_id,
+        owner_user_id=owner_user_id,
+        thread_id=thread_id,
+        report_id=state.get("active_report_id"),
+        version_id=state.get("active_version_id"),
+    )
+    # Memory authority must share the lifecycle store's physical tenant/user scope.
+    # Constructing FileSessionStore from lifecycle_root directly would read a
+    # different, unscoped tree in production.
+    session_store = _build_lifecycle_store(
+        _lifecycle_runtime_config(state, config)
+    ).session_store
+    service = ReportMemoryService(session_store)
+    records = await service.list_active(namespace, report_id=state.get("active_report_id"))
+    task_text = str(
+        state.get("current_task_prompt")
+        or state.get("user_text")
+        or state.get("question")
+        or ""
+    ).casefold()
+    terms = set(tokenize_unicode(task_text)) if task_text else set()
+
+    def relevance(record: Any) -> tuple[int, float, str]:
+        record_terms = set(tokenize_unicode(
+            f"{record.subject} {record.predicate} {record.content} {record.value}"
+        ))
+        return (len(terms.intersection(record_terms)), record.confidence, record.updated_at)
+
+    records = sorted(records, key=relevance, reverse=True)[:32]
+    input_budget = available_input_tokens(
+        context_window_tokens=int(cfg.get("report_context_window_tokens", 8192)),
+        output_reserve_tokens=int(cfg.get("report_output_reserve_tokens", 2048)),
+    )
+    remaining_budget = input_budget - estimate_tokens(ctx_buffer) - 1
+    if remaining_budget <= 0 and records:
+        LOGGER.warning("report memory omitted because the input token budget is exhausted")
+        return f"{ctx_buffer}\n\n[MEMORY_OMITTED count={len(records)} reason=token_budget]"
+    memory_context = build_memory_context(records, max_tokens=max(0, remaining_budget))
+    if not memory_context:
+        return ctx_buffer
+    return f"{ctx_buffer}\n\n{memory_context}"
+
+
 async def run_context_aware_agent(
     state: ReportState | dict[str, Any],
     config: RunnableConfig | dict[str, Any] | None = None,
@@ -276,6 +397,43 @@ async def run_context_aware_agent(
     """执行上下文感知 orchestrator，并只把新消息和 replace 字段写回父图。"""
     prepared = prepare_context_state(state, config)
     runtime_state = {**state, **prepared}
+    cfg = _lifecycle_runtime_config(runtime_state, config)["configurable"]
+    owner_user_id = str(runtime_state.get("owner_user_id") or cfg.get("user_id") or "")
+    thread_id = str(runtime_state.get("thread_id") or cfg.get("thread_id") or "")
+    if owner_user_id and thread_id:
+        namespace = MemoryNamespace(
+            tenant_id=str(runtime_state.get("tenant_id") or cfg.get("tenant_id") or "crypto_agent"),
+            owner_user_id=owner_user_id,
+            thread_id=thread_id,
+            report_id=runtime_state.get("active_report_id"),
+            version_id=runtime_state.get("active_version_id"),
+        )
+        event_store = _build_lifecycle_store(
+            _lifecycle_runtime_config(runtime_state, config)
+        ).session_store
+        archive_service = MessageArchiveService(event_store)
+        await archive_service.archive(
+            namespace.namespace_id,
+            list(runtime_state.get("messages") or []),
+        )
+        summary = await archive_service.latest_summary(namespace.namespace_id)
+        if summary is not None:
+            summary_context = summary.render_context()
+            if summary_context:
+                input_budget = available_input_tokens(
+                    context_window_tokens=int(cfg.get("report_context_window_tokens", 8192)),
+                    output_reserve_tokens=int(cfg.get("report_output_reserve_tokens", 2048)),
+                )
+                remaining = input_budget - estimate_tokens(prepared["ctx_buffer"]) - 1
+                if estimate_tokens(summary_context) > remaining:
+                    LOGGER.warning("structured conversation summary omitted because the token budget is exhausted")
+                    prepared["ctx_buffer"] = (
+                        f"{prepared['ctx_buffer']}\n\n[CONVERSATION_SUMMARY_OMITTED reason=token_budget]"
+                    )
+                else:
+                    prepared["ctx_buffer"] = f"{prepared['ctx_buffer']}\n\n{summary_context}"
+    prepared["ctx_buffer"] = await _append_memory_context(runtime_state, config, prepared["ctx_buffer"])
+    runtime_state["ctx_buffer"] = prepared["ctx_buffer"]
     runtime_messages = _runtime_messages(runtime_state, prepared["ctx_buffer"])
     agent_input = {**runtime_state, "messages": runtime_messages}
 
@@ -288,10 +446,42 @@ async def run_context_aware_agent(
     new_messages = result_messages[len(runtime_messages) :]
     sanitized_messages, ctx_artifacts = await _sanitize_tool_messages(new_messages, runtime_state, config)
 
+    # Archive the complete model exchange, then compact only after the summary
+    # watermark is durably committed. RemoveMessage updates are intentionally
+    # emitted after the generated messages so LangGraph can apply both safely.
+    compaction_updates: list[Any] = []
+    if owner_user_id and thread_id:
+        archive_events = await archive_service.archive(
+            namespace.namespace_id,
+            new_messages,
+        )
+        cfg_summary_model = cfg.get("conversation_summary_model") or qwen3_max
+        if archive_events:
+            trigger = int(cfg.get("conversation_summary_min_events", SUMMARY_TRIGGER_EVENTS))
+            retain = int(cfg.get("conversation_summary_retain_messages", SUMMARY_RETAIN_MESSAGES))
+            generator = CallableSummaryGenerator(
+                lambda events, previous: _generate_structured_summary(
+                    events, previous, cfg_summary_model
+                )
+            )
+            summary_object_store = _build_memory_artifact_object_store(cfg)
+            _, removed_ids = await archive_service.generate_and_commit_summary(
+                namespace.namespace_id,
+                generator,
+                min_events=trigger,
+                retain_events=retain,
+                object_store=summary_object_store,
+                artifact_namespace=namespace if summary_object_store is not None else None,
+                artifact_manifest_store=event_store if summary_object_store is not None else None,
+            )
+            compaction_updates = [RemoveMessage(id=message_id) for message_id in removed_ids]
+
     return {
         **prepared,
         "ctx_artifacts": ctx_artifacts,
-        "messages": sanitized_messages,
+        # Reducer updates are ordered deliberately: add this turn's model output,
+        # then remove messages covered by the durably committed summary.
+        "messages": [*sanitized_messages, *compaction_updates],
     }
 
 

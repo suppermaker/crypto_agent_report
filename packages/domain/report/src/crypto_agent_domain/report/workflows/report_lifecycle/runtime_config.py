@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 import os
 import time
+import hashlib
+import json
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -12,6 +14,7 @@ from langchain_core.runnables import RunnableConfig
 from crypto_agent_domain.report.domain.report_manifest import WRITER_DEFAULT_MAX_CONCURRENCY
 
 from .context import ReportState
+from .downloads import ReportDownloadRegistry
 from .lifecycle import FileReportLifecycleStore
 
 DEFAULT_CHAPTER_ID = "orchestrator"
@@ -21,6 +24,7 @@ REPORT_DOWNLOAD_BASE_URL_ENV = "REPORT_DOWNLOAD_BASE_URL"
 REPORT_DOWNLOAD_URL_BASE_URL_ENV = "REPORT_DOWNLOAD_URL_BASE_URL"
 REPORT_BACKEND_BASE_API_ENV = "REPORT_BACKEND_BASE_API"
 REPORT_S3_DOWNLOAD_ENV = "REPORT_USE_S3_DOWNLOAD"
+REPORT_MEMORY_ARTIFACTS_ENV = "REPORT_MEMORY_ARTIFACTS_ENABLED"
 REPORT_S3_BUCKET_ENV = "REPORT_S3_BUCKET"
 DEFAULT_REPORT_S3_BUCKET = "generated-files"
 DEFAULT_TEMPLATE_ROOT = Path(__file__).resolve().parents[2] / "assets" / "templates"
@@ -50,11 +54,13 @@ def _lifecycle_runtime_config(
     lifecycle_root = Path(cfg.get("lifecycle_root") or state.get("lifecycle_root") or runtime_root / "lifecycle").expanduser().resolve()
     data_dir = Path(cfg.get("data_dir") or state.get("data_dir") or runtime_root / "vectors").expanduser().resolve()
 
+    cfg.setdefault("tenant_id", state.get("tenant_id") or "crypto_agent")
     cfg.setdefault("thread_id", state.get("thread_id"))
     cfg.setdefault("user_id", state.get("owner_user_id"))
     cfg.setdefault("lifecycle_root", str(lifecycle_root))
+    cfg.setdefault("report_runtime_root", str(runtime_root))
     cfg.setdefault("data_dir", str(data_dir))
-    cfg.setdefault("lifecycle_root_roots", [str(runtime_root)])
+    cfg.setdefault("lifecycle_root_roots", [str(runtime_root), str(lifecycle_root.parent), str(lifecycle_root)])
     cfg.setdefault("writer_output_dir", str(writer_output_dir))
     cfg.setdefault("generated_data_roots", [str(writer_output_dir)])
     cfg.setdefault("template_roots", [str(DEFAULT_TEMPLATE_ROOT)])
@@ -65,35 +71,44 @@ def _lifecycle_runtime_config(
     return {"configurable": cfg}
 
 
-def _build_download_ref(final_report_path: str, cfg: dict[str, Any]) -> str:
+async def _register_download_ref(
+    final_report_path: str,
+    cfg: dict[str, Any],
+    *,
+    report_id: str,
+    version_id: str,
+) -> str:
+    tenant_id = str(cfg.get("tenant_id") or "").strip()
+    owner_user_id = str(cfg.get("user_id") or "").strip()
+    thread_id = str(cfg.get("thread_id") or "").strip()
+    registry = ReportDownloadRegistry(cfg["report_runtime_root"])
     s3_download_ref = _build_s3_download_ref(final_report_path, cfg)
     if s3_download_ref:
-        return s3_download_ref
+        artifact = await registry.register_url(
+            tenant_id=tenant_id,
+            owner_user_id=owner_user_id,
+            thread_id=thread_id,
+            report_id=report_id,
+            version_id=version_id,
+            url=s3_download_ref,
+            filename=Path(final_report_path).name,
+        )
+    else:
+        artifact = await registry.register_file(
+            tenant_id=tenant_id,
+            owner_user_id=owner_user_id,
+            thread_id=thread_id,
+            report_id=report_id,
+            version_id=version_id,
+            path=final_report_path,
+        )
     base_url = str(
         cfg.get("report_download_base_url")
         or os.environ.get(REPORT_DOWNLOAD_BASE_URL_ENV)
         or DEFAULT_REPORT_DOWNLOAD_BASE_URL
     ).strip()
     separator = "&" if "?" in base_url else "?"
-    return f"{base_url}{separator}path={quote(final_report_path, safe='')}"
-
-
-def _build_frontend_download_ref(download_ref: str, cfg: dict[str, Any]) -> str:
-    if not str(download_ref).lower().startswith(("http://", "https://")):
-        return download_ref
-    base_url = _download_url_proxy_base(cfg)
-    separator = "&" if "?" in base_url else "?"
-    return f"{base_url}{separator}url={quote(download_ref, safe='')}"
-
-
-def _download_url_proxy_base(cfg: dict[str, Any]) -> str:
-    explicit = cfg.get("report_download_url_base_url") or os.environ.get(REPORT_DOWNLOAD_URL_BASE_URL_ENV)
-    if explicit:
-        return str(explicit).strip()
-    backend_base = str(cfg.get("report_backend_base_api") or os.environ.get(REPORT_BACKEND_BASE_API_ENV) or "").strip()
-    if backend_base:
-        return f"{backend_base.rstrip('/')}/v1/report/download-url"
-    return "/v1/report/download-url"
+    return f"{base_url}{separator}artifact_id={quote(artifact.artifact_id, safe='')}"
 
 
 def _build_s3_download_ref(final_report_path: str, cfg: dict[str, Any]) -> str | None:
@@ -128,7 +143,31 @@ def _build_s3_download_ref(final_report_path: str, cfg: dict[str, Any]) -> str |
         )
     except Exception:
         LOGGER.exception("[report_orchestrator] failed to upload report to S3 for download link")
+        raise
+
+
+def _build_memory_artifact_object_store(cfg: dict[str, Any]):
+    enabled = _env_bool(
+        REPORT_MEMORY_ARTIFACTS_ENV,
+        False,
+        cfg.get("memory_artifacts_enabled"),
+    )
+    if not enabled:
         return None
+    from crypto_agent_infra.storage.oss.minio_store import MinioStore
+
+    endpoint = os.environ.get("S3_ENDPOINT")
+    access_key = os.environ.get("S3_ACCESS_KEY")
+    secret_key = os.environ.get("S3_SECRET_KEY")
+    if not endpoint or not access_key or not secret_key:
+        raise RuntimeError("memory artifacts enabled but S3 credentials are incomplete")
+    return MinioStore(
+        endpoint=endpoint,
+        access_key=access_key,
+        secret_key=secret_key,
+        bucket_name=str(os.environ.get("REPORT_MEMORY_S3_BUCKET") or "report-memory"),
+        secure=_env_bool("S3_SECURE", True),
+    )
 
 
 def _s3_download_enabled(cfg: dict[str, Any]) -> bool:
@@ -137,7 +176,7 @@ def _s3_download_enabled(cfg: dict[str, Any]) -> bool:
     raw = os.environ.get(REPORT_S3_DOWNLOAD_ENV)
     if raw is not None:
         return raw.strip().lower() in {"1", "true", "yes", "on"}
-    return bool(os.environ.get("S3_ENDPOINT") and os.environ.get("S3_ACCESS_KEY") and os.environ.get("S3_SECRET_KEY"))
+    return False
 
 
 def _s3_report_object_name(final_report_path: Path, cfg: dict[str, Any]) -> str:
@@ -183,9 +222,20 @@ def _resolve_config_path_under_roots(
 
 
 def _build_lifecycle_store(config: RunnableConfig | dict[str, Any] | None) -> FileReportLifecycleStore:
-    return FileReportLifecycleStore.from_root(
-        _resolve_config_path_under_roots(config, "lifecycle_root", "lifecycle_root_roots")
+    base = _resolve_config_path_under_roots(
+        config, "lifecycle_root", "lifecycle_root_roots"
     )
+    cfg = _configurable(config)
+    if cfg.get("lifecycle_physical_namespace") is not True:
+        return FileReportLifecycleStore.from_root(base)
+    tenant_id = str(cfg.get("tenant_id") or "").strip()
+    user_id = str(cfg.get("user_id") or "").strip()
+    if not tenant_id or not user_id:
+        raise ValueError("configurable.tenant_id and configurable.user_id are required")
+    scope = hashlib.sha256(
+        json.dumps([tenant_id, user_id], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    return FileReportLifecycleStore.from_root(base / "scopes" / scope)
 
 
 def _is_relative_to(path: Path, root: Path) -> bool:

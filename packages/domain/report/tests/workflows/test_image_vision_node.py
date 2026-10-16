@@ -10,7 +10,7 @@ from crypto_agent_domain.report.tools.agent_tools.image_agent_tool import runtim
 from crypto_agent_domain.report.tools.agent_tools.image_agent_tool.runtime import _visible_details
 from crypto_agent_domain.report.tools.agent_tools.image_agent_tool.types import ImageAgentInput
 from crypto_agent_domain.report.tools.agent_tools.image_agent_tool.utils import get_file_bytes as get_tool_file_bytes
-from crypto_agent_domain.report.tools.sessions import FileSessionStore, image_session_key
+from crypto_agent_domain.report.tools.sessions import FileSessionStore, scoped_image_session_key
 
 
 def test_get_file_bytes_uses_injected_http_client(monkeypatch) -> None:
@@ -117,14 +117,18 @@ def test_image_runtime_concurrent_updates_do_not_lose_images(tmp_path, monkeypat
             image_runtime.run_image_agent(
                 ImageAgentInput(thread_id="thread-1", message_content="image-a"),
                 session_store=store,
+                tenant_id="tenant-a",
+                user_id="user-a",
             ),
             image_runtime.run_image_agent(
                 ImageAgentInput(thread_id="thread-1", message_content="image-b"),
                 session_store=store,
+                tenant_id="tenant-a",
+                user_id="user-a",
             ),
         )
 
     asyncio.run(run())
-    session = asyncio.run(store.load(image_session_key("thread-1")))
+    session = asyncio.run(store.load(scoped_image_session_key("tenant-a", "user-a", "thread-1")))
     assert {item["img"] for item in session["var_2_2_images"]} == {"image-a", "image-b"}
     assert set(session["_meta"]["visual_hashes"]) == {"hash-image-a", "hash-image-b"}

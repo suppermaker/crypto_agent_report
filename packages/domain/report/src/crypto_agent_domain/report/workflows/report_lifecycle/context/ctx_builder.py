@@ -5,11 +5,11 @@ from typing import Any
 from .artifact_store import build_summary_table
 from .state import ReportState
 
-MAX_CTX_BUFFER_CHARS = 9_000
-MAX_SNAPSHOT_CHARS = 1_200
-MAX_PREV_SUMMARY_CHARS = 500
-MAX_TASK_CHARS = 2_000
-MAX_TOOL_TABLE_CHARS = 4_000
+MAX_CTX_BUFFER_CHARS = 3_500
+MAX_SNAPSHOT_CHARS = 800
+MAX_PREV_SUMMARY_CHARS = 300
+MAX_TASK_CHARS = 900
+MAX_TOOL_TABLE_CHARS = 1_200
 TRUNCATION_NOTE = "\n[已按上下文预算裁剪]"
 
 

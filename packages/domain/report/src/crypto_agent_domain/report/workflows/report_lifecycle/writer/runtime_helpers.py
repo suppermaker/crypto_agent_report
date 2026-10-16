@@ -16,12 +16,12 @@ from crypto_agent_domain.report.capabilities.writer_artifact_store_tool import (
     save_writer_artifact,
 )
 from crypto_agent_domain.report.domain.report_manifest import WRITER_DEFAULT_MAX_CONCURRENCY
-from crypto_agent_domain.report.tools.sessions import ToolSessionStore, build_report_image_session_store, image_session_key
+from crypto_agent_domain.report.tools.sessions import ToolSessionStore, build_report_image_session_store, scoped_image_session_key
 
 
 
-def generate_unique_data_path(thread_id: str, force_clear: bool = False) -> str:
-    return init_writer_artifact(thread_id, force_clear=force_clear)
+def generate_unique_data_path(thread_id: str, force_clear: bool = False, *, tenant_id: str, user_id: str) -> str:
+    return init_writer_artifact(thread_id, force_clear=force_clear, tenant_id=tenant_id, user_id=user_id)
 
 
 def load_generated_data(path: str) -> dict[str, Any]:
@@ -83,12 +83,17 @@ def build_pictures_context(
     thread_id: str,
     picture_vars: list[str],
     session_store: ToolSessionStore | None = None,
+    *,
+    tenant_id: str | None = None,
+    user_id: str | None = None,
 ) -> str:
     if not picture_vars:
         return ""
     active_store = session_store or build_report_image_session_store()
     session_data: dict[str, Any] = {}
-    path = active_store.path_for(image_session_key(thread_id))
+    if not tenant_id or not user_id:
+        raise ValueError("trusted tenant_id and user_id are required for picture context")
+    path = active_store.path_for(scoped_image_session_key(tenant_id, user_id, thread_id))
     if Path(path).exists():
         loaded = json.loads(Path(path).read_text(encoding="utf-8"))
         if not isinstance(loaded, dict):
