@@ -4,6 +4,8 @@
 
 - LangGraph checkpoints recover execution; they are not business memory.
 - `ReportMemoryService` and lifecycle session JSON are authoritative state.
+- Fact memory is current business authority; append-only event memory is audit history only and must never be replayed as current report facts.
+- Message archives are raw conversation history, while memory-sync journals are technical recovery state; neither may be merged into the business event timeline.
 - Milvus-Lite is a derived, rebuildable semantic index.
 - MinIO stores immutable content-addressed artifacts, never mutable session pointers.
 - Production requires real tenant, user and thread identity. Placeholder IDs are forbidden.

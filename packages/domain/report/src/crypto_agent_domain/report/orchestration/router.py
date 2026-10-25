@@ -8,6 +8,12 @@ from langgraph.types import Command
 from crypto_agent_infra.llm.completion.qwen import qwen3_max
 
 from crypto_agent_domain.report.state import ReportState
+from crypto_agent_domain.report.integrations.decision_models.jev import (
+    JevRouteObservation,
+    JevRouteState,
+    jev_shadow_enabled,
+    observe_route,
+)
 from crypto_agent_domain.report.orchestration.report_status import (
     has_generated_report as _report_status_has_generated_report,
     has_pending_report_material_source as _report_status_has_pending_report_material_source,
@@ -309,6 +315,69 @@ def _route_to_report_interaction_command() -> Command[Literal["orchestrator"]]:
     return _orchestrator_command(route="report_interaction")
 
 
+JEV_MAX_TEXT_LENGTH = 240
+JEV_SENSITIVE_MATERIAL_MARKERS = (
+    "被测单位",
+    "被测信息系统",
+    "系统名称",
+    "密码产品",
+    "密码算法",
+    "IP地址",
+    "网络拓扑",
+    "测评对象",
+    "联系人",
+)
+JEV_SENSITIVE_VALUE_PATTERNS = (
+    re.compile(r"(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?!\d)"),
+    re.compile(r"https?://", re.IGNORECASE),
+    re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+    re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)"),
+)
+
+
+def _jev_shadow_observation(
+    *,
+    last_user_text: str,
+    material_snapshot_ready: bool,
+    report_generated: bool,
+) -> JevRouteObservation | None:
+    if not jev_shadow_enabled():
+        return None
+    normalized = last_user_text.strip()
+    if not normalized:
+        return JevRouteObservation(status="skipped", skip_reason="empty_user_text")
+    if (
+        len(normalized) > JEV_MAX_TEXT_LENGTH
+        or any(marker in normalized for marker in JEV_SENSITIVE_MATERIAL_MARKERS)
+        or any(pattern.search(normalized) for pattern in JEV_SENSITIVE_VALUE_PATTERNS)
+    ):
+        return JevRouteObservation(status="skipped", skip_reason="sensitive_or_material_text")
+    return observe_route(
+        JevRouteState(
+            last_user_text=normalized,
+            has_uploaded_file=False,
+            has_image=False,
+            material_snapshot_ready=material_snapshot_ready,
+            report_generated=report_generated,
+        )
+    )
+
+
+def _attach_jev_shadow(result: Any, observation: JevRouteObservation | None) -> Any:
+    if observation is None:
+        return result
+    payload = observation.model_dump(mode="json", exclude_none=True)
+    if isinstance(result, Command):
+        update = dict(result.update or {})
+        update["jev_shadow_observation"] = payload
+        return Command(graph=result.graph, update=update, resume=result.resume, goto=result.goto)
+    if isinstance(result, dict):
+        output = dict(result)
+        output["jev_shadow_observation"] = payload
+        return output
+    return result
+
+
 def _unclear_route_result() -> dict[str, Any]:
     return {
         "messages": [AIMessage(content="没有获得明确的路由结果，请明确说明是生成报告、提取材料、修改报告、询问报告、图片处理还是题库问答。")],
@@ -359,6 +428,11 @@ def router_node(state: ReportState):
         material_snapshot_ready=material_snapshot_ready,
         last_user_text=last_user_text,
     )
+    jev_observation = _jev_shadow_observation(
+        last_user_text=last_user_text,
+        material_snapshot_ready=material_snapshot_ready,
+        report_generated=report_generated,
+    )
 
     # 1. 调用 LLM
     model_tool = qwen3_max.bind_tools(
@@ -389,30 +463,30 @@ def router_node(state: ReportState):
             "route_to_qa_problem": route_to_qa_problem,
         }
         if selected_tool_name in direct_tools:
-            return direct_tools[selected_tool_name].invoke(tool_call)
+            return _attach_jev_shadow(direct_tools[selected_tool_name].invoke(tool_call), jev_observation)
         if selected_tool_name == "route_to_report_interaction":
             if not report_generated:
-                return {
+                return _attach_jev_shadow({
                     "messages": [AIMessage(content=_report_not_generated_message())],
                     "report_generated": False,
                     "route_decision": {"route": "report_interaction", "source": "gate_blocked"},
                     "orchestrator_lifecycle": False,
                     "intent_kind": "",
                     "lifecycle_status": "",
-                }
-            return _route_to_report_interaction_command()
+                }, jev_observation)
+            return _attach_jev_shadow(_route_to_report_interaction_command(), jev_observation)
         if selected_tool_name == "route_to_edit_report":
             if not report_generated:
-                return {
+                return _attach_jev_shadow({
                     "messages": [AIMessage(content="当前会话还没有生成报告，不能修改报告。请先生成报告后再发起编辑。")],
                     "report_generated": False,
                     "route_decision": {"route": "edit_report", "source": "gate_blocked"},
                     "orchestrator_lifecycle": False,
                     "intent_kind": "",
                     "lifecycle_status": "",
-                }
-            return _route_to_edit_report_with_text(last_user_text)
+                }, jev_observation)
+            return _attach_jev_shadow(_route_to_edit_report_with_text(last_user_text), jev_observation)
         if selected_tool_name == "route_to_manage_materials":
-            return _route_to_manage_materials_with_text(last_user_text)
+            return _attach_jev_shadow(_route_to_manage_materials_with_text(last_user_text), jev_observation)
 
-    return _unclear_route_result()
+    return _attach_jev_shadow(_unclear_route_result(), jev_observation)

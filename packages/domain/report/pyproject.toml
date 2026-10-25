@@ -8,24 +8,26 @@ authors = [
 ]
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "dashscope>=1.25.9",           
+    "dashscope>=1.25.9",
     "deepagents>=0.3.8",
     "docxpy>=0.8.5",
     "docxtpl>=0.20.2",
-    "fastapi>=0.116.1",            
+    "fastapi>=0.116.1",
     "fitz>=0.0.1.dev2",
     "frontend>=0.0.3",
-    "langchain-community>=0.3.21", 
-    "langchain-milvus>=0.2.1",    
-    "langchain-openai>=0.3.35",    
-    "langgraph>=1.0.7",           
+    "httpx>=0.28.0",
+    "langchain-community>=0.3.21",
+    "langchain-milvus>=0.2.1",
+    "langchain-openai>=0.3.35",
+    "langgraph>=1.0.7",
+    "mcp[cli]>=1.26,<2",
     "openpyxl>=3.1.5",
-    "pillow>=11.3.0",             
-    "pydantic>=2.0.0,<2.12.0",     
+    "pillow>=11.3.0",
+    "pydantic>=2.0.0,<2.12.0",
     "pymilvus[milvus-lite]==2.6.6",
-    "python-docx>=1.1.0",         
-    "python-dotenv>=1.1.1",        
-    "tools>=1.0.21",               
+    "python-docx>=1.1.0",
+    "python-dotenv>=1.1.1",
+    "tools>=1.0.21",
     "uvicorn>=0.30.0",
 ]
 
@@ -35,6 +37,9 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-name = "crypto_agent_domain.report"
+
+[project.scripts]
+crypto-agent-report-mcp = "crypto_agent_domain.report.mcp_server:main"
 
 [project.entry-points."crypto_agent.domain"]
 report_agent = "crypto_agent_domain.report.agent:REPORTAgent"

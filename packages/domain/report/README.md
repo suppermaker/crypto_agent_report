@@ -46,6 +46,60 @@ embedding 或 reranker 失败时会返回明确错误，不会静默切换检索
 
 报告生命周期唯一入口是 `workflows/report_lifecycle`。领域实现、工具能力和外部集成分别从 `domain`、`capabilities` 和 `integrations` 导入，不再保留旧路径 re-export 包。
 
+## MCP Server
+
+The report domain exposes its existing lifecycle through an MCP stdio server. MCP is only a protocol adapter: material ingestion and report generation still run through `workflows/report_lifecycle`, including identity checks, evidence gates, audit, and publication controls.
+
+Available tools and resources:
+
+- `get_report_status(thread_id)`: read the active material and report version status.
+- `submit_report_materials(thread_id, material_text)`: extract and index user-supplied material.
+- `generate_report(thread_id, instruction)`: generate, audit, render, and publish from the active material revision.
+- `report://{thread_id}/status`: read-only JSON status resource.
+
+The stdio process is scoped to one authenticated tenant and user. The model cannot select identity through tool arguments.
+
+```bash
+export CRYPTO_AGENT_MCP_TENANT_ID=tenant-a
+export CRYPTO_AGENT_MCP_USER_ID=user-a
+export CRYPTO_AGENT_REPORT_RUNTIME_ROOT=/persistent/report-runtime
+uv run --frozen crypto-agent-report-mcp
+```
+
+Example MCP host configuration:
+
+```json
+{
+  "mcpServers": {
+    "crypto-agent-report": {
+      "command": "/path/to/CryptoAgent_QingDao/.venv/bin/crypto-agent-report-mcp",
+      "env": {
+        "CRYPTO_AGENT_MCP_TENANT_ID": "tenant-a",
+        "CRYPTO_AGENT_MCP_USER_ID": "user-a",
+        "CRYPTO_AGENT_REPORT_RUNTIME_ROOT": "/persistent/report-runtime"
+      }
+    }
+  }
+}
+```
+
+## Jev Decision Shadow
+
+The top-level report router can call the official TypeSafe AI Jev System One API in shadow mode. Jev evaluates a minimized state and returns a typed `choice`, confirmation `noul`, and risk `score`; the existing Qwen router and deterministic business gates remain authoritative until routing evaluation is complete.
+
+The integration uses the official HTTP protocol directly (`POST /v1/systemone`) because the current `typesafe-sdk` release requires Pydantic 2.12 or newer while this project is pinned below 2.12. The API key remains server-side and is never accepted from chat or MCP tool arguments.
+
+```bash
+export TYPESAFE_API_KEY=tsf_xxx
+export TYPESAFE_DEFAULT_MODEL=jev-latest
+export REPORT_JEV_SHADOW_MODE=true
+export REPORT_JEV_TIMEOUT_SECONDS=3
+export REPORT_JEV_MAX_RETRIES=2
+export REPORT_JEV_BACKOFF_SECONDS=0.25
+```
+
+Shadow observations are stored in `jev_shadow_observation` and include status, typed decision, confidence, risk, latency, and request ID. Requests with uploaded files, real image payloads, long text, or material markers such as system names, IP addresses, password products, and assessment objects are handled locally and are not sent to Jev.
+
 ## Runtime Controls
 
 - Publication requires a passed integrity, consistency, and evidence-coverage audit. Missing required chapter evidence blocks publication.

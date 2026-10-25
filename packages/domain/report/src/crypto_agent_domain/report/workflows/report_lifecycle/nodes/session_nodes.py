@@ -7,7 +7,8 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
 
 from ..context import ReportState
-from ..lifecycle import IntentKind, UserIntent
+from ..lifecycle import IntentKind, ReportSession, UserIntent
+from crypto_agent_domain.report.domain.report_memory import MemoryNamespace, ReportMemoryService
 from ..runtime_config import _build_lifecycle_store, _configurable, _lifecycle_runtime_config, _require_config_value
 from ..routing import _plain_orchestrator_lifecycle_intent
 from ..services.memory_sync import MaterialMemorySyncCoordinator
@@ -25,6 +26,7 @@ async def load_session_node(state: ReportState, config: RunnableConfig) -> dict[
         session = await MaterialMemorySyncCoordinator(
             store, _configurable(runtime_config)
         ).reconcile(session)
+        await _repair_published_event(session, store, runtime_config)
         updates = {
             "thread_id": thread_id,
             "owner_user_id": user_id,
@@ -79,6 +81,46 @@ async def load_session_node(state: ReportState, config: RunnableConfig) -> dict[
             _configurable(runtime_config).get("user_id"),
         )
         raise RuntimeError("report session initialization failed") from exc
+
+
+async def _repair_published_event(
+    session: ReportSession,
+    store,
+    config: RunnableConfig | dict[str, Any] | None,
+) -> None:
+    if not session.active_report_id or not session.active_version_id:
+        return
+    artifact = session.report_index.get(session.active_version_id)
+    if artifact is None or artifact.report_id != session.active_report_id:
+        raise ValueError("active report session points to a missing artifact")
+    cfg = _configurable(config)
+    namespace = MemoryNamespace(
+        tenant_id=str(cfg.get("tenant_id") or "crypto_agent"),
+        owner_user_id=str(cfg.get("user_id") or session.owner_user_id),
+        thread_id=str(cfg.get("thread_id") or session.thread_id),
+        report_id=artifact.report_id,
+        version_id=artifact.version_id,
+    )
+    await ReportMemoryService(store.session_store).event_store.append(
+            namespace,
+            event_type="report_published",
+            actor_type="system",
+            summary="报告版本已通过门禁并完成发布",
+            idempotency_key=f"report-published:{artifact.report_id}:{artifact.version_id}",
+            report_id=artifact.report_id,
+            version_id=artifact.version_id,
+            material_revision_id=(
+                session.active_material_revision.revision_id
+                if session.active_material_revision is not None
+                else None
+            ),
+            related_evidence_ids=sorted(session.evidence_index),
+            payload={
+                "artifact_status": artifact.status.value,
+                "section_count": len(artifact.section_index),
+                "evidence_count": len(session.evidence_index),
+            },
+        )
 
 
 async def parse_intent_node(state: ReportState, config: RunnableConfig) -> dict[str, Any]:

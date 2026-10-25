@@ -10,12 +10,13 @@ import os
 import platform
 import shutil
 import uuid
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import quote
 
+from .event_memory import event_namespace_lock
 from .models import MemoryNamespace
 from .service import ReportMemoryService
 
@@ -204,18 +205,19 @@ class ReportMemoryDeletionCoordinator:
 
         return await self.store.update(self._key(namespace), finish)
 
+    @contextmanager
     def _cascade_lock(self, namespace: MemoryNamespace):
-        if not self.lifecycle_cleanup_enabled:
-            return nullcontext()
-        if self.lifecycle_root is None:
-            return nullcontext()
-        lifecycle_base = self.lifecycle_root
-        if self.lifecycle_physical_namespace:
-            scope = hashlib.sha256(json.dumps(
-                [namespace.tenant_id, namespace.owner_user_id], ensure_ascii=False, separators=(",", ":")
-            ).encode("utf-8")).hexdigest()
-            lifecycle_base = lifecycle_base / "scopes" / scope
-        return _lifecycle_lock(lifecycle_base / ".locks", namespace.thread_id)
+        with ExitStack() as stack:
+            stack.enter_context(event_namespace_lock(self.store, namespace.namespace_id))
+            if self.lifecycle_cleanup_enabled and self.lifecycle_root is not None:
+                lifecycle_base = self.lifecycle_root
+                if self.lifecycle_physical_namespace:
+                    scope = hashlib.sha256(json.dumps(
+                        [namespace.tenant_id, namespace.owner_user_id], ensure_ascii=False, separators=(",", ":")
+                    ).encode("utf-8")).hexdigest()
+                    lifecycle_base = lifecycle_base / "scopes" / scope
+                stack.enter_context(_lifecycle_lock(lifecycle_base / ".locks", namespace.thread_id))
+            yield
 
     async def _stage_authority(self, namespace: MemoryNamespace) -> None:
         await self.memory_service.delete_namespace(namespace)

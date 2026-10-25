@@ -46,6 +46,10 @@ def test_coordinator_resumes_pending_journal(tmp_path: Path) -> None:
         unscoped = await ReportMemoryService(FileSessionStore(tmp_path)).load_state(namespace)
         assert not unscoped.records
         assert Path(entry.vector_uri).is_relative_to(scoped_root / "vectors" / "memory")
+        events = await service.list_events(namespace)
+        assert events[-1].event_type.value == "material_revision_activated"
+        assert events[-1].material_revision_id == "rev-a"
+        assert events[-1].related_fact_ids == entry.expected_memory_ids
 
     asyncio.run(run())
 

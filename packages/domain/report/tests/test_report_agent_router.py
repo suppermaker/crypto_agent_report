@@ -718,3 +718,118 @@ def test_completed_material_snapshot_short_generate_is_guided_by_material_state(
     assert model.invocation_messages
     assert "当前报告材料状态：材料已提取并等待用户确认生成正文" in model.invocation_messages[0].content
     assert "结合当前状态和最后一条用户消息" in model.invocation_messages[0].content
+
+
+class _JevObservation:
+    def __init__(self, payload: dict) -> None:
+        self.payload = payload
+
+    def model_dump(self, **_kwargs):  # noqa: ANN003
+        return dict(self.payload)
+
+
+def test_jev_shadow_observation_is_attached_without_changing_qwen_route(monkeypatch) -> None:
+    model = _RouterModel("route_to_generate_report")
+    monkeypatch.setattr(router_module, "qwen3_max", model)
+    monkeypatch.setattr(router_module, "jev_shadow_enabled", lambda: True)
+    seen = {}
+
+    def observe(state):  # noqa: ANN001
+        seen["state"] = state
+        return _JevObservation(
+            {
+                "provider": "jev",
+                "status": "ok",
+                "decision": {
+                    "route": "generate_report",
+                    "confidence": 0.94,
+                    "probabilities": {"generate_report": 0.94},
+                    "requires_confirmation": False,
+                    "risk_score": 2.5,
+                    "model": "jev-test",
+                    "request_id": "req-a",
+                    "latency_ms": 12,
+                },
+            }
+        )
+
+    monkeypatch.setattr(router_module, "observe_route", observe)
+
+    command = report_agent_module.REPORTAgent().router_node(
+        {"messages": [HumanMessage(content="确认生成报告")], "material_revision_id": "revision-a"}
+    )
+
+    assert command.goto == "orchestrator"
+    assert command.update["intent_kind"] == "generate_report"
+    assert command.update["jev_shadow_observation"]["decision"]["confidence"] == 0.94
+    assert seen["state"].last_user_text == "确认生成报告"
+    assert seen["state"].has_uploaded_file is False
+    assert seen["state"].has_image is False
+
+
+def test_jev_shadow_skips_material_text_without_api_call(monkeypatch) -> None:
+    model = _RouterModel("route_to_manage_materials")
+    monkeypatch.setattr(router_module, "qwen3_max", model)
+    monkeypatch.setattr(router_module, "jev_shadow_enabled", lambda: True)
+
+    def fail_if_called(_state):  # noqa: ANN001
+        raise AssertionError("sensitive material text must not be sent to Jev")
+
+    monkeypatch.setattr(router_module, "observe_route", fail_if_called)
+
+    command = report_agent_module.REPORTAgent().router_node(
+        {"messages": [HumanMessage(content="被测单位：A公司；系统名称：政务系统")]}
+    )
+
+    assert command.goto == "orchestrator"
+    assert command.update["intent_kind"] == "manage_materials"
+    assert command.update["jev_shadow_observation"] == {
+        "provider": "jev",
+        "status": "skipped",
+        "skip_reason": "sensitive_or_material_text",
+    }
+
+
+def test_jev_shadow_failure_does_not_change_qwen_route(monkeypatch) -> None:
+    model = _RouterModel("route_to_qa_problem")
+    monkeypatch.setattr(router_module, "qwen3_max", model)
+    monkeypatch.setattr(router_module, "jev_shadow_enabled", lambda: True)
+    monkeypatch.setattr(
+        router_module,
+        "observe_route",
+        lambda _state: _JevObservation(
+            {
+                "provider": "jev",
+                "status": "failed",
+                "error_class": "JevDecisionError",
+                "error_message": "Jev request failed",
+                "latency_ms": 3000,
+            }
+        ),
+    )
+
+    command = report_agent_module.REPORTAgent().router_node(
+        {"messages": [HumanMessage(content="Q12345 这道题怎么选")]}
+    )
+
+    assert command.goto == "qa_problem"
+    assert command.update["jev_shadow_observation"]["status"] == "failed"
+
+
+
+def test_jev_shadow_skips_ip_address_without_api_call(monkeypatch) -> None:
+    model = _RouterModel("route_to_orchestrator")
+    monkeypatch.setattr(router_module, "qwen3_max", model)
+    monkeypatch.setattr(router_module, "jev_shadow_enabled", lambda: True)
+    monkeypatch.setattr(
+        router_module,
+        "observe_route",
+        lambda _state: (_ for _ in ()).throw(AssertionError("IP address must not be sent to Jev")),
+    )
+
+    command = report_agent_module.REPORTAgent().router_node(
+        {"messages": [HumanMessage(content="检查 10.20.30.40 的配置文件")]}
+    )
+
+    assert command.goto == "orchestrator"
+    assert command.update["jev_shadow_observation"]["status"] == "skipped"

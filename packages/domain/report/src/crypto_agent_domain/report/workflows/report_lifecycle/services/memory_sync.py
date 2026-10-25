@@ -167,6 +167,10 @@ class MaterialMemorySyncCoordinator:
                     index.validate(namespace, entry.vector_uri)
                     if operation.status != "completed":
                         await service.advance_sync(namespace, operation_id, "completed", memory_sequence=state.sequence_number, indexed_sequence=state.sequence_number, vector_uri=entry.vector_uri)
+                    await self._append_activation_event(
+                        service, namespace, entry, operation_id, expected,
+                        [str(item) for item in revision.get("evidence_ids") or []],
+                    )
                     await self.lifecycle_store.update_memory_sync_journal(session.thread_id, session.owner_user_id, entry.journal_id, status="completed", expected_memory_ids=expected, memory_sequence=state.sequence_number, indexed_sequence=state.sequence_number, vector_uri=entry.vector_uri, lease_id=lease_id)
                     return
                 operation = await service.advance_sync(
@@ -186,6 +190,10 @@ class MaterialMemorySyncCoordinator:
                 await service.advance_sync(namespace, operation_id, "indexed", memory_sequence=state.sequence_number, indexed_sequence=state.sequence_number, vector_uri=vector_uri)
                 await self.lifecycle_store.update_memory_sync_journal(session.thread_id, session.owner_user_id, entry.journal_id, status="indexed", expected_memory_ids=expected, memory_sequence=state.sequence_number, indexed_sequence=state.sequence_number, vector_uri=vector_uri, lease_id=lease_id)
                 await service.advance_sync(namespace, operation_id, "completed", memory_sequence=state.sequence_number, indexed_sequence=state.sequence_number, vector_uri=vector_uri)
+                await self._append_activation_event(
+                    service, namespace, entry, operation_id, expected,
+                    [str(item) for item in revision.get("evidence_ids") or []],
+                )
                 await self.lifecycle_store.update_memory_sync_journal(session.thread_id, session.owner_user_id, entry.journal_id, status="completed", expected_memory_ids=expected, memory_sequence=state.sequence_number, indexed_sequence=state.sequence_number, vector_uri=vector_uri, lease_id=lease_id)
         except Exception as exc:
             latest_state = await service.load_state(namespace)
@@ -206,6 +214,32 @@ class MaterialMemorySyncCoordinator:
                         extra={"journal_id": entry.journal_id, "operation_id": operation_id},
                     )
             raise
+
+    async def _append_activation_event(
+        self,
+        service: ReportMemoryService,
+        namespace: MemoryNamespace,
+        entry: MemorySyncJournalEntry,
+        operation_id: str,
+        expected: list[str],
+        evidence_ids: list[str],
+    ) -> None:
+        await service.event_store.append(
+            namespace,
+            event_type="material_revision_activated",
+            actor_type="system",
+            summary="材料版本及其事实记忆已完成激活",
+            idempotency_key=f"material-revision-activated:{entry.material_revision_id}",
+            operation_id=operation_id,
+            material_revision_id=entry.material_revision_id,
+            related_fact_ids=expected,
+            related_evidence_ids=evidence_ids,
+            source_event_ids=[entry.material_revision_id],
+            payload={
+                "memory_count": len(expected),
+                "stale_memory_ids": sorted(entry.stale_memory_ids),
+            },
+        )
 
     def _lease_seconds(self) -> int:
         value = int(self.cfg.get("memory_sync_lease_seconds", 120))

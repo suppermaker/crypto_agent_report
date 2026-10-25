@@ -11,6 +11,26 @@ The isolation boundary is the SHA-256 namespace derived from canonical JSON
 `[tenant_id, owner_user_id, thread_id]`. Placeholder or path-like identifiers
 are rejected.
 
+## Fact and event memory
+
+- Fact memory is the current business authority. `MemoryRecord` stores typed values,
+  provenance, evidence references, report/version scope, confidence and the
+  `active/disputed/stale/superseded/deleted` lifecycle used by generation and
+  publication gates.
+- Event memory is an append-only audit timeline. `ReportEventStore` records fact
+  upserts, conflicts, explicit resolutions, source invalidations, activated material
+  revisions and published report versions. Event IDs and idempotency keys are
+  deterministic so crash retries do not duplicate history.
+- Event memory is not replayed to infer current facts and is not included in the
+  Writer fact context. Current values always come from active fact memory.
+- Message archive events preserve raw conversation envelopes for compaction. They are
+  distinct from structured business events and cannot be used as report facts.
+- Memory-sync and lifecycle journals are technical recovery state. Their
+  `pending -> memory_committed -> indexed -> completed` transitions are not business
+  events and remain separate from the audit timeline.
+- Business event payloads contain identifiers, state transitions and references; they
+  do not copy source documents, complete fact content or model chain-of-thought.
+
 ## Invariants
 
 1. Every memory record carries the matching namespace and SHA-256 content hash.
@@ -62,7 +82,8 @@ packages/core/src/crypto_agent_core/runtime/context/
   file_checkpointer.py            durable checkpoint and physical ID adapter
 packages/domain/report/src/crypto_agent_domain/report/
   domain/report_memory/
-    models.py                     authority schemas and state invariants
+    models.py                     fact authority schemas and state invariants
+    event_memory.py               append-only structured business-event timeline
     service.py                    transactional structured-memory operations
     material_facts.py             deterministic material fact planner
     vector_index.py               rebuildable Milvus Lite index

@@ -30,6 +30,9 @@ class ReportState(TypedDict, total=False):
     user_intent: Annotated[Any, replace]
     service_result: Annotated[Any, replace]
     route_decision: Annotated[dict[str, Any], replace]
+    jev_shadow_observation: Annotated[dict[str, Any], replace]
+    event_memory_status: Annotated[str, replace]
+    event_memory_error: Annotated[dict[str, Any], replace]
 
     uploaded_files: Annotated[list[Any], replace]
     file_list: Annotated[list[Any], replace]

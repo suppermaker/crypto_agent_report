@@ -171,6 +171,30 @@ def test_publish_report_node_emits_download_ref_like_revise_prompt_4a(tmp_path: 
         assert "📥 **下载链接**: /v1/report/download?artifact_id=rpt_" in result["final_message"]
         assert emitted == ["正在发布报告版本...\n", result["final_message"]]
         assert emitted[-1] == result["final_message"]
+        namespace = MemoryNamespace(
+            tenant_id="crypto_agent",
+            owner_user_id="user-download",
+            thread_id="thread-download",
+            report_id="report_download",
+        )
+        memory_service = ReportMemoryService(
+            _build_lifecycle_store(
+                {
+                    "configurable": {
+                        "report_runtime_root": str(runtime_root),
+                        "lifecycle_root": str(runtime_root / "lifecycle"),
+                        "lifecycle_root_roots": [str(runtime_root), str(runtime_root / "lifecycle")],
+                        "tenant_id": "crypto_agent",
+                        "user_id": "user-download",
+                        "thread_id": "thread-download",
+                    }
+                }
+            ).session_store
+        )
+        events = await memory_service.list_events(namespace)
+        assert events[-1].event_type.value == "report_published"
+        assert events[-1].report_id == "report_download"
+        assert events[-1].version_id == result["active_version_id"]
 
     asyncio.run(run())
 

@@ -6,6 +6,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any, Callable, Protocol
 
+from .event_memory import EventActorType, EventType, ReportEventStore
 from .models import (
     MemoryNamespace,
     MemoryRecord,
@@ -32,8 +33,14 @@ def _now() -> str:
 class ReportMemoryService:
     """Transactional authority for report memory; vector indexes remain derived data."""
 
-    def __init__(self, store: MemoryStateStore) -> None:
+    def __init__(
+        self,
+        store: MemoryStateStore,
+        *,
+        event_store: ReportEventStore | None = None,
+    ) -> None:
         self.store = store
+        self.event_store = event_store or ReportEventStore(store)
 
     @staticmethod
     def _assert_namespace_writable(state: MemoryState) -> None:
@@ -309,7 +316,19 @@ class ReportMemoryService:
             return state.model_dump(mode="json")
 
         committed = await self.store.update(self._state_key(namespace), commit)
-        result = MemoryState.model_validate(committed).records[memory_id]
+        committed_state = MemoryState.model_validate(committed)
+        result = committed_state.records[memory_id]
+        await self._append_fact_upsert_event(
+            namespace,
+            result,
+            source_event_ids=source_event_ids or [],
+        )
+        await self._append_conflict_event_if_needed(
+            namespace,
+            committed_state,
+            result,
+            source_event_ids=source_event_ids or [],
+        )
         LOGGER.info("memory.write namespace=%s memory_id=%s status=%s", namespace.namespace_id, memory_id, result.status.value)
         return result
 
@@ -424,7 +443,133 @@ class ReportMemoryService:
         committed = MemoryState.model_validate(
             await self.store.update(self._state_key(namespace), commit)
         )
-        return [committed.records[record.memory_id] for record in records]
+        results = [committed.records[record.memory_id] for record in records]
+        for result in results:
+            await self._append_fact_upsert_event(
+                namespace,
+                result,
+                source_event_ids=source_event_ids or [],
+            )
+            await self._append_conflict_event_if_needed(
+                namespace,
+                committed,
+                result,
+                source_event_ids=source_event_ids or [],
+            )
+        return results
+
+    @staticmethod
+    def _event_key(*parts: str) -> str:
+        canonical = "\0".join(str(part) for part in parts)
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    async def _append_fact_upsert_event(
+        self,
+        namespace: MemoryNamespace,
+        record: MemoryRecord,
+        *,
+        source_event_ids: list[str],
+    ) -> None:
+        if record.memory_type.value != "fact":
+            return
+        await self.event_store.append(
+            namespace,
+            event_type=EventType.FACT_UPSERTED,
+            actor_type=EventActorType.SYSTEM,
+            summary="事实记忆已写入或确认",
+            idempotency_key=self._event_key(
+                "fact-upserted",
+                record.memory_id,
+                record.content_hash,
+                record.status.value,
+                *sorted(source_event_ids),
+            ),
+            report_id=record.report_id,
+            version_id=record.version_id,
+            related_fact_ids=[record.memory_id],
+            related_evidence_ids=record.evidence_ids,
+            source_event_ids=source_event_ids,
+            payload={
+                "memory_type": record.memory_type.value,
+                "status": record.status.value,
+                "subject": record.subject,
+                "predicate": record.predicate,
+                "source_refs": sorted(record.source_refs),
+            },
+        )
+
+    async def _append_conflict_event_if_needed(
+        self,
+        namespace: MemoryNamespace,
+        state: MemoryState,
+        record: MemoryRecord,
+        *,
+        source_event_ids: list[str],
+    ) -> None:
+        if (
+            record.memory_type.value != "fact"
+            or record.status != MemoryStatus.DISPUTED
+            or not record.conflict_group_id
+        ):
+            return
+        peers = sorted(
+            candidate.memory_id
+            for candidate in state.records.values()
+            if candidate.status == MemoryStatus.DISPUTED
+            and candidate.conflict_group_id == record.conflict_group_id
+        )
+        await self.event_store.append(
+            namespace,
+            event_type=EventType.FACT_CONFLICTED,
+            actor_type=EventActorType.SYSTEM,
+            summary="同一事实字段出现多个未裁决值",
+            idempotency_key=self._event_key(
+                "fact-conflicted",
+                record.conflict_group_id,
+                *peers,
+                *sorted(source_event_ids),
+            ),
+            report_id=record.report_id,
+            version_id=record.version_id,
+            related_fact_ids=peers,
+            related_evidence_ids=[
+                evidence_id
+                for memory_id in peers
+                for evidence_id in state.records[memory_id].evidence_ids
+            ],
+            source_event_ids=source_event_ids,
+            payload={
+                "conflict_group_id": record.conflict_group_id,
+                "subject": record.subject,
+                "predicate": record.predicate,
+            },
+        )
+
+    async def list_events(
+        self,
+        namespace: MemoryNamespace,
+        *,
+        event_types: set[EventType | str] | None = None,
+        report_id: str | None = None,
+        fact_id: str | None = None,
+        after_sequence: int = 0,
+        limit: int | None = None,
+    ):
+        return await self.event_store.list_events(
+            namespace,
+            event_types=event_types,
+            report_id=report_id,
+            fact_id=fact_id,
+            after_sequence=after_sequence,
+            limit=limit,
+        )
+
+    async def fact_timeline(
+        self,
+        namespace: MemoryNamespace,
+        memory_id: str,
+    ):
+        return await self.event_store.timeline_for_fact(namespace, memory_id)
 
     async def read(self, namespace: MemoryNamespace, memory_id: str) -> MemoryRecord:
         state = await self.load_state(namespace)
@@ -463,12 +608,22 @@ class ReportMemoryService:
             losers = [state.records.get(item) for item in loser_ids]
             if winner is None or any(item is None for item in losers):
                 raise FileNotFoundError("conflict memory record not found")
-            if not loser_ids or winner.status != MemoryStatus.DISPUTED:
-                raise ValueError("winner must be a disputed memory")
+            if not loser_ids:
+                raise ValueError("conflict resolution requires loser memories")
             concrete_losers = [item for item in losers if item is not None]
+            group = winner.conflict_group_id
+            already_resolved = (
+                winner.status == MemoryStatus.ACTIVE
+                and all(item.status == MemoryStatus.SUPERSEDED for item in concrete_losers)
+                and group is not None
+                and all(item.conflict_group_id == group for item in concrete_losers)
+            )
+            if already_resolved:
+                return state.model_dump(mode="json")
+            if winner.status != MemoryStatus.DISPUTED:
+                raise ValueError("winner must be a disputed memory")
             if any(item.status != MemoryStatus.DISPUTED for item in concrete_losers):
                 raise ValueError("all losers must be disputed memories")
-            group = winner.conflict_group_id
             expected_losers = {
                 item.memory_id for item in state.records.values()
                 if item.status == MemoryStatus.DISPUTED and item.conflict_group_id == group
@@ -501,8 +656,40 @@ class ReportMemoryService:
             )
             return state.model_dump(mode="json")
 
-        committed = await self.store.update(self._state_key(namespace), commit)
-        return MemoryState.model_validate(committed).records[winner_id]
+        committed = MemoryState.model_validate(
+            await self.store.update(self._state_key(namespace), commit)
+        )
+        winner = committed.records[winner_id]
+        if winner.memory_type.value != "fact":
+            return winner
+        await self.event_store.append(
+            namespace,
+            event_type=EventType.FACT_RESOLVED,
+            actor_type=EventActorType.SYSTEM,
+            summary="事实冲突已完成显式裁决",
+            idempotency_key=self._event_key(
+                "fact-resolved",
+                winner.conflict_group_id or "no-group",
+                winner_id,
+                *sorted(loser_ids),
+                *sorted(source_event_ids or []),
+            ),
+            report_id=winner.report_id,
+            version_id=winner.version_id,
+            related_fact_ids=[winner_id, *loser_ids],
+            related_evidence_ids=[
+                evidence_id
+                for memory_id in [winner_id, *loser_ids]
+                for evidence_id in committed.records[memory_id].evidence_ids
+            ],
+            source_event_ids=source_event_ids or [],
+            payload={
+                "winner_id": winner_id,
+                "loser_ids": sorted(loser_ids),
+                "conflict_group_id": winner.conflict_group_id,
+            },
+        )
+        return winner
 
 
     async def mark_stale_by_source(
@@ -552,8 +739,35 @@ class ReportMemoryService:
                 )
             return state.model_dump(mode="json")
 
-        committed = await self.store.update(self._state_key(namespace), commit)
-        MemoryState.model_validate(committed)
+        committed = MemoryState.model_validate(
+            await self.store.update(self._state_key(namespace), commit)
+        )
+        fact_ids = [
+            memory_id
+            for memory_id in result_ids
+            if committed.records[memory_id].memory_type.value == "fact"
+        ]
+        if fact_ids:
+            await self.event_store.append(
+                namespace,
+                event_type=EventType.FACTS_MARKED_STALE,
+                actor_type=EventActorType.SYSTEM,
+                summary="材料来源变化导致相关事实失效",
+                idempotency_key=self._event_key(
+                    "facts-stale",
+                    *sorted(source_refs),
+                    *sorted(fact_ids),
+                    *sorted(source_event_ids or []),
+                ),
+                related_fact_ids=fact_ids,
+                related_evidence_ids=[
+                    evidence_id
+                    for memory_id in fact_ids
+                    for evidence_id in committed.records[memory_id].evidence_ids
+                ],
+                source_event_ids=source_event_ids or [],
+                payload={"source_refs": sorted(source_refs)},
+            )
         return result_ids
 
     async def set_summary_watermark(

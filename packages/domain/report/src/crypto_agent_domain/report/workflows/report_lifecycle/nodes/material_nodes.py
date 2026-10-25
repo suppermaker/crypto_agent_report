@@ -349,6 +349,22 @@ async def _persist_material_memories(
     if lifecycle_entry.status == "completed":
         if lifecycle_entry.expected_memory_ids != expected_ids:
             raise ValueError("completed lifecycle journal has different expected memory IDs")
+        await service.event_store.append(
+            namespace,
+            event_type="material_revision_activated",
+            actor_type="system",
+            summary="材料版本及其事实记忆已完成激活",
+            idempotency_key=f"material-revision-activated:{material_revision_id}",
+            operation_id=operation_id,
+            material_revision_id=material_revision_id,
+            related_fact_ids=expected_ids,
+            related_evidence_ids=evidence_ids,
+            source_event_ids=[material_revision_id],
+            payload={
+                "memory_count": len(expected_ids),
+                "stale_memory_ids": sorted(lifecycle_entry.stale_memory_ids),
+            },
+        )
         return expected_ids, list(lifecycle_entry.stale_memory_ids)
     lease_id = f"ingest-{uuid.uuid4().hex}"
     claimed_entry = await lifecycle_store.claim_memory_sync_journal(
@@ -446,6 +462,22 @@ async def _persist_material_memories(
             memory_sequence=memory_state.sequence_number,
             indexed_sequence=memory_state.sequence_number,
             vector_uri=vector_uri,
+        )
+        await service.event_store.append(
+            namespace,
+            event_type="material_revision_activated",
+            actor_type="system",
+            summary="材料版本及其事实记忆已完成激活",
+            idempotency_key=f"material-revision-activated:{material_revision_id}",
+            operation_id=operation_id,
+            material_revision_id=material_revision_id,
+            related_fact_ids=[record.memory_id for record in written],
+            related_evidence_ids=evidence_ids,
+            source_event_ids=[material_revision_id],
+            payload={
+                "memory_count": len(written),
+                "stale_memory_ids": sorted(stale_memory_ids),
+            },
         )
         await lifecycle_store.update_memory_sync_journal(
             lifecycle_session.thread_id,

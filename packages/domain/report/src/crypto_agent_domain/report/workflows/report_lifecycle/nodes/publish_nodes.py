@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from langchain_core.messages import AIMessage
@@ -22,6 +23,9 @@ from .base import (
     _intent_from_state,
     _session_from_state,
 )
+
+LOGGER = logging.getLogger("crypto_agent.report.publish")
+
 
 async def publish_report_node(state: ReportState, config: RunnableConfig) -> dict[str, Any]:
     session = _session_from_state(state)
@@ -112,6 +116,33 @@ async def publish_report_node(state: ReportState, config: RunnableConfig) -> dic
         report_id=artifact.report_id,
         version_id=artifact.version_id,
     )
+    event_memory_status = "completed"
+    event_memory_error: dict[str, str] = {}
+    try:
+        await memory_service.event_store.append(
+            memory_namespace,
+            event_type="report_published",
+            actor_type="system",
+            summary="报告版本已通过门禁并完成发布",
+            idempotency_key=f"report-published:{artifact.report_id}:{artifact.version_id}",
+            report_id=artifact.report_id,
+            version_id=artifact.version_id,
+            material_revision_id=(active_revision.revision_id if active_revision is not None else None),
+            related_evidence_ids=sorted(loaded.evidence_index),
+            payload={
+                "artifact_status": artifact.status.value,
+                "section_count": len(artifact.section_index),
+                "evidence_count": len(loaded.evidence_index),
+            },
+        )
+    except Exception as exc:
+        event_memory_status = "pending_repair"
+        event_memory_error = {"error_class": type(exc).__name__}
+        LOGGER.exception(
+            "report published but event memory append failed report_id=%s version_id=%s",
+            artifact.report_id,
+            artifact.version_id,
+        )
     cleanup_output_retention(cfg.get("report_runtime_root") or state.get("report_runtime_root") or DEFAULT_RUNTIME_ROOT)
     final_message = (
         "🎉 **报告生成与审核通过**\n"
@@ -134,4 +165,6 @@ async def publish_report_node(state: ReportState, config: RunnableConfig) -> dic
         "process_logs_fold_open": False,
         "report_generated": True,
         "stale_memory_ids": [],
+        "event_memory_status": event_memory_status,
+        "event_memory_error": event_memory_error,
     }
