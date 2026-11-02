@@ -12,6 +12,13 @@ qwen3_max = ChatLiteLLM(
     streaming=True,
 )
 
+qwen3_8_flash = ChatLiteLLM(
+    model="openai/qwen3.8-flash",
+    api_base="https://dashscope.aliyuncs.com/compatible-mode/v1",
+    api_key=os.getenv("QWEN_API_KEY"),
+    streaming=True,
+)
+
 qwen3_coder_plus = ChatLiteLLM(
     model="openai/qwen3-coder-plus",
     api_base="https://dashscope.aliyuncs.com/compatible-mode/v1",

@@ -138,7 +138,7 @@ class StructuredInfoExtractToolImpl(BaseTool[StructuredInfoExtractInput, Structu
             timeout=_dense_stage_timeout_seconds(),
         )
         dense_by_field = dict(zip(queries, (dense_rankings[query] for query in queries.values()), strict=True))
-        sparse_index = BM25Index([(segment.segment_id, segment.text) for segment in segments])
+        sparse_index = BM25Index([(segment.segment_id, segment.retrieval_text or segment.text) for segment in segments])
         segments_by_id = {segment.segment_id: segment for segment in segments}
 
         group_contexts: dict[str, list[TextSegment]] = {}
@@ -403,6 +403,7 @@ def _group_context(segments: list[TextSegment]) -> str:
             {
                 "segment_id": item.segment_id,
                 "source_name": item.source_name,
+                "chapter_path": list(item.chapter_path),
                 "content": item.text,
             }
             for item in segments

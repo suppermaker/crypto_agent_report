@@ -299,7 +299,16 @@ def test_claim_cannot_reference_segment_outside_group_candidate_context(tmp_path
                 "sources": [first, second],
                 "data_dir": str(tmp_path),
                 "groups": [_group("general_overview")],
-                "config": {"sparse_top_k": 1, "field_fused_top_k": 1},
+                "config": {
+                    "sparse_top_k": 1,
+                    "field_fused_top_k": 1,
+                    "segmentation": {
+                        "target_tokens": 600,
+                        "max_tokens": 800,
+                        "overlap_tokens": 80,
+                        "version": "text-segmentation/v1",
+                    },
+                },
             },
             ToolExecutionContext(),
         )

@@ -21,7 +21,7 @@ def test_chapter_evidence_retrieval_queries_all_material_sources() -> None:
             assert k == 6
             assert uri == "corpus.db"
             return [
-                (Document(page_content="文件A中的产品证据", metadata={"source_id": "source-a", "segment_id": "seg-a"}), 0.9),
+                (Document(page_content="章节路径：密码产品\n文件A中的产品证据", metadata={"source_id": "source-a", "segment_id": "seg-a", "evidence_text": "文件A中的产品证据"}), 0.9),
                 (Document(page_content="文件B中的产品证据", metadata={"source_id": "source-b", "segment_id": "seg-b"}), 0.8),
             ]
 
@@ -62,6 +62,7 @@ def test_chapter_evidence_retrieval_queries_all_material_sources() -> None:
         bundle = result.result.data.bundles["section_2_4_3"]
         assert bundle.evidence_ids == ["ev-a", "ev-b"]
         assert bundle.requirements[0].chunks[0].source_ref == "file-a"
+        assert bundle.requirements[0].chunks[0].text == "文件A中的产品证据"
         assert bundle.missing_required_requirements == []
 
     asyncio.run(run())
@@ -218,6 +219,7 @@ def test_hybrid_retrieval_includes_sparse_only_active_evidence(tmp_path) -> None
                             "char_end": 21,
                         },
                         "text": "generic material text",
+                        "retrieval_text": "generic material text",
                     },
                     {
                         "metadata": {
@@ -227,6 +229,7 @@ def test_hybrid_retrieval_includes_sparse_only_active_evidence(tmp_path) -> None
                             "char_end": 56,
                         },
                         "text": "certificate number CERT-999",
+                        "retrieval_text": "产品信息 certificate number CERT-999",
                     },
                 ]
             }
@@ -304,6 +307,7 @@ def test_sparse_only_hit_does_not_satisfy_required_dense_threshold(tmp_path) -> 
         json.dumps({"segments": [{
             "metadata": {"segment_id": "seg-sparse", "source_id": "source-sparse", "char_start": 0, "char_end": 22},
             "text": "certificate CERT-999",
+            "retrieval_text": "产品证书 certificate CERT-999",
         }]}),
         encoding="utf-8",
     )

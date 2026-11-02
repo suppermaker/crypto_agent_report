@@ -30,6 +30,10 @@ class TextSegment(BaseModel):
     text: str = Field(min_length=1)
     token_count: int = Field(ge=1)
     content_hash: str = Field(min_length=1)
+    retrieval_text: str | None = None
+    chapter_path: tuple[str, ...] = ()
+    section_title: str | None = None
+    segment_kind: Literal["window", "section"] = "window"
 
     @model_validator(mode="after")
     def validate_offsets(self) -> "TextSegment":
@@ -37,6 +41,10 @@ class TextSegment(BaseModel):
             raise ValueError("char_end must be greater than char_start")
         if len(self.text) != self.char_end - self.char_start:
             raise ValueError("text length must equal the source character range")
+        if self.retrieval_text is None:
+            self.retrieval_text = self.text
+        elif not self.retrieval_text.strip():
+            raise ValueError("retrieval_text must not be empty")
         return self
 
 
@@ -46,7 +54,7 @@ class SegmentationConfig(BaseModel):
     target_tokens: int = Field(default=600, ge=1)
     max_tokens: int = Field(default=800, ge=1)
     overlap_tokens: int = Field(default=80, ge=0)
-    version: str = Field(default="text-segmentation/v1", min_length=1)
+    version: str = Field(default="text-segmentation/v2", min_length=1)
 
     @model_validator(mode="after")
     def validate_window(self) -> "SegmentationConfig":

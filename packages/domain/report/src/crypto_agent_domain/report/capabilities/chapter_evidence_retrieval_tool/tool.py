@@ -136,6 +136,9 @@ class ChapterEvidenceRetrievalToolImpl(
 
 
 def _document_text(document: Any) -> str:
+    metadata = getattr(document, "metadata", {})
+    if isinstance(metadata, dict) and isinstance(metadata.get("evidence_text"), str):
+        return metadata["evidence_text"]
     page_content = getattr(document, "page_content", None)
     return str(page_content if page_content is not None else document)
 
@@ -248,12 +251,13 @@ def _load_hybrid_corpus(vector_refs: list[str]) -> tuple[dict[str, dict[str, Any
                 raise LegacyMaterialIndexError("material index segment manifest is invalid")
             segment_id = str(item["metadata"].get("segment_id") or "")
             segment_text = item.get("text")
-            if not segment_id or not isinstance(segment_text, str):
-                raise LegacyMaterialIndexError("material index segment manifest is invalid")
+            retrieval_text = item.get("retrieval_text")
+            if not segment_id or not isinstance(segment_text, str) or not isinstance(retrieval_text, str):
+                raise LegacyMaterialIndexError("material index predates structure-aware retrieval text; re-ingest the materials")
             if segment_id in segments and segments[segment_id] != item:
                 raise LegacyMaterialIndexError(f"duplicate segment ID across material indexes: {segment_id}")
             segments[segment_id] = item
-    return segments, BM25Index({segment_id: item["text"] for segment_id, item in segments.items()})
+    return segments, BM25Index({segment_id: item["retrieval_text"] for segment_id, item in segments.items()})
 
 
 def _hybrid_rank(

@@ -225,8 +225,9 @@ class ReportVectorStoreRuntime:
     def index_segments(self, uri: str, segments: list[dict[str, Any]]) -> str:
         if not segments:
             raise ValueError("at least one text segment is required")
-        texts = [str(item["text"]) for item in segments]
-        if any(not text.strip() for text in texts):
+        raw_texts = [str(item["text"]) for item in segments]
+        texts = [str(item.get("retrieval_text") or item["text"]) for item in segments]
+        if any(not text.strip() for text in texts) or any(not text.strip() for text in raw_texts):
             raise ValueError("text segment content must not be empty")
         metadatas = [
             {
@@ -236,6 +237,10 @@ class ReportVectorStoreRuntime:
                 "char_start": int(item["char_start"]),
                 "char_end": int(item["char_end"]),
                 "token_count": int(item["token_count"]),
+                "evidence_text": str(item["text"]),
+                "chapter_path": " > ".join(str(part) for part in (item.get("chapter_path") or [])),
+                "section_title": str(item.get("section_title") or ""),
+                "segment_kind": str(item.get("segment_kind") or "window"),
             }
             for item in segments
         ]
@@ -244,14 +249,14 @@ class ReportVectorStoreRuntime:
         expected_manifest = {
             "segment_ids": sorted(metadata["segment_id"] for metadata in metadatas),
             "segments": sorted(
-                ({"metadata": metadata, "text": text} for metadata, text in zip(metadatas, texts, strict=True)),
+                ({"metadata": metadata, "text": raw_text, "retrieval_text": retrieval_text} for metadata, raw_text, retrieval_text in zip(metadatas, raw_texts, texts, strict=True)),
                 key=lambda item: item["metadata"]["segment_id"],
             ),
             "index_fingerprint": hashlib.sha256(
                 json.dumps(
                     sorted(
-                        ({"metadata": metadata, "text": text}
-                        for metadata, text in zip(metadatas, texts, strict=True)
+                        ({"metadata": metadata, "text": raw_text, "retrieval_text": retrieval_text}
+                        for metadata, raw_text, retrieval_text in zip(metadatas, raw_texts, texts, strict=True)
                         ),
                         key=lambda item: item["metadata"]["segment_id"],
                     ),
@@ -260,6 +265,7 @@ class ReportVectorStoreRuntime:
                     separators=(",", ":"),
                 ).encode("utf-8")
             ).hexdigest(),
+            "manifest_version": "report-segments/v2",
             "collection_name": self.spec.collection_name,
             "metric_type": self.spec.metric_type,
             "schema_version": self.spec.schema_version,
@@ -328,7 +334,10 @@ class ReportVectorStoreRuntime:
                 "material vector index manifest is invalid; re-ingest the materials"
             ) from exc
         if (
-            not isinstance(manifest.get("segment_ids"), list)
+            manifest.get("manifest_version") != "report-segments/v2"
+            or not isinstance(manifest.get("segment_ids"), list)
+            or not isinstance(manifest.get("segments"), list)
+            or any(not isinstance(item, dict) or not isinstance(item.get("text"), str) or not isinstance(item.get("retrieval_text"), str) for item in manifest.get("segments", []))
             or not manifest.get("index_fingerprint")
             or not manifest.get("database_sha256")
             or not Path(uri).is_file()

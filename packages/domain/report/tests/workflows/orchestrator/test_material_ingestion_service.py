@@ -118,7 +118,7 @@ def test_ingestion_creates_traceable_v2_snapshot_and_evidence(tmp_path: Path) ->
             "target_tokens": 120,
             "max_tokens": 160,
             "overlap_tokens": 20,
-            "version": "text-segmentation/v1",
+            "version": "text-segmentation/v2",
         }
         assert "部署环境" not in snapshot["key_info"]
         assert snapshot["claims"][0]["anchors"]

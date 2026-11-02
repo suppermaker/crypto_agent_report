@@ -5,7 +5,7 @@ from langchain.tools import tool
 from langchain_core.messages import AIMessage, SystemMessage
 from langgraph.types import Command
 
-from crypto_agent_infra.llm.completion.qwen import qwen3_max
+from crypto_agent_infra.llm.completion.qwen import qwen3_8_flash as qwen3_max
 
 from crypto_agent_domain.report.state import ReportState
 from crypto_agent_domain.report.integrations.decision_models.jev import (

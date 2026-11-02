@@ -251,7 +251,20 @@ def test_report_vector_runtime_indexes_segment_metadata_and_caches_query_embeddi
             "char_end": 2,
             "token_count": 2,
             "text": "正文",
-        }
+            "retrieval_text": "章节路径：第一章\n正文",
+            "chapter_path": ["第一章"],
+            "section_title": "第一章",
+            "segment_kind": "section",
+        },
+        {
+            "segment_id": "seg-b",
+            "source_id": "source-b",
+            "source_name": "b.txt",
+            "char_start": 0,
+            "char_end": 2,
+            "token_count": 2,
+            "text": "补充",
+        },
     ]
 
     assert runtime.index_segments(str(tmp_path / "corpus"), segments) == str(tmp_path / "corpus.db")
@@ -260,6 +273,21 @@ def test_report_vector_runtime_indexes_segment_metadata_and_caches_query_embeddi
     assert len([call for call in calls if call[0] == "embed_queries"]) == 1
     metadata = next(call[1]["metadatas"] for call in calls if call[0] == "from_texts")
     assert metadata[0]["segment_id"] == "seg-a"
+    assert metadata[0]["evidence_text"] == "正文"
+    assert metadata[0]["chapter_path"] == "第一章"
+    assert metadata[0]["section_title"] == "第一章"
+    assert metadata[1]["chapter_path"] == ""
+    assert metadata[1]["section_title"] == ""
+    assert all(
+        not isinstance(value, (list, tuple)) and value is not None
+        for item in metadata
+        for value in item.values()
+    )
+    indexed = next(call[1]["texts"] for call in calls if call[0] == "from_texts")
+    assert indexed == ["章节路径：第一章\n正文", "补充"]
+    manifest = __import__("json").loads((tmp_path / "corpus.db.manifest.json").read_text(encoding="utf-8"))
+    assert manifest["segments"][0]["text"] == "正文"
+    assert manifest["segments"][0]["retrieval_text"] == "章节路径：第一章\n正文"
 
 
 def test_segment_index_is_order_independent_and_recovers_uncommitted_database(tmp_path) -> None:
