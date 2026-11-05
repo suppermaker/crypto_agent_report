@@ -1,0 +1,53 @@
+{
+  "date": "2026-11-04",
+  "retrieval_v2": {
+    "dataset_type": "semi-synthetic",
+    "concepts": 15,
+    "queries": 60,
+    "documents": 90,
+    "test_queries": 20,
+    "bm25": {"recall_at_1": 0.35, "recall_at_3": 0.70, "recall_at_5": 0.90, "mrr": 0.5558333333},
+    "dense": {"recall_at_1": 0.60, "recall_at_3": 0.85, "recall_at_5": 0.95, "mrr": 0.7430128205},
+    "weighted_rrf": {"recall_at_1": 0.50, "recall_at_3": 0.90, "recall_at_5": 0.95, "mrr": 0.7077380952}
+  },
+  "real_material_pilot": {
+    "dataset_type": "real-input-silver-reference",
+    "projects": 3,
+    "extraction_input_documents": 16,
+    "gold_reference_documents": 3,
+    "top1": {
+      "validated_mapped_fields": 12,
+      "model_calls": 33,
+      "duration_seconds": 261.6134,
+      "silver_reference_coverage": 0.225,
+      "silver_exact_agreement_count": 8,
+      "silver_exact_agreement_rate": 0.20,
+      "exact_given_predicted": 0.8888888889
+    },
+    "production": {
+      "validated_mapped_fields": 21,
+      "model_calls": 33,
+      "duration_seconds": 309.4508,
+      "silver_reference_coverage": 0.375,
+      "silver_exact_agreement_count": 12,
+      "silver_exact_agreement_rate": 0.30,
+      "exact_given_predicted": 0.80
+    },
+    "warning": "Final-report references are model-extracted silver labels, not manual gold."
+  },
+  "segment_duplicate_finding": {
+    "project_1": {"raw": 105, "unique": 95, "duplicates_removed": 10},
+    "project_2": {"raw": 115, "unique": 108, "duplicates_removed": 7},
+    "project_3": {"raw": 97, "unique": 88, "duplicates_removed": 9}
+  },
+  "invalidation": {
+    "dataset_type": "production-dependency-graph",
+    "chapters": 79,
+    "dependency_edges": 92,
+    "evidence_chapters": 34,
+    "single": {"scenarios": 34, "average_impacted": 7.2941, "average_chapter_reduction": 0.9077},
+    "pair": {"scenarios": 561, "average_impacted": 13.3012, "average_chapter_reduction": 0.8316},
+    "triple": {"scenarios": 5984, "average_impacted": 18.2742, "average_chapter_reduction": 0.7687},
+    "warning": "Reduction is based on chapter count, not measured token or latency cost."
+  }
+}
