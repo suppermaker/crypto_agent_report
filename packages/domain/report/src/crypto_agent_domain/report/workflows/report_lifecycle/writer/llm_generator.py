@@ -19,6 +19,7 @@ from crypto_agent_domain.report.integrations.usage import (
 from crypto_agent_domain.report.token_budget import estimate_tokens
 from crypto_agent_domain.report.domain.report_retrieval import ChapterEvidenceBundle
 from crypto_agent_domain.report.domain.report_schema import validate_prompt_output
+from crypto_agent_domain.report.domain.report_skills import load_skill_instructions
 
 from ..lifecycle import ReportSession
 from ..services.planning import require_chapter_schema
@@ -70,6 +71,24 @@ class LLMChapterGenerator:
         if not schema.prompts:
             return {}
 
+        skill_context = ""
+        if schema.skill_name is not None:
+            try:
+                skill_instructions = load_skill_instructions(schema.skill_name)
+            except (OSError, ValueError) as exc:
+                raise ChapterWritingError(
+                    chapter_id,
+                    f"Failed to load Skill {schema.skill_name!r}: {exc}",
+                    chapter_title=chapter_title,
+                ) from exc
+            skill_context = f"\n\n【章节 Skill：{schema.skill_name}】\n{skill_instructions}"
+            LOGGER.info(
+                "report chapter skill loaded thread_id=%s chapter_id=%s skill_name=%s",
+                session.thread_id,
+                chapter_id,
+                schema.skill_name,
+            )
+
         context_text = await self.context_builder.build(
             chapter_id=chapter_id,
             session=session,
@@ -83,7 +102,9 @@ class LLMChapterGenerator:
         for prompt_name in schema.prompts:
             await self.notify(progress_callback, f"正在调用模型生成章节“{chapter_title}”：{prompt_name}")
             messages = [
-                SystemMessage(content=load_prompt(prompt_name) + EVIDENCE_SECURITY_POLICY + STRICT_JSON_SUFFIX),
+                SystemMessage(
+                    content=load_prompt(prompt_name) + skill_context + EVIDENCE_SECURITY_POLICY + STRICT_JSON_SUFFIX,
+                ),
                 HumanMessage(content=context_text),
             ]
 

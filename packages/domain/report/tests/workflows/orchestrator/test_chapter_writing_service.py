@@ -126,6 +126,8 @@ class TimeoutThenSuccessWriterLLM:
 
 class Section6FakeWriterLLM:
     async def ainvoke(self, messages, config=None):  # noqa: ANN001
+        assert "【章节 Skill：report-risk-analysis】" in messages[0].content
+        assert "风险等级矩阵补充规则" in messages[0].content
         assert "【第六章风险文本撰写输入】" in messages[1].content
         return SimpleNamespace(
             content=json.dumps(

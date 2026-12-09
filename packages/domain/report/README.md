@@ -21,6 +21,7 @@ REPORTAgent -> orchestration -> workflows/report_lifecycle | workflows/image | w
 - 相同材料集合的抽取 corpus 由来源内容、分段、embedding、sparse tokenizer 和 schema 版本共同标识。冲突值只按显式材料版本关系裁决；等权冲突保留为 `conflicted`，不进入正式报告字段。
 - corpus、活动证据、结构化 snapshot、附件集合和材料派生字段由同一个 `MaterialRevision` 原子激活；空附件版本可显式撤销旧材料，Writer 只读取当前活动 revision。
 - `assets/prompts/` 与 `assets/templates/` 是运行时 prompt 和 docx 模板的唯一包内资产来源。
+- 章节 Skill 放在 `assets/skills/<name>/SKILL.md`。Writer 先读取目录中 Skill 的 `name` 与 `description`，再按 `ChapterSchema.skill_name` 匹配并加载正文。第六章风险分析使用 `report-risk-analysis`，量化评分仍由既有计算逻辑完成。
 
 `REPORTAgent.capability_manifest` 以结构化形式声明 manifest/Agent 版本、输入类型、
 支持操作、运行权限和输出类型；核心 `AgentRegistry.capability_manifests()` 可直接读取，

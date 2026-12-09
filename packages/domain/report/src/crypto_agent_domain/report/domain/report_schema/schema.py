@@ -10,6 +10,7 @@ class ChapterSchema(BaseModel):
     dep_chapters: List[str]       # 依赖的前序章节ID
     dep_pictures: Optional[List[str]] = None  # 依赖的图片变量ID（从 sessions_data 中读取）
     evidence_requirements: List[EvidenceRequirement] = Field(default_factory=list)
+    skill_name: str | None = None
 
 
 def chapter_schema(chapter_id: str, **kwargs: Any) -> ChapterSchema:
@@ -555,6 +556,7 @@ CHAPTER_SCHEMAS: Dict[str, ChapterSchema] = {
     ),
     "section_6": chapter_schema("section_6",
         prompts=["prompt_6"], 
+        skill_name="report-risk-analysis",
         key_info_filter=[], 
         dep_chapters=["section_5_2","appendix_a_1","appendix_a_2","appendix_a_3","appendix_a_4","appendix_a_5","appendix_a_6","appendix_a_7","appendix_a_8"]
     ),
