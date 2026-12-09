@@ -759,6 +759,7 @@ dependencies = [
     { name = "pymilvus", extra = ["milvus-lite"] },
     { name = "python-docx" },
     { name = "python-dotenv" },
+    { name = "pyyaml" },
     { name = "tools" },
     { name = "uvicorn" },
 ]
@@ -782,6 +783,7 @@ requires-dist = [
     { name = "pymilvus", extras = ["milvus-lite"], specifier = "==2.6.6" },
     { name = "python-docx", specifier = ">=1.1.0" },
     { name = "python-dotenv", specifier = ">=1.1.1" },
+    { name = "pyyaml", specifier = ">=6.0.2" },
     { name = "tools", specifier = ">=1.0.21" },
     { name = "uvicorn", specifier = ">=0.30.0" },
 ]

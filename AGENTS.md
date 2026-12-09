@@ -31,6 +31,12 @@
 
 - Report publication requires passed integrity, consistency and evidence-coverage gates; model/tool budget failures must remain explicit.
 
+## Report chapter Skills
+
+- Runtime chapter Skills live in the Report package's `assets/skills/<name>/SKILL.md`.
+- The Writer discovers Skills from frontmatter and loads the selected body only when a `ChapterSchema.skill_name` matches the catalog. A missing or invalid configured Skill fails the chapter.
+- Chapter dependencies, scoring, output contracts, and publication gates remain enforced in code.
+
 ## Debuggability
 
 - Preserve traceable IDs for namespace, material revision, memory revision, operation and report version.
