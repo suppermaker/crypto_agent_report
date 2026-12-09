@@ -35,7 +35,7 @@ from ..context import (
 )
 from ..lifecycle import ReportSession, ServiceResult, UserIntent
 from ..prompts import build_system_prompt
-from ..tools import read_local_file, run_image_agent_tool
+from ..tools import read_local_file, read_published_report_chapter, run_image_agent_tool
 from ..runtime_config import (
     DEFAULT_CHAPTER_ID,
     LOGGER,
@@ -51,7 +51,7 @@ SUMMARY_RETAIN_MESSAGES = 6
 
 _BASE_AGENT = create_agent(
     model=qwen3_max,
-    tools=[read_local_file, run_image_agent_tool],
+    tools=[read_local_file, read_published_report_chapter, run_image_agent_tool],
     system_prompt=build_system_prompt(phase="orchestrator"),
     state_schema=ReportState,
 )
@@ -137,6 +137,9 @@ def _format_lifecycle_failure_message(stage_label: str, result: ServiceResult) -
     generated_data_path = data.get("generated_data_path")
     if generated_data_path:
         message += f"。已保存已完成章节到：{generated_data_path}"
+    writer_run_id = data.get("writer_run_id")
+    if writer_run_id:
+        message += f"。数据库写作任务：{writer_run_id}"
     missing_variable = data.get("missing_variable")
     if missing_variable:
         message += f"。缺失模板变量：{missing_variable}"

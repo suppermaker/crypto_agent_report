@@ -103,6 +103,26 @@ Shadow observations are stored in `jev_shadow_observation` and include status, t
 
 ## Runtime Controls
 
+### Production Writer storage
+
+Configure `CRYPTO_AGENT_REPORT_WRITER_STORAGE=postgres` and `CRYPTO_AGENT_REPORT_LIFECYCLE_STORAGE=postgres`. Supply `CRYPTO_AGENT_REPORT_DATABASE_URL` through the deployment secret store and apply the schema once with the migration role before starting workers.
+
+```text
+uv run python -m crypto_agent_domain.report.integrations.postgres_writer_store
+```
+
+The deployment must provide PostgreSQL's client library for Psycopg. Use the same database and shared Linux/POSIX `CRYPTO_AGENT_REPORT_RUNTIME_ROOT` across workers. PostgreSQL stores lifecycle sessions, material snapshots, facts and report version metadata, along with Writer runs. The Writer commits each chapter's progress, payload and evidence to the database and seals the full structured manuscript there. Rendering, audit and publishing load that snapshot by the trusted session identity and writer run ID. The database stores ordered JSON for the manuscript because DOCX rendering merges chapter fields in order.
+
+A new generate request with equivalent material, chapter plan, writer configuration and parent report version reuses the same run. It skips completed chapters and retries failed or interrupted ones. A concurrent worker receives an explicit busy error. The MCP report status returns the latest run, chapter progress and retry counts. Increment `CRYPTO_AGENT_REPORT_WRITER_REVISION` when deployed prompts, Skill instructions, or model configuration become incompatible with partially generated reports.
+
+For an existing tenant-scoped deployment, stop the Report workers, back up the database and runtime volume, and import existing state before changing the lifecycle storage mode. The importer retains the file copy and rejects a database row with different content. Run it from the repository root.
+
+```text
+uv run python scripts/data_pipelines/report_memory/migrate_postgres.py --runtime-root /persistent/report-runtime
+```
+
+Back up PostgreSQL, the shared runtime volume, and configured object storage together. DOCX artifacts use the Report's versioned shared-volume snapshots and optional S3 delivery. The runtime volume also holds derived indexes, download registrations and the POSIX lifecycle locks. Historical file-mode report snapshots can be read as a base for incremental generation. Retain the database secret while PostgreSQL versions or writer runs are live so namespace deletion can purge them.
+
 - Publication requires a passed integrity, consistency, and evidence-coverage audit. Missing required chapter evidence blocks publication.
 - Chapter evidence retrieval defaults to `hybrid` and requires v2 indexes whose manifest contains immutable segment text. `vector` is an explicit compatibility/test mode; no automatic fallback is performed.
 - `ToolExecutionContext` supports `tool_timeout_seconds`, `max_tool_calls`, and optional `idempotency_key`. Read-only calls are deduplicated per executor and identity/version scope; side effects are deduplicated only when a caller supplies an idempotency key.

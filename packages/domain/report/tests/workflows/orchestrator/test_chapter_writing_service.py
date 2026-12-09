@@ -2,12 +2,27 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import sys
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from docx import Document
+
+from crypto_agent_domain.report.integrations.postgres_writer_store import (
+    delete_writer_namespace, load_writer_chapter, load_writer_snapshot, migrate_writer_schema,
+)
+from crypto_agent_domain.report.integrations.postgres_session_store import PostgresReportSessionStore
 
 from crypto_agent_domain.report.tools.sessions import FileSessionStore
+from crypto_agent_domain.report.tools.sessions import physical_session_key
 from crypto_agent_domain.report.workflows.report_lifecycle.lifecycle import (
     ArtifactStatus,
+    AuditResult,
+    FileReportLifecycleStore,
     MaterialRevision,
     ReportArtifact,
     ReportSession,
@@ -18,6 +33,10 @@ from crypto_agent_domain.report.workflows.report_lifecycle.lifecycle import Evid
 from crypto_agent_domain.report.workflows.report_lifecycle.services import (
     ChapterWritingInput,
     ChapterWritingService,
+    ReportRenderingInput,
+    ReportRenderingService,
+    ReportPublishingInput,
+    ReportPublishingService,
 )
 from crypto_agent_domain.report.domain.report_retrieval import build_query_fingerprint
 from crypto_agent_domain.report.workflows.report_lifecycle.services.planning import require_chapter_schema
@@ -525,6 +544,95 @@ def test_chapter_writing_service_continues_independent_batches_after_failure(tmp
         assert result.data["failed_chapters"][1]["message"] == "required chapter is missing: appendix_a_1"
 
     asyncio.run(run())
+
+
+@pytest.mark.skipif(not os.getenv("REPORT_TEST_POSTGRES_DSN"), reason="requires a disposable PostgreSQL database")
+def test_writer_resumes_failed_run_and_renders_its_database_snapshot(tmp_path: Path) -> None:
+    class TestLock:
+        def acquire(self, thread_key: str):
+            return nullcontext()
+
+    class RecordingModel:
+        def __init__(self) -> None:
+            self.fail_a6 = True
+            self.calls: list[str] = []
+
+        async def ainvoke(self, messages, config=None):
+            section = "appendix_a_6" if "var_A_6_table_1" in messages[0].content else "appendix_a_5"
+            self.calls.append(section)
+            content = "invalid JSON" if self.fail_a6 and section == "appendix_a_6" else json.dumps({
+                f"var_{section}": {"status": "ready"},
+            })
+            return SimpleNamespace(content=content)
+
+    async def run() -> None:
+        dsn = os.environ["REPORT_TEST_POSTGRES_DSN"]
+        await migrate_writer_schema(dsn)
+        session = ReportSession(thread_id=f"thread-{uuid4().hex}", owner_user_id="report-test")
+        namespace = physical_session_key("report-writer", "test-tenant", session.owner_user_id, session.thread_id)
+        model = RecordingModel()
+        payload = ChapterWritingInput(
+            report_plan=[{"id": "appendix_a_5", "title": "A.5"}, {"id": "appendix_a_6", "title": "A.6"}],
+            context_state={"tenant_id": "test-tenant", **_cached_evidence_context()},
+            generation_mode="with_llm",
+            writer_llm=model,
+            database_url=dsn,
+        )
+        try:
+            first = await ChapterWritingService().write(session, payload)
+            assert first.status == "failed"
+            assert first.data["written_chapter_ids"] == ["appendix_a_5"]
+            assert first.data["generated_data_path"] is None
+            model.fail_a6 = False
+            model.calls.clear()
+            resumed = await ChapterWritingService().write(session, payload)
+            assert resumed.status == "succeeded"
+            assert resumed.data["writer_run_id"] == first.data["writer_run_id"]
+            assert model.calls == ["appendix_a_6"]
+
+            run_id = resumed.data["writer_run_id"]
+            snapshot = await load_writer_snapshot(dsn, namespace, run_id)
+            assert set(snapshot.generated_data) == {"appendix_a_5", "appendix_a_6"}
+            template = tmp_path / "template.docx"
+            doc = Document()
+            doc.add_paragraph("{{ var_appendix_a_5.status }} / {{ var_appendix_a_6.status }}")
+            doc.save(template)
+            rendered = ReportRenderingService().render(ReportRenderingInput(
+                generated_data=snapshot.generated_data,
+                template_path=str(template),
+                template_roots=[str(tmp_path)],
+                output_dir=str(tmp_path),
+                output_root=str(tmp_path),
+            ))
+            assert rendered.status == "succeeded"
+            assert Document(rendered.data["report_draft_path"]).paragraphs[0].text == "ready / ready"
+            lifecycle = PostgresReportSessionStore(dsn, uuid4().hex, tmp_path / "lifecycle")
+            store = FileReportLifecycleStore(lifecycle, lock=TestLock())
+            final_path = rendered.data["report_draft_path"]
+            published = await ReportPublishingService(lifecycle_store=store).publish(session, ReportPublishingInput(
+                writer_run_id=run_id,
+                writer_artifact_ref=f"postgresql://report-writer/{run_id}",
+                generated_data=snapshot.generated_data,
+                final_report_path=final_path,
+                final_report_roots=[str(tmp_path)],
+                audit_result=AuditResult(passed=True, integrity_passed=True, consistency_passed=True),
+            ))
+            assert published.status == "succeeded"
+            published_session = await store.load_session(session.thread_id, session.owner_user_id)
+            artifact = published_session.report_index[published_session.active_version_id]
+            assert artifact.writer_run_id == run_id
+            assert artifact.generated_data_path is None
+            assert artifact.final_report_path != final_path
+            assert await load_writer_chapter(dsn, namespace, run_id, "appendix_a_5") == snapshot.generated_data["appendix_a_5"]
+            await lifecycle.purge_prefix("report_lifecycle/")
+        finally:
+            await delete_writer_namespace(dsn, namespace)
+
+    if sys.platform == "win32":
+        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+            runner.run(run())
+    else:
+        asyncio.run(run())
 
 
 def test_chapter_writing_service_retries_timeout_until_chapter_succeeds(tmp_path: Path, monkeypatch) -> None:

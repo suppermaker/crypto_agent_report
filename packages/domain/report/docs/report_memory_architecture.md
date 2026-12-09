@@ -3,7 +3,8 @@
 ## Storage roles
 
 - LangGraph checkpoint: transient execution recovery only.
-- `FileSessionStore` / `ReportMemoryService`: authoritative structured memory.
+- `ReportMemoryService` and the selected lifecycle session store: authoritative structured memory. Production can select `PostgresReportSessionStore` for session, revision, evidence and fact records.
+- Report Writer PostgreSQL tables: generation runs, chapter status and results, and sealed pre-render snapshots.
 - Milvus-Lite: rebuildable semantic index, never the source of truth.
 - MinIO: content-addressed immutable large artifacts.
 
@@ -34,7 +35,7 @@ are rejected.
 ## Invariants
 
 1. Every memory record carries the matching namespace and SHA-256 content hash.
-2. Writes use POSIX locks, temporary-file replacement, file fsync and directory fsync.
+2. PostgreSQL lifecycle updates commit as transactions. File-store writes use POSIX locks, temporary-file replacement, file fsync and directory fsync.
 3. Conflicting values for one subject/predicate remain `disputed` until the full
    conflict group is resolved explicitly.
 4. `disputed` or `stale` memories block publication for the target report.
@@ -45,8 +46,10 @@ are rejected.
 
 ## Deployment boundary
 
-The file authority supports one Linux host or multiple workers sharing the same
-POSIX filesystem. It does not claim correctness across independent local disks.
+Use a shared Linux/POSIX runtime filesystem for versioned DOCX snapshots,
+lifecycle locks, download registrations, and the derived indexes. PostgreSQL
+keeps the structured authority and Writer records durable across workers. In
+file mode the runtime volume also contains the structured authority.
 
 Memory is isolated per trusted `(tenant_id, owner_user_id, thread_id)` tuple. A
 report/version is an optional record scope inside that conversation namespace;
@@ -109,6 +112,8 @@ scripts/data_pipelines/report_memory/
 ## Operations
 
 - `CRYPTO_AGENT_CHECKPOINT_ROOT` selects durable checkpoint storage.
+- `CRYPTO_AGENT_REPORT_LIFECYCLE_STORAGE=postgres` and `CRYPTO_AGENT_REPORT_WRITER_STORAGE=postgres`
+  select database storage. Apply the Report SQL migration and import existing scoped metadata before switching lifecycle storage.
 - `CRYPTO_AGENT_REPORT_RUNTIME_ROOT` selects the shared report runtime and
   download-registry root.
 - `CRYPTO_AGENT_AUTH_SECRET` is mandatory for chat/download API access and must

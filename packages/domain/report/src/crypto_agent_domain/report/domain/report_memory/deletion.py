@@ -238,6 +238,9 @@ class ReportMemoryDeletionCoordinator:
         target.relative_to(root)
         if target.is_symlink():
             raise ValueError("lifecycle namespace directory must not be a symlink")
+        purge_prefix = getattr(self.store, "purge_prefix", None)
+        if purge_prefix is not None:
+            await purge_prefix(f"report_lifecycle/{quote(namespace.thread_id, safe='')}/")
         if target.exists():
             shutil.rmtree(target)
 
@@ -302,7 +305,8 @@ class ReportMemoryDeletionCoordinator:
         target.relative_to(memory_root)
         if target.is_symlink():
             raise ValueError("memory namespace directory must not be a symlink")
-        if not target.exists():
+        purge_prefix = getattr(self.store, "purge_prefix", None)
+        if not target.exists() and purge_prefix is None:
             raise RuntimeError("memory authority disappeared before tombstone compaction")
         state_key = f"report_memory/{namespace.namespace_id}/state"
         state = await self.memory_service.load_state(namespace)
@@ -317,6 +321,11 @@ class ReportMemoryDeletionCoordinator:
             namespace_deleted_at=state.namespace_deleted_at,
         ).model_dump(mode="json")
         await self.store.update(state_key, lambda _current: compacted)
+        if purge_prefix is not None:
+            await purge_prefix(f"report_memory/{namespace.namespace_id}/", keep=state_key)
+            if target.exists():
+                shutil.rmtree(target)
+            return
         state_path = self.store.path_for(state_key)
         lock_path = state_path.with_suffix(state_path.suffix + ".lock")
         for child in list(target.iterdir()):

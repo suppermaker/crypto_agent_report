@@ -4,6 +4,7 @@ import os
 import platform
 import asyncio
 import shutil
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
@@ -89,6 +90,16 @@ class FileReportLifecycleStore:
         self.lock = lock or self._build_default_lock(session_store)
         self._process_lock = asyncio.Lock()
 
+    @asynccontextmanager
+    async def _locked_write(self, thread_key: str):
+        with self.lock.acquire(thread_key):
+            transaction = getattr(self.session_store, "transaction", None)
+            if transaction is None:
+                yield
+            else:
+                async with transaction():
+                    yield
+
     @classmethod
     def from_root(cls, root_dir: str | Path) -> "FileReportLifecycleStore":
         if os.name != "posix" or platform.system() != "Linux":
@@ -109,7 +120,7 @@ class FileReportLifecycleStore:
     async def save_session(self, session: ReportSession, expected_sequence: int) -> None:
         thread_key = self._thread_key(session.thread_id)
         async with self._process_lock:
-            with self.lock.acquire(thread_key):
+            async with self._locked_write(thread_key):
                 current = await self.session_store.load(self._session_key(session.thread_id))
                 if current:
                     current_session = ReportSession.model_validate(current)
@@ -129,7 +140,7 @@ class FileReportLifecycleStore:
     ) -> None:
         thread_key = self._thread_key(thread_id)
         async with self._process_lock:
-            with self.lock.acquire(thread_key):
+            async with self._locked_write(thread_key):
                 payload = await self.session_store.load(self._session_key(thread_id))
                 if not payload:
                     raise LifecycleError(
@@ -186,7 +197,7 @@ class FileReportLifecycleStore:
         """Persist a batch of evidence artifacts before activating them in one session write."""
         thread_key = self._thread_key(session.thread_id)
         async with self._process_lock:
-            with self.lock.acquire(thread_key):
+            async with self._locked_write(thread_key):
                 payload = await self.session_store.load(self._session_key(session.thread_id))
                 current_session = ReportSession.model_validate(payload) if payload else session
                 self.check_permission(current_session, session.owner_user_id, Permission.INGEST_EVIDENCE)
@@ -359,7 +370,7 @@ class FileReportLifecycleStore:
         thread_key = self._thread_key(thread_id)
         now = datetime.now(UTC)
         async with self._process_lock:
-            with self.lock.acquire(thread_key):
+            async with self._locked_write(thread_key):
                 payload = await self.session_store.load(self._session_key(thread_id))
                 if not payload:
                     raise LifecycleError(ErrorCode.MISSING_ACTIVE_REPORT, "session was not found")
@@ -406,7 +417,7 @@ class FileReportLifecycleStore:
         thread_key = self._thread_key(thread_id)
         now = datetime.now(UTC)
         async with self._process_lock:
-            with self.lock.acquire(thread_key):
+            async with self._locked_write(thread_key):
                 payload = await self.session_store.load(self._session_key(thread_id))
                 if not payload:
                     raise LifecycleError(ErrorCode.MISSING_ACTIVE_REPORT, "session was not found")
@@ -460,7 +471,7 @@ class FileReportLifecycleStore:
             raise ValueError(f"invalid memory sync status: {status}")
         thread_key = self._thread_key(thread_id)
         async with self._process_lock:
-            with self.lock.acquire(thread_key):
+            async with self._locked_write(thread_key):
                 payload = await self.session_store.load(self._session_key(thread_id))
                 if not payload:
                     raise LifecycleError(ErrorCode.MISSING_ACTIVE_REPORT, "session was not found")
@@ -530,7 +541,7 @@ class FileReportLifecycleStore:
         thread_key = self._thread_key(session.thread_id)
         try:
             async with self._process_lock:
-                with self.lock.acquire(thread_key):
+                async with self._locked_write(thread_key):
                     current_payload = await self.session_store.load(self._session_key(session.thread_id))
                     current_session = ReportSession.model_validate(current_payload) if current_payload else session
                     self.check_permission(current_session, session.owner_user_id, Permission.PUBLISH_VERSION)

@@ -8,7 +8,7 @@ from http import HTTPStatus
 from typing import Any
 
 import docx
-import fitz
+import pymupdf
 import openpyxl
 
 from crypto_agent_domain.report.integrations import build_default_report_client_provider
@@ -127,7 +127,7 @@ def extract_images_from_stream(file_bytes: bytes, filename: str) -> list[str]:
     images: list[str] = []
     try:
         if ext == ".pdf":
-            doc = fitz.open(stream=file_bytes, filetype="pdf")
+            doc = pymupdf.open(stream=file_bytes, filetype="pdf")
             for page_index in range(len(doc)):
                 page = doc[page_index]
                 for img in page.get_images():
