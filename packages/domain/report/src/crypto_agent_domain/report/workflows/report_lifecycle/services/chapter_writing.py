@@ -33,6 +33,8 @@ class ChapterWritingInput(BaseModel):
     initial_generated_data: dict[str, Any] = Field(default_factory=dict)
     generated_data_path: str | None = None
     writer_output_dir: str | None = None
+    database_url: str | None = Field(default=None, exclude=True, repr=False)
+    writer_revision: str = "1"
     force_clear: bool = True
     target_chapter_ids: list[str] | None = None
     generation_mode: Literal["deterministic_only", "with_llm"] = "deterministic_only"
@@ -49,14 +51,15 @@ class ChapterWritingInput(BaseModel):
 class ChapterWritingResult(BaseModel):
     report_plan: list[dict[str, str]]
     writer_batches: list[list[str]]
-    generated_data_path: str
+    generated_data_path: str | None = None
+    writer_run_id: str | None = None
     generated_data: dict[str, Any]
     written_chapter_ids: list[str] = Field(default_factory=list)
     skipped_chapter_ids: list[str] = Field(default_factory=list)
     blocked_chapter_ids: list[str] = Field(default_factory=list)
     failed_chapters: list[dict[str, Any]] = Field(default_factory=list)
     section_evidence_map: dict[str, list[str]] = Field(default_factory=dict)
-    retrieval_manifest_path: str
+    retrieval_manifest_path: str | None = None
     chapter_evidence_bundles: dict[str, dict[str, Any]] = Field(default_factory=dict)
     evidence_quality_reports: dict[str, dict[str, Any]] = Field(default_factory=dict)
     model_usage: list[dict[str, Any]] = Field(default_factory=list)

@@ -5,6 +5,7 @@ import logging
 from typing import Any, Awaitable, Callable, NamedTuple
 
 from crypto_agent_domain.report.tools import ToolExecutionContext
+from crypto_agent_domain.report.integrations.postgres_writer_store import PostgresWriterRun
 from crypto_agent_domain.report.integrations.usage import ModelBudgetExceeded, ModelUsageBudget
 from crypto_agent_domain.report.domain.report_retrieval import ChapterEvidenceBundle
 
@@ -69,6 +70,7 @@ class WriterScheduler:
         tool_context: ToolExecutionContext,
         progress_callback: Any,
         usage_budget: ModelUsageBudget,
+        progress_store: PostgresWriterRun | None = None,
     ) -> WriterBatchResult:
         written_ids: list[str] = []
         skipped_ids: list[str] = []
@@ -79,6 +81,10 @@ class WriterScheduler:
         chapter_evidence_bundles: dict[str, dict[str, Any]] = {}
         dependency_context_cache: dict[tuple[str, ...], str] = {}
         semaphore = asyncio.Semaphore(max_concurrency)
+        completed = (
+            {chapter_id: (content, evidence) for chapter_id, content, evidence in await progress_store.completed_chapters()}
+            if progress_store is not None else {}
+        )
 
         total_batches = len(writer_batches)
         for batch_index, batch in enumerate(writer_batches, start=1):
@@ -91,6 +97,16 @@ class WriterScheduler:
             )
             executable_batch: list[str] = []
             for chapter_id in batch:
+                if chapter_id in completed:
+                    content, evidence = completed[chapter_id]
+                    generated_data[chapter_id] = content
+                    written_ids.append(chapter_id)
+                    section_evidence_map[chapter_id] = []
+                    if evidence is not None:
+                        bundle = ChapterEvidenceBundle.model_validate(evidence)
+                        section_evidence_map[chapter_id] = list(bundle.evidence_ids)
+                        chapter_evidence_bundles[chapter_id] = evidence
+                    continue
                 blocked_dependencies = sorted(
                     dep_id for dep_id in self.chapter_dependencies(chapter_id) if dep_id in failed_chapter_ids
                 )
@@ -105,6 +121,8 @@ class WriterScheduler:
                         "blocked_dependencies": blocked_dependencies,
                     }
                     failed_chapters_all.append(detail)
+                    if progress_store is not None:
+                        await progress_store.record_chapter_status(chapter_id, "blocked", "DependencyBlocked")
                     await self.notify(
                         progress_callback,
                         f"章节因依赖失败未生成：{chapter_titles.get(chapter_id, chapter_id)}",
@@ -129,8 +147,9 @@ class WriterScheduler:
             )
             results = await asyncio.gather(
                 *[
-                    self._write_one_chapter(
+                    self._write_recorded_chapter(
                         chapter_id=chapter_id,
+                        progress_store=progress_store,
                         session=session,
                         state=state,
                         all_data=generated_data,
@@ -150,11 +169,13 @@ class WriterScheduler:
             )
             batch_changed = False
             failed_chapters: list[dict[str, Any]] = []
-            for item in results:
+            for chapter_id, item in zip(executable_batch, results, strict=True):
                 if isinstance(item, ModelBudgetExceeded):
                     raise item
                 if isinstance(item, BaseException):
                     detail = chapter_failure_detail(item, chapter_titles)
+                    detail.setdefault("section_id", chapter_id)
+                    detail.setdefault("chapter_title", chapter_titles.get(chapter_id, chapter_id))
                     failed_chapters.append(detail)
                     failed_chapters_all.append(detail)
                     if detail.get("section_id"):
@@ -201,6 +222,30 @@ class WriterScheduler:
             section_evidence_map,
             chapter_evidence_bundles,
         )
+
+    async def _write_recorded_chapter(
+        self,
+        *,
+        chapter_id: str,
+        progress_store: PostgresWriterRun | None,
+        evidence_bundle: ChapterEvidenceBundle | None,
+        **arguments: Any,
+    ) -> ChapterWriteOutcome:
+        if progress_store is None:
+            return await self._write_one_chapter(chapter_id=chapter_id, evidence_bundle=evidence_bundle, **arguments)
+        await progress_store.start_chapter(chapter_id)
+        try:
+            outcome = await self._write_one_chapter(chapter_id=chapter_id, evidence_bundle=evidence_bundle, **arguments)
+        except Exception as exc:
+            await progress_store.record_chapter_status(chapter_id, "failed", type(exc).__name__)
+            raise
+        if outcome.skipped:
+            await progress_store.record_chapter_status(chapter_id, "skipped")
+        else:
+            await progress_store.complete_chapter(
+                chapter_id, outcome.payload, evidence_bundle.model_dump(mode="json") if evidence_bundle else None,
+            )
+        return outcome
 
     async def _write_one_chapter(
         self,

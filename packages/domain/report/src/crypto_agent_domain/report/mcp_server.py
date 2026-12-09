@@ -10,6 +10,8 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, Field
 
 from crypto_agent_domain.report.workflows.report_lifecycle.graph_builder import orchestrator
+from crypto_agent_domain.report.integrations.postgres_writer_store import WriterRunProgress, load_latest_writer_progress
+from crypto_agent_domain.report.tools.sessions import physical_session_key
 from crypto_agent_domain.report.workflows.report_lifecycle.lifecycle import (
     FileReportLifecycleStore,
     ReportSession,
@@ -20,6 +22,7 @@ from crypto_agent_domain.report.workflows.report_lifecycle.runtime_config import
     DEFAULT_RUNTIME_ROOT,
     _build_lifecycle_store,
     _lifecycle_runtime_config,
+    _writer_database_url,
 )
 
 MCP_TENANT_ID_ENV = "CRYPTO_AGENT_MCP_TENANT_ID"
@@ -43,6 +46,7 @@ class ReportStatus(BaseModel):
     evidence_count: int = 0
     active_report_id: str | None = None
     active_version_id: str | None = None
+    writer_progress: WriterRunProgress | None = None
     report_generated: bool = False
     artifact_status: str | None = None
     pending_memory_sync_count: int = 0
@@ -168,7 +172,12 @@ async def _load_status(thread_id: str) -> ReportStatus:
     safe_thread_id = validate_thread_id(thread_id)
     tenant_id, user_id = _identity()
     session = await _store(tenant_id, user_id).load_session(safe_thread_id, user_id)
-    return _status_from_session(session)
+    status = _status_from_session(session)
+    dsn = _writer_database_url()
+    if dsn is not None:
+        namespace = physical_session_key("report-writer", tenant_id, user_id, safe_thread_id)
+        status.writer_progress = await load_latest_writer_progress(dsn, namespace)
+    return status
 
 
 async def _run_lifecycle(thread_id: str, text: str, intent_kind: str) -> LifecycleResult:
@@ -194,7 +203,7 @@ async def _run_lifecycle(thread_id: str, text: str, intent_kind: str) -> Lifecyc
 
 @mcp.tool()
 async def get_report_status(thread_id: str) -> ReportStatus:
-    """Return the current material and published-report status for one conversation thread."""
+    """Return material, writer progress, and the published-report status for one thread."""
     return await _load_status(thread_id)
 
 

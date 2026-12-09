@@ -190,6 +190,7 @@ class AuditResult(BaseModel):
 class ReportArtifact(BaseModel):
     report_id: str
     version_id: str
+    writer_run_id: str | None = None
     parent_version_id: str | None = None
     schema_version: str = "orchestrator_report_artifact_v1"
     status: ArtifactStatus

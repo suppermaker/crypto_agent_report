@@ -14,6 +14,7 @@ from ..runtime_config import (
     _build_lifecycle_store,
     _configurable,
     _lifecycle_runtime_config,
+    _load_run_snapshot,
 )
 from ..services import ReportPublishingInput, ReportPublishingService
 from ..services.output_retention import cleanup_output_retention
@@ -32,6 +33,7 @@ async def publish_report_node(state: ReportState, config: RunnableConfig) -> dic
     runtime_config = _lifecycle_runtime_config(state, config)
     store = _build_lifecycle_store(runtime_config)
     cfg = _configurable(runtime_config)
+    snapshot = await _load_run_snapshot(state, cfg, session)
     cfg["thread_id"] = str(cfg.get("thread_id") or session.thread_id)
     cfg["user_id"] = str(cfg.get("user_id") or session.owner_user_id)
     final_report_path = str(state.get("final_report_path") or state.get("report_draft_path"))
@@ -39,8 +41,12 @@ async def publish_report_node(state: ReportState, config: RunnableConfig) -> dic
     publishing_input = ReportPublishingInput(
         report_id=cfg.get("report_id") or state.get("report_id"),
         parent_version_id=cfg.get("parent_version_id") or state.get("parent_version_id"),
-        writer_artifact_ref=state.get("generated_data_path"),
-        generated_data_path=state.get("generated_data_path"),
+        writer_artifact_ref=(
+            f"postgresql://report-writer/{state['writer_run_id']}" if snapshot is not None else state.get("generated_data_path")
+        ),
+        generated_data_path=None if snapshot is not None else state.get("generated_data_path"),
+        writer_run_id=state.get("writer_run_id"),
+        generated_data=snapshot.generated_data if snapshot is not None else None,
         generated_data_roots=list(cfg.get("generated_data_roots") or []),
         report_draft_path=state.get("report_draft_path"),
         report_draft_roots=list(cfg.get("report_draft_roots") or cfg.get("render_output_roots") or []),
@@ -51,7 +57,7 @@ async def publish_report_node(state: ReportState, config: RunnableConfig) -> dic
         user_intent=_intent_from_state(state),
         section_titles=dict(cfg.get("section_titles") or {}),
         material_corpus_id=state.get("material_corpus_id"),
-        section_evidence_map=dict(state.get("section_evidence_map") or {}),
+        section_evidence_map=snapshot.section_evidence_map if snapshot is not None else dict(state.get("section_evidence_map") or {}),
         section_dependency_map=dict(state.get("section_dependency_map") or state.get("dependency_map") or {}),
         retrieval_manifest_path=state.get("retrieval_manifest_path"),
     )

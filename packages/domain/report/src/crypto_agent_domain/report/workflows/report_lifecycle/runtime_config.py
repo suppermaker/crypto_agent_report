@@ -15,7 +15,12 @@ from crypto_agent_domain.report.domain.report_manifest import WRITER_DEFAULT_MAX
 
 from .context import ReportState
 from .downloads import ReportDownloadRegistry
-from .lifecycle import FileReportLifecycleStore
+from .lifecycle import FileReportLifecycleStore, ReportSession
+from crypto_agent_domain.report.integrations.postgres_writer_store import (
+    DATABASE_ENV, WriterSnapshot, delete_writer_namespace, load_writer_snapshot,
+)
+from crypto_agent_domain.report.integrations.postgres_session_store import PostgresReportSessionStore
+from crypto_agent_domain.report.tools.sessions import physical_session_key
 
 DEFAULT_CHAPTER_ID = "orchestrator"
 DEFAULT_RUNTIME_ROOT = Path(__file__).resolve().parent / "output"
@@ -47,6 +52,7 @@ def _lifecycle_runtime_config(
     runtime_root = Path(
         cfg.get("report_runtime_root")
         or state.get("report_runtime_root")
+        or os.getenv("CRYPTO_AGENT_REPORT_RUNTIME_ROOT")
         or DEFAULT_RUNTIME_ROOT
     ).expanduser().resolve()
     writer_output_dir = Path(cfg.get("writer_output_dir") or state.get("writer_output_dir") or runtime_root / "writer").expanduser().resolve()
@@ -69,6 +75,40 @@ def _lifecycle_runtime_config(
     cfg.setdefault("report_draft_roots", [str(render_output_dir)])
     cfg.setdefault("final_report_roots", [str(render_output_dir)])
     return {"configurable": cfg}
+
+
+def _writer_database_url() -> str | None:
+    dsn = os.getenv(DATABASE_ENV, "").strip()
+    backend = os.getenv("CRYPTO_AGENT_REPORT_WRITER_STORAGE") or ("postgres" if dsn else "file")
+    if backend == "file":
+        return None
+    if backend != "postgres":
+        raise ValueError("CRYPTO_AGENT_REPORT_WRITER_STORAGE must be file or postgres")
+    if not dsn:
+        raise ValueError(f"{DATABASE_ENV} is required for PostgreSQL report writer storage")
+    return dsn
+
+
+async def _delete_writer_namespace(tenant_id: str, user_id: str, thread_id: str) -> None:
+    dsn = os.getenv(DATABASE_ENV, "").strip() or _writer_database_url()
+    if dsn is not None:
+        namespace_id = physical_session_key("report-writer", tenant_id, user_id, thread_id)
+        await delete_writer_namespace(dsn, namespace_id)
+
+
+async def _load_run_snapshot(
+    state: ReportState, cfg: dict[str, Any], session: ReportSession,
+) -> WriterSnapshot | None:
+    run_id = state.get("writer_run_id")
+    dsn = _writer_database_url()
+    if run_id is None:
+        if dsn is not None:
+            raise ValueError("A completed writer run is required before rendering or publishing")
+        return None
+    if dsn is None:
+        raise ValueError("A database connection is required for the report writer snapshot")
+    namespace_id = physical_session_key("report-writer", cfg.get("tenant_id"), session.owner_user_id, session.thread_id)
+    return await load_writer_snapshot(dsn, namespace_id, run_id)
 
 
 async def _register_download_ref(
@@ -226,7 +266,12 @@ def _build_lifecycle_store(config: RunnableConfig | dict[str, Any] | None) -> Fi
         config, "lifecycle_root", "lifecycle_root_roots"
     )
     cfg = _configurable(config)
+    storage = os.getenv("CRYPTO_AGENT_REPORT_LIFECYCLE_STORAGE", "file")
+    if storage not in {"file", "postgres"}:
+        raise ValueError("CRYPTO_AGENT_REPORT_LIFECYCLE_STORAGE must be file or postgres")
     if cfg.get("lifecycle_physical_namespace") is not True:
+        if storage == "postgres":
+            raise ValueError("PostgreSQL Report lifecycle storage requires a trusted physical namespace")
         return FileReportLifecycleStore.from_root(base)
     tenant_id = str(cfg.get("tenant_id") or "").strip()
     user_id = str(cfg.get("user_id") or "").strip()
@@ -235,7 +280,13 @@ def _build_lifecycle_store(config: RunnableConfig | dict[str, Any] | None) -> Fi
     scope = hashlib.sha256(
         json.dumps([tenant_id, user_id], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
-    return FileReportLifecycleStore.from_root(base / "scopes" / scope)
+    root_dir = base / "scopes" / scope
+    if storage == "postgres":
+        dsn = os.getenv(DATABASE_ENV, "").strip()
+        if not dsn:
+            raise ValueError(f"{DATABASE_ENV} is required for PostgreSQL Report lifecycle storage")
+        return FileReportLifecycleStore(PostgresReportSessionStore(dsn, scope, root_dir))
+    return FileReportLifecycleStore.from_root(root_dir)
 
 
 def _is_relative_to(path: Path, root: Path) -> bool:

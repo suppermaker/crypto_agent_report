@@ -34,7 +34,8 @@ BEIJING_TZ = ZoneInfo("Asia/Shanghai")
 
 
 class ReportRenderingInput(BaseModel):
-    generated_data_path: str
+    generated_data_path: str | None = None
+    generated_data: dict[str, Any] | None = None
     generated_data_roots: list[str] = Field(default_factory=list)
     template_path: str | None = None
     template_roots: list[str] = Field(default_factory=list)
@@ -45,7 +46,7 @@ class ReportRenderingInput(BaseModel):
 
 class ReportRenderingResult(BaseModel):
     template_path: str
-    generated_data_path: str
+    generated_data_path: str | None = None
     report_draft_path: str
     render_key_count: int
 
@@ -54,18 +55,22 @@ class ReportRenderingService:
     def render(self, payload: ReportRenderingInput) -> ServiceResult:
         try:
             template_path = self._resolve_template_path(payload)
-            generated_data_path = _resolve_existing_file(
-                payload.generated_data_path,
-                payload.generated_data_roots,
-                "generated_data_roots",
-                "generated_data_path",
-            )
+            generated_data = payload.generated_data
+            generated_data_path = None
+            if generated_data is None:
+                if payload.generated_data_path is None:
+                    raise ValueError("Report rendering requires generated data")
+                generated_data_path = _resolve_existing_file(
+                    payload.generated_data_path, payload.generated_data_roots, "generated_data_roots", "generated_data_path",
+                )
+                generated_data = self._load_generated_data(generated_data_path)
+            elif payload.generated_data_path is not None:
+                raise ValueError("Report rendering accepts one generated data source")
 
             output_dir = self._resolve_output_dir(payload)
             output_dir.mkdir(parents=True, exist_ok=True)
             output_path = output_dir / self._build_output_filename()
 
-            generated_data = self._load_generated_data(generated_data_path)
             render_context = dict(payload.render_context)
             render_context.update(merge_up_one_layer(generated_data))
             render_context = complete_render_context(render_context)
@@ -83,7 +88,7 @@ class ReportRenderingService:
 
             result = ReportRenderingResult(
                 template_path=str(template_path),
-                generated_data_path=str(generated_data_path),
+                generated_data_path=str(generated_data_path) if generated_data_path else None,
                 report_draft_path=str(output_path),
                 render_key_count=len(render_context),
             )

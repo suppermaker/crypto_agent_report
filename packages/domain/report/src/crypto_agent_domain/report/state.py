@@ -96,7 +96,8 @@ class ReportState(TypedDict, total=False):
     lifecycle_root: str
     data_dir: str
     template_file: str
-    generated_data_path: str
+    generated_data_path: str | None
+    writer_run_id: Annotated[str | None, replace]
     render_output_dir: str
     render_output_root: str
     writer_output_dir: str

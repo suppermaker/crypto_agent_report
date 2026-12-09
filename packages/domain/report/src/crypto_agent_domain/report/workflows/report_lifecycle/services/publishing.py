@@ -34,6 +34,8 @@ class ReportPublishingInput(BaseModel):
     parent_version_id: str | None = None
     writer_artifact_ref: str | None = None
     generated_data_path: str | None = None
+    writer_run_id: str | None = None
+    generated_data: dict[str, Any] | None = None
     report_draft_path: str | None = None
     report_draft_roots: list[str] = Field(default_factory=list)
     final_report_path: str
@@ -116,7 +118,14 @@ class ReportPublishingService:
         if not final_report_path.is_file():
             raise FileNotFoundError(f"final_report_path does not exist: {final_report_path}")
 
-        generated_data = self._load_generated_data(payload.generated_data_path, payload.generated_data_roots)
+        generated_data = payload.generated_data
+        if payload.writer_run_id:
+            if generated_data is None or payload.generated_data_path is not None:
+                raise ValueError("Report publication requires the completed database writer snapshot")
+        elif generated_data is not None:
+            raise ValueError("Inline report publication data requires a database writer run")
+        else:
+            generated_data = self._load_generated_data(payload.generated_data_path, payload.generated_data_roots)
         content_hash = compute_content_hash(
             {
                 "final_report_sha256": compute_content_hash(final_report_path.read_bytes()),
@@ -136,6 +145,7 @@ class ReportPublishingService:
         return ReportArtifact(
             report_id=report_id,
             version_id=version_id,
+            writer_run_id=payload.writer_run_id,
             parent_version_id=parent_version_id,
             status=ArtifactStatus.REVIEWED,
             writer_artifact_ref=payload.writer_artifact_ref,

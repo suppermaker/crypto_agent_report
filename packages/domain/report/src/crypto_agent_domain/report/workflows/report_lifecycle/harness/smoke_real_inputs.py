@@ -67,9 +67,9 @@ def _read_text_preview(path: Path, max_chars: int = 12_000) -> str:
         return path.read_text(encoding="utf-8", errors="ignore")[:max_chars]
 
     if suffix == ".pdf":
-        import fitz  # type: ignore
+        import pymupdf
 
-        doc = fitz.open(path)
+        doc = pymupdf.open(path)
         try:
             text = "\n".join(page.get_text("text") for page in doc)
         finally:

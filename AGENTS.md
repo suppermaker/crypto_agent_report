@@ -3,7 +3,7 @@
 ## Report memory
 
 - LangGraph checkpoints recover execution; they are not business memory.
-- `ReportMemoryService` and lifecycle session JSON are authoritative state.
+- `ReportMemoryService` and the selected lifecycle store are authoritative state. Use PostgreSQL lifecycle storage for production and the file store for compatibility.
 - Fact memory is current business authority; append-only event memory is audit history only and must never be replayed as current report facts.
 - Message archives are raw conversation history, while memory-sync journals are technical recovery state; neither may be merged into the business event timeline.
 - Milvus-Lite is a derived, rebuildable semantic index.
@@ -18,7 +18,7 @@
 - Material memory synchronization uses the lifecycle journal state machine:
   `pending -> memory_committed -> indexed -> completed`.
 - Storage and model errors must propagate. Do not replace failures with empty results or local fallback.
-- File-backed authority requires Linux/POSIX and a persistent filesystem shared by all workers serving one conversation.
+- The shared Linux/POSIX runtime volume holds versioned DOCX, file locks, and derived material indexes. File-backed authority also requires this volume.
 - Any change to memory schema, checkpoint semantics, artifact layout or deployment assumptions must update this file and `packages/domain/report/docs/report_memory_architecture.md`.
 
 ## Gateway identity and downloads
@@ -36,6 +36,13 @@
 - Runtime chapter Skills live in the Report package's `assets/skills/<name>/SKILL.md`.
 - The Writer discovers Skills from frontmatter and loads the selected body only when a `ChapterSchema.skill_name` matches the catalog. A missing or invalid configured Skill fails the chapter.
 - Chapter dependencies, scoring, output contracts, and publication gates remain enforced in code.
+
+## Report generation persistence
+
+- Production Writer runs and chapter checkpoints use PostgreSQL when `CRYPTO_AGENT_REPORT_WRITER_STORAGE=postgres`.
+- Persist successful chapter content and evidence together before marking the chapter succeeded. Keep the sealed pre-render snapshot immutable and use its run ID in report state and the published version index.
+- Use the trusted tenant, owner, and thread for all writer lookups. Namespace deletion must delete writer runs and retain a PostgreSQL tombstone.
+- Bump `CRYPTO_AGENT_REPORT_WRITER_REVISION` when generation rules change in a way that makes incomplete runs incompatible. Keep the Report runtime volume shared between workers for artifact snapshots and lifecycle locks.
 
 ## Debuggability
 

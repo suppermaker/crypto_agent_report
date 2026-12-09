@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 from typing import Any
 
@@ -13,7 +14,10 @@ from ..services.invalidation import compute_impacted_chapters
 from ..services.planning import require_chapter_schema
 
 from ..context import ReportState
-from ..runtime_config import _build_lifecycle_store, _configurable, _lifecycle_runtime_config, _writer_max_concurrency
+from ..runtime_config import (
+    _build_lifecycle_store, _configurable, _lifecycle_runtime_config, _load_run_snapshot, _writer_database_url,
+    _writer_max_concurrency,
+)
 from ..services import (
     ChapterWritingInput,
     ChapterWritingService,
@@ -158,6 +162,7 @@ async def plan_report_node(state: ReportState, config: RunnableConfig) -> dict[s
 async def write_chapters_node(state: ReportState, config: RunnableConfig) -> dict[str, Any]:
     session = _session_from_state(state)
     cfg = _configurable(_lifecycle_runtime_config(state, config))
+    database_url = _writer_database_url()
     generation_mode = _chapter_generation_mode(state, cfg)
 
     async def progress(message: str) -> None:
@@ -168,6 +173,7 @@ async def write_chapters_node(state: ReportState, config: RunnableConfig) -> dic
         writer_llm = build_default_report_client_provider().build_writer_llm()
     await _emit_content("开始生成报告正文...\n", config)
     target_chapter_ids = None
+    current_artifact = None
     stale_ids = list(state.get("stale_memory_ids") or [])
     if stale_ids:
         namespace = MemoryNamespace(
@@ -197,15 +203,19 @@ async def write_chapters_node(state: ReportState, config: RunnableConfig) -> dic
         ChapterWritingInput(
             report_plan=list(state.get("report_plan") or []),
             dependency_map=dict(state.get("dependency_map") or {}),
-            context_state=dict(state),
+            context_state={
+                **state,
+                "tenant_id": _configurable(config).get("tenant_id") or state.get("tenant_id") or (
+                    cfg.get("tenant_id") if database_url is None else None
+                ),
+            },
             initial_generated_data=dict(state.get("initial_generated_data") or cfg.get("initial_generated_data") or {}),
             writer_output_dir=cfg.get("writer_output_dir") or state.get("writer_output_dir"),
+            database_url=database_url,
+            writer_revision=os.getenv("CRYPTO_AGENT_REPORT_WRITER_REVISION", "1"),
             generation_mode=generation_mode,
             target_chapter_ids=target_chapter_ids,
-            generated_data_path=(
-                state.get("generated_data_path")
-                or (current_artifact.generated_data_path if target_chapter_ids and current_artifact else None)
-            ),
+            generated_data_path=current_artifact.generated_data_path if current_artifact else None,
             force_clear=target_chapter_ids is None,
             max_concurrency=_writer_max_concurrency(state, cfg),
             writer_llm=writer_llm,
@@ -217,6 +227,11 @@ async def write_chapters_node(state: ReportState, config: RunnableConfig) -> dic
             max_total_tokens=cfg.get("report_max_total_tokens"),
         ),
     )
+    if database_url is not None:
+        result = result.model_copy(update={"data": {
+            key: value for key, value in result.data.items()
+            if key not in {"generated_data", "chapter_evidence_bundles", "evidence_quality_reports", "section_evidence_map"}
+        }})
     if result.status != "succeeded":
         return await _fail_lifecycle_stage(
             stage_label="报告正文生成",
@@ -231,7 +246,8 @@ async def write_chapters_node(state: ReportState, config: RunnableConfig) -> dic
     return {
         "service_result": result,
         "generated_data_path": result.data["generated_data_path"],
-        "generated_content": result.data["generated_data"],
+        "writer_run_id": result.data.get("writer_run_id"),
+        "generated_content": result.data.get("generated_data", {}),
         "writer_batches": result.data["writer_batches"],
         "section_dependency_map": dict(state.get("dependency_map") or {}),
         "section_evidence_map": result.data.get("section_evidence_map", {}),
@@ -247,10 +263,14 @@ async def write_chapters_node(state: ReportState, config: RunnableConfig) -> dic
 
 async def render_report_node(state: ReportState, config: RunnableConfig) -> dict[str, Any]:
     cfg = _configurable(_lifecycle_runtime_config(state, config))
+    snapshot = await _load_run_snapshot(state, cfg, _session_from_state(state)) if (
+        state.get("writer_run_id") or _writer_database_url()
+    ) else None
     await _emit_content("\n内部处理逻辑已完成，准备渲染报告...\n", config)
     result = ReportRenderingService().render(
         ReportRenderingInput(
-            generated_data_path=str(state.get("generated_data_path")),
+            generated_data_path=None if snapshot is not None else state.get("generated_data_path"),
+            generated_data=snapshot.generated_data if snapshot is not None else None,
             generated_data_roots=list(cfg.get("generated_data_roots") or []),
             template_path=_template_path_from_state_or_config(state, cfg),
             template_roots=list(cfg.get("template_roots") or []),
@@ -276,6 +296,13 @@ async def render_report_node(state: ReportState, config: RunnableConfig) -> dict
 
 async def audit_report_node(state: ReportState, config: RunnableConfig) -> dict[str, Any]:
     cfg = _configurable(_lifecycle_runtime_config(state, config))
+    snapshot = await _load_run_snapshot(state, cfg, _session_from_state(state)) if (
+        state.get("writer_run_id") or _writer_database_url()
+    ) else None
+    generated_content = snapshot.generated_data if snapshot is not None else dict(state.get("generated_content") or {})
+    evidence_quality_reports = (
+        snapshot.evidence_quality_reports if snapshot is not None else dict(state.get("evidence_quality_reports") or {})
+    )
     await _emit_content("正在审核报告完整性与一致性...\n", config)
     result = ReportAuditingService().audit(
         ReportAuditingInput(
@@ -283,12 +310,12 @@ async def audit_report_node(state: ReportState, config: RunnableConfig) -> dict[
             report_draft_roots=list(cfg.get("report_draft_roots") or cfg.get("render_output_roots") or []),
             key_info={
                 **dict(state.get("key_info") or cfg.get("key_info") or {}),
-                **dict(state.get("generated_content") or {}),
+                **generated_content,
             },
-            evidence_quality_reports=dict(state.get("evidence_quality_reports") or {}),
+            evidence_quality_reports=evidence_quality_reports,
             required_evidence_chapter_ids=sorted(
                 chapter_id
-                for chapter_id in dict(state.get("generated_content") or {})
+                for chapter_id in generated_content
                 if require_chapter_schema(chapter_id).evidence_requirements
             ),
         )

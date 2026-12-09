@@ -23,6 +23,7 @@ from crypto_agent_domain.report.workflows.report_lifecycle.runtime_config import
     DEFAULT_RUNTIME_ROOT,
     _build_lifecycle_store,
     _build_memory_artifact_object_store,
+    _delete_writer_namespace,
 )
 
 REPORT_RUNTIME_ROOT_ENV = "CRYPTO_AGENT_REPORT_RUNTIME_ROOT"
@@ -301,6 +302,11 @@ async def delete_report_memory(
         thread_id=thread_id,
     )
     memory_artifact_store = _build_memory_artifact_object_store(configurable)
+
+    async def cleanup_writer(stage, scope, _journal):
+        if stage == "lifecycle":
+            await _delete_writer_namespace(scope.tenant_id, scope.owner_user_id, scope.thread_id)
+
     coordinator = ReportMemoryDeletionCoordinator(
         memory_service=ReportMemoryService(lifecycle_store.session_store),
         store=lifecycle_store.session_store,
@@ -309,6 +315,7 @@ async def delete_report_memory(
         object_store=memory_artifact_store,
         artifact_cleanup_enabled=memory_artifact_store is not None,
         checkpoint_saver=global_checkpointer,
+        stage_hook=cleanup_writer,
     )
     journal = await coordinator.delete(namespace)
     return {
